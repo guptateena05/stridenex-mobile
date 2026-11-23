@@ -26,5 +26,19 @@ target 'stridenexMobile' do
       :mac_catalyst_enabled => false,
       # :ccache_enabled => true
     )
+    installer.pods_project.targets.each do |target|
+      if target.name == 'react-native-geolocation-service'
+        target.build_configurations.each do |config|
+          ldflags = config.build_settings['OTHER_LDFLAGS']
+          if ldflags.nil?
+            config.build_settings['OTHER_LDFLAGS'] = ['$(inherited)', '-undefined dynamic_lookup']
+          elsif ldflags.is_a?(Array)
+            config.build_settings['OTHER_LDFLAGS'] << '-undefined dynamic_lookup' unless ldflags.include?('-undefined dynamic_lookup')
+          elsif ldflags.is_a?(String)
+            config.build_settings['OTHER_LDFLAGS'] = "#{ldflags} -undefined dynamic_lookup" unless ldflags.include?('-undefined dynamic_lookup')
+          end
+        end
+      end
+    end
   end
 end

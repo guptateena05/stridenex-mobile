@@ -21,6 +21,8 @@ DerivedData
 *.ipa
 *.xcuserstate
 **/.xcode.env.local
+**/xcshareddata/swiftpm/
+Package.resolved
 
 # Android/IntelliJ
 #
