@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, RefreshControl, Modal, BackHandler, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Users, MessageSquare, Heart, Search, ArrowLeft, Folder, Tag, Plus, Send, X, ChevronRight, Check, Clock, Trash2 } from 'lucide-react-native';
+import { Users, MessageSquare, Heart, Search, ArrowLeft, Folder, Tag, Plus, Send, X, ChevronRight, Check, Clock, Trash2, ShieldCheck } from 'lucide-react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getCommunities, joinCommunity, leaveCommunity, getPosts, getPostDetail, postComment, createPost, createCategory, createTag, getCommunityDetail, api, toggleCommentLike, updateCommunityMemberStatus, removeCommunityMember } from '@/api/api.services';
@@ -159,6 +159,8 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
           ...commObj,
           ...channelDetails,
           prettyName: formatChannelNameStr(channelDetails.community_name || channelDetails.name),
+          community_owner: channelDetails.community_owner || channelDetails.owner || commObj?.community_owner || commObj?.owner,
+          owner: channelDetails.owner || channelDetails.community_owner || commObj?.owner || commObj?.community_owner,
         });
       } else {
         setSelectedChannel(commObj);
@@ -218,7 +220,32 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
   const [removeConfirmData, setRemoveConfirmData] = useState<{ visible: boolean, memberName: string }>({ visible: false, memberName: '' });
   const [removeResultData, setRemoveResultData] = useState<{ visible: boolean, message: string, isError: boolean }>({ visible: false, message: '', isError: false });
 
+  const userEmailLower = userEmail.trim().toLowerCase();
+  const userPrefix = userEmailLower.includes("@") ? userEmailLower.split("@")[0] : userEmailLower;
+  const commOwner = (selectedChannel?.community_owner || selectedChannel?.owner || "").trim().toLowerCase();
+  const commOwnerPrefix = commOwner.includes("@") ? commOwner.split("@")[0] : commOwner;
+
+  const isOwner = Boolean(
+    userEmailLower && commOwner && (
+      userEmailLower === commOwner ||
+      (userPrefix && commOwnerPrefix && userPrefix === commOwnerPrefix)
+    )
+  );
+
+  const isMyComm = useCallback((c: any) => {
+    if (!userEmailLower) return false;
+    const owner = (c.community_owner || c.owner || "").trim().toLowerCase();
+    if (!owner) return false;
+    if (owner === userEmailLower) return true;
+    const ownerPrefix = owner.includes("@") ? owner.split("@")[0] : owner;
+    return Boolean(userPrefix && ownerPrefix && userPrefix === ownerPrefix);
+  }, [userEmailLower, userPrefix]);
+
   const handleApproveMember = async (memberName: string) => {
+    if (!isOwner) {
+      Alert.alert("Permission Denied", "Only the community creator can approve members.");
+      return;
+    }
     try {
       await updateCommunityMemberStatus({ name: memberName, status: 'Approved' });
       setSelectedChannel((prev: any) => {
@@ -235,6 +262,10 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
   };
 
   const executeRemoveMember = async (memberName: string) => {
+    if (!isOwner) {
+      Alert.alert("Permission Denied", "Only the community creator can remove members.");
+      return;
+    }
     try {
       const response = await removeCommunityMember({ name: memberName });
       if (response?.message?.success === false || response?.success === false) {
@@ -255,6 +286,10 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
   };
 
   const handleRemoveMember = (memberName: string) => {
+    if (!isOwner) {
+      Alert.alert("Permission Denied", "Only the community creator can remove members.");
+      return;
+    }
     setRemoveConfirmData({ visible: true, memberName });
   };
 
@@ -346,6 +381,10 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
   };
 
   const handleCreateCategory = async () => {
+    if (!isOwner) {
+      Alert.alert("Permission Denied", "Only the community creator can add categories.");
+      return;
+    }
     if (!newCatName.trim()) return;
     const exists = selectedChannel?.categories?.some((c: any) => (c.category_name || c.name)?.toLowerCase() === newCatName.trim().toLowerCase());
     if (exists) {
@@ -379,6 +418,10 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
   };
 
   const handleCreateSuggestedCategory = async () => {
+    if (!isOwner) {
+      Alert.alert("Permission Denied", "Only the community creator can add categories.");
+      return;
+    }
     if (!selectedSuggestedCategory) return;
     
     const exists = selectedChannel?.categories?.some((c: any) => (c.category_name || c.name)?.toLowerCase() === selectedSuggestedCategory.name.toLowerCase());
@@ -412,6 +455,10 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
   };
 
   const handleCreateTag = async () => {
+    if (!isOwner) {
+      Alert.alert("Permission Denied", "Only the community creator can add tags.");
+      return;
+    }
     if (!newTagTitle.trim()) return;
     const exists = selectedChannel?.tags?.some((t: any) => (t.title || t.name)?.toLowerCase() === newTagTitle.trim().toLowerCase());
     if (exists) {
@@ -439,7 +486,13 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
     }
   };
 
-  const filteredCommunities = communities.filter(c => c.prettyName?.toLowerCase().includes(search.toLowerCase()) || c.category?.toLowerCase().includes(search.toLowerCase()));
+  const filteredCommunities = communities.filter(c => {
+    return (
+      c.prettyName?.toLowerCase().includes(search.toLowerCase()) || 
+      c.category?.toLowerCase().includes(search.toLowerCase()) ||
+      c.description?.toLowerCase().includes(search.toLowerCase())
+    );
+  });
 
   // ============================================
   // VIEWS
@@ -587,15 +640,17 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
             <View>
               <View style={styles.sectionHeader}>
                 <Text style={styles.sectionTitle}>Categories</Text>
-                <TouchableOpacity 
-                  style={styles.addBtn} 
-                  onPress={() => {
-                    setShowCategoryOptionsModal(true);
-                  }}
-                >
-                  <Plus size={14} color="#FF6B00" />
-                  <Text style={styles.addBtnText}>Add</Text>
-                </TouchableOpacity>
+                {isOwner && (
+                  <TouchableOpacity 
+                    style={styles.addBtn} 
+                    onPress={() => {
+                      setShowCategoryOptionsModal(true);
+                    }}
+                  >
+                    <Plus size={14} color="#FF6B00" />
+                    <Text style={styles.addBtnText}>Add</Text>
+                  </TouchableOpacity>
+                )}
               </View>
               {categories.map((cat: any, idx: number) => (
                 <TouchableOpacity key={idx} style={styles.categoryCard} onPress={() => setSelectedCategory(cat)}>
@@ -610,10 +665,12 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
 
               <View style={styles.sectionHeader}>
                 <Text style={styles.sectionTitle}>Tags</Text>
-                <TouchableOpacity style={styles.addBtn} onPress={() => setShowCreateTagModal(true)}>
-                  <Plus size={14} color="#FF6B00" />
-                  <Text style={styles.addBtnText}>Add</Text>
-                </TouchableOpacity>
+                {isOwner && (
+                  <TouchableOpacity style={styles.addBtn} onPress={() => setShowCreateTagModal(true)}>
+                    <Plus size={14} color="#FF6B00" />
+                    <Text style={styles.addBtnText}>Add</Text>
+                  </TouchableOpacity>
+                )}
               </View>
               <View style={styles.tagsContainer}>
                 {tags.map((tag: any, idx: number) => (
@@ -655,26 +712,28 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
                       </View>
                     </View>
                     
-                    <View style={{ alignItems: 'flex-end', gap: 6 }}>
-                      {(member.status === 'Pending' || member.status === 'pending') && (
+                    {isOwner && (
+                      <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                        {(member.status === 'Pending' || member.status === 'pending') && (
+                          <TouchableOpacity 
+                            style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#059669', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, gap: 4 }}
+                            onPress={() => handleApproveMember(memberId)}
+                          >
+                            <Check size={14} color="#FFFFFF" strokeWidth={3} />
+                            <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>Approve</Text>
+                          </TouchableOpacity>
+                        )}
+                        
                         <TouchableOpacity 
-                          style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#059669', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, gap: 4 }}
-                          onPress={() => handleApproveMember(memberId)}
+                          style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#FEF2F2', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, gap: 4, borderWidth: 1, borderColor: '#FECACA' }}
+                          onPress={() => handleRemoveMember(memberId)}
+                          activeOpacity={0.7}
                         >
-                          <Check size={14} color="#FFFFFF" strokeWidth={3} />
-                          <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>Approve</Text>
+                          <Trash2 size={14} color="#DC2626" />
+                          <Text style={{ color: '#DC2626', fontSize: 12, fontWeight: '600' }}>Remove</Text>
                         </TouchableOpacity>
-                      )}
-                      
-                      <TouchableOpacity 
-                        style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#FEF2F2', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, gap: 4, borderWidth: 1, borderColor: '#FECACA' }}
-                        onPress={() => handleRemoveMember(memberId)}
-                        activeOpacity={0.7}
-                      >
-                        <Trash2 size={14} color="#DC2626" />
-                        <Text style={{ color: '#DC2626', fontSize: 12, fontWeight: '600' }}>Remove</Text>
-                      </TouchableOpacity>
-                    </View>
+                      </View>
+                    )}
                   </View>
                 );
               })}
@@ -887,7 +946,15 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
                     <Text style={styles.communityIconTxt}>{community.icon}</Text>
                   </View>
                   <View style={styles.communityInfo}>
-                    <Text style={styles.communityName} numberOfLines={1}>{community.prettyName}</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 4 }}>
+                      <Text style={[styles.communityName, { flex: 1, marginBottom: 0 }]} numberOfLines={1}>{community.prettyName}</Text>
+                      {isMyComm(community) && (
+                        <View style={styles.ownerBadge}>
+                          <ShieldCheck size={11} color="#B45309" />
+                          <Text style={styles.ownerBadgeTxt}>Owner</Text>
+                        </View>
+                      )}
+                    </View>
                     <Text style={styles.communityDesc} numberOfLines={2}>{community.description || "A community space to collaborate."}</Text>
                     <View style={styles.communityMeta}>
                       <View style={styles.metaBadge}><Users size={12} color="#64748B" /><Text style={styles.metaTxt}>{community.member_count || 0}</Text></View>
@@ -895,6 +962,11 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
                         <Tag size={12} color={community.category === 'Private' ? '#9333EA' : '#2563EB'} />
                         <Text style={[styles.metaTxt, { color: community.category === 'Private' ? '#9333EA' : '#2563EB' }]}>{community.category}</Text>
                       </View>
+                      {Boolean(community.community_owner || community.owner) && (
+                        <View style={styles.metaBadge}>
+                          <Text style={styles.metaTxt}>by {(community.community_owner || community.owner).split('@')[0]}</Text>
+                        </View>
+                      )}
                     </View>
                   </View>
                 </View>
@@ -1134,4 +1206,6 @@ const styles = StyleSheet.create({
   suggestedBtnTextDisabled: {
     color: '#94A3B8',
   },
+  ownerBadge: { flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: '#FEF3C7', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6, borderWidth: 1, borderColor: '#FDE68A' },
+  ownerBadgeTxt: { fontSize: 11, fontWeight: '700', color: '#B45309' },
 });
