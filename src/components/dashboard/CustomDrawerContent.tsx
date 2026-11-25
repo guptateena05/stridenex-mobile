@@ -11,22 +11,24 @@ import { useLmsAccess } from '@/utils/lmsAccess';
 import { LmsUpgradeModal } from '@/components/modals/LmsUpgradeModal';
 import { getCachedStudentPlanStatus } from '@/api/studentPlan';
 import circularLogo from '@/assets/images/circularLogo.jpg';
-import { 
-  BarChart2, 
+import {
+  BarChart2,
   BarChart,
-  BookOpen, 
-  Briefcase, 
-  Users, 
-  MessageSquare, 
-  Zap, 
-  Star, 
-  Calendar, 
-  History, 
-  CreditCard, 
+  BookOpen,
+  Briefcase,
+  Users,
+  MessageSquare,
+  Zap,
+  Star,
+  Calendar,
+  History,
+  CreditCard,
   Play,
   LogOut,
   ChevronDown,
   ChevronUp,
+  ChevronLeft,
+  Rocket,
   LayoutDashboard,
   FolderGit2,
   Award,
@@ -110,8 +112,49 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
   if (role === 'Mentor') headerBg = '#2e1065';
   else if (role === 'College') headerBg = '#10b981';
   else if (role === 'Industry') headerBg = colors.purple[600] || '#9333ea';
+  else if (role === 'Entrepreneur') headerBg = '#0F172A';
+
+  const isEntrepreneurDrawer = role === 'Entrepreneur' || props.state.routeNames?.includes('My Ventures') || props.state.routeNames?.includes('Business Model Canvas');
+
+  if (isEntrepreneurDrawer) {
+    headerBg = '#0F172A';
+  }
 
   const activeRouteName = props.state.routes[props.state.index].name;
+
+  const [expandedAccordions, setExpandedAccordions] = useState<Record<string, boolean>>({});
+  const toggleAccordion = (name: string) => {
+    setExpandedAccordions(prev => ({ ...prev, [name]: !prev[name] }));
+  };
+
+  const entrepreneurSubTabs: Record<string, { name: string; tab: string }[]> = {
+    'My Ventures': [
+      { name: 'All Ventures', tab: 'All' },
+      { name: 'Ideation', tab: 'Ideation' },
+      { name: 'Validation', tab: 'Validation' },
+      { name: 'Development', tab: 'Development' },
+      { name: 'Launch Ready', tab: 'Launch Ready' },
+    ],
+    'Idea Discovery': [
+      { name: 'Guided Path', tab: 'guided' },
+      { name: 'Live Canvas', tab: 'canvas' },
+      { name: 'Problem Spaces', tab: 'problems' },
+      { name: 'Idea Bank', tab: 'ideas' },
+      { name: 'Target Personas', tab: 'personas' },
+    ],
+    'Business Model Canvas': [
+      { name: 'Canvas Grid', tab: 'grid' },
+      { name: 'Key Assumptions', tab: 'assumptions' },
+    ],
+    'Execution Hub': [
+      { name: 'Milestone Roadmap', tab: 'roadmap' },
+      { name: 'Project View', tab: 'project' },
+    ],
+    'Team & Collaboration': [
+      { name: 'Team Members', tab: 'members' },
+      { name: 'Roles & Access', tab: 'roles' },
+    ],
+  };
 
   const [nepExpanded, setNepExpanded] = useState(false);
   const nepTabs = ["NEP Dashboard", "NEP 2020", "UGC 2026", "Grievance Engine", "Portfolio Locker", "ABC Credits", "Equity Audit", "NEP Reports"];
@@ -132,20 +175,127 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
     <View style={styles.container}>
       <View style={[styles.header, { paddingTop: insets.top + spacing.md, backgroundColor: headerBg }]}>
         <View style={styles.profileBox}>
-          <View style={styles.avatar}>
-            <Image source={circularLogo} style={styles.avatarImage} />
-          </View>
+          {isEntrepreneurDrawer ? (
+            <View style={[styles.avatar, { backgroundColor: '#EEF2FF', borderColor: '#C7D2FE', borderWidth: 2 }]}>
+              <Text style={{ fontSize: 22, fontWeight: '900', color: '#4F46E5' }}>
+                {role === 'Entrepreneur' ? 'AM' : (displayName ? displayName.slice(0, 2).toUpperCase() : 'SN')}
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.avatar}>
+              <Image source={circularLogo} style={styles.avatarImage} />
+            </View>
+          )}
           <View style={styles.profileInfo}>
-            <Text style={styles.name} numberOfLines={1}>{displayName || (userFullName && userFullName !== 'Test User' ? userFullName : '') || 'User'}</Text>
-            <View style={styles.roleBadge}>
-              <Text style={styles.roleText}>{(role as string)?.toUpperCase() || 'STUDENT'}</Text>
+            <Text style={styles.name} numberOfLines={1}>
+              {role === 'Entrepreneur' ? (displayName || 'Arjun Mehta') : (displayName || (userFullName && userFullName !== 'Test User' ? userFullName : '') || 'User')}
+            </Text>
+            <View style={[
+              styles.roleBadge,
+              isEntrepreneurDrawer && { backgroundColor: '#FFF7ED', borderColor: '#FFEDD5' }
+            ]}>
+              <Text style={[
+                styles.roleText,
+                isEntrepreneurDrawer && { color: '#EA580C', fontWeight: '900' }
+              ]}>
+                {isEntrepreneurDrawer ? 'VENTURELAB · FOUNDER' : ((role as string)?.toUpperCase() || 'STUDENT')}
+              </Text>
             </View>
           </View>
         </View>
       </View>
 
       <ScrollView style={styles.scrollArea} contentContainerStyle={styles.scrollContent}>
-        {role === 'College' ? (
+        {isEntrepreneurDrawer ? (
+          <>
+            {role !== 'Entrepreneur' && (
+              <TouchableOpacity
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: '#EFF6FF',
+                  borderWidth: 1,
+                  borderColor: '#BFDBFE',
+                  borderRadius: 8,
+                  paddingVertical: 10,
+                  paddingHorizontal: 12,
+                  marginHorizontal: 12,
+                  marginBottom: 12,
+                  marginTop: 4,
+                }}
+                onPress={() => {
+                  props.navigation.closeDrawer();
+                  const parent = props.navigation.getParent();
+                  if (parent) {
+                    parent.navigate('ModuleTabs');
+                  } else {
+                    props.navigation.navigate('ModuleTabs');
+                  }
+                }}
+                activeOpacity={0.7}
+              >
+                <ChevronLeft size={18} color="#2563EB" style={{ marginRight: 6 }} />
+                <Text style={{ fontSize: 13, fontWeight: '700', color: '#1D4ED8' }}>
+                  {`← Back to ${role || 'Main'} Portal`}
+                </Text>
+              </TouchableOpacity>
+            )}
+            {props.state.routes.map((route, i) => {
+            if (route.name === 'ModuleTabs' || route.name === 'Support') return null;
+
+            const activeModuleTab = (props.state.routes.find((r: any) => r.name === 'ModuleTabs')?.state as any)?.routes[
+              (props.state.routes.find((r: any) => r.name === 'ModuleTabs')?.state as any)?.index ?? 0
+            ]?.name || "Overview";
+
+            const isFocused =
+              activeRouteName === 'ModuleTabs'
+                ? (route.name === 'Overview' && activeModuleTab === 'Overview') ||
+                  (route.name === 'My Ventures' && activeModuleTab === 'My Ventures') ||
+                  (route.name === 'Idea Discovery' && activeModuleTab === 'Discovery') ||
+                  (route.name === 'Business Model Canvas' && activeModuleTab === 'Canvas') ||
+                  (route.name === 'Execution Hub' && activeModuleTab === 'Execution') ||
+                  (route.name === 'Team & Collaboration' && activeModuleTab === 'Team')
+                : activeRouteName === route.name;
+
+            const { drawerIcon, drawerLabelStyle } = props.descriptors[route.key].options;
+
+            return (
+              <View key={route.key}>
+                <DrawerItem
+                  label={({ color }) => (
+                    <Text style={[drawerLabelStyle, { color, fontSize: 14, fontWeight: isFocused ? '700' : '600', marginLeft: 8 }]}>
+                      {route.name}
+                    </Text>
+                  )}
+                  icon={drawerIcon}
+                  focused={isFocused}
+                  activeTintColor="#0F0FBD"
+                  inactiveTintColor="#475569"
+                  activeBackgroundColor="#EEF2FF"
+                  style={{ borderRadius: 8, marginHorizontal: 12, marginVertical: 2 }}
+                  onPress={() => {
+                    if (route.name === 'Overview') {
+                      props.navigation.navigate('ModuleTabs', { screen: 'Overview' });
+                    } else if (route.name === 'My Ventures') {
+                      props.navigation.navigate('ModuleTabs', { screen: 'My Ventures' });
+                    } else if (route.name === 'Idea Discovery') {
+                      props.navigation.navigate('ModuleTabs', { screen: 'Discovery' });
+                    } else if (route.name === 'Business Model Canvas') {
+                      props.navigation.navigate('ModuleTabs', { screen: 'Canvas' });
+                    } else if (route.name === 'Execution Hub') {
+                      props.navigation.navigate('ModuleTabs', { screen: 'Execution' });
+                    } else if (route.name === 'Team & Collaboration') {
+                      props.navigation.navigate('ModuleTabs', { screen: 'Team' });
+                    } else {
+                      props.navigation.navigate(route.name);
+                    }
+                  }}
+                />
+              </View>
+            );
+          })}
+          </>
+        ) : role === 'College' ? (
           props.state.routes.map((route, i) => {
             const focused = i === props.state.index;
             const { title, drawerIcon, drawerActiveTintColor, drawerInactiveTintColor, drawerActiveBackgroundColor, drawerLabelStyle, drawerItemStyle } = props.descriptors[route.key].options;
@@ -158,7 +308,7 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
             if (isCampusChild) return null;
 
             const isDisabled = false; // user requested no restriction even if profile incomplete
-            
+
             if (route.name === 'ModuleTabs') {
               const activeTabName = (route.state as any)?.routes[(route.state as any)?.index ?? 0]?.name || "Overview";
               const currentCampusTab = (route.state as any)?.routes?.find((r: any) => r.name === 'Campus Drives')?.params?.tab || 'drives';
@@ -183,7 +333,7 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
                   {manualTabs.map((tab) => {
                     const isCampusParent = tab.name === 'Campus Drives';
                     const isTabFocused = focused && activeTabName === tab.name;
-                    
+
                     return (
                       <View key={`tab-${tab.name}`} pointerEvents={isDisabled && tab.name !== 'Overview' ? 'none' : 'auto'} style={{ opacity: isDisabled && tab.name !== 'Overview' ? 0.4 : 1 }}>
                         <DrawerItem
@@ -294,14 +444,14 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
             const focused = i === props.state.index;
             const { title, drawerIcon, drawerActiveTintColor, drawerInactiveTintColor, drawerActiveBackgroundColor, drawerLabelStyle, drawerItemStyle } = props.descriptors[route.key].options;
             const isDisabled = false; // user requested no restriction even if profile incomplete
-            
+
             if (route.name === 'ModuleTabs') {
               // Extract the active tab name from the nested state
               const activeTabName = (route.state as any)?.routes[(route.state as any)?.index ?? 0]?.name || "Overview";
-              
+
               let manualTabs: any[] = [];
               const userRole = role as string;
-              
+
               if (userRole === 'Student') {
                 manualTabs = [
                   { name: 'Overview', icon: LayoutDashboard },
@@ -344,7 +494,7 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
                 if (tab.hide) return null;
                 const isTabFocused = focused && activeTabName === tab.name;
                 const isLocked = isStudentWithoutPlan;
-                
+
                 return (
                   <View key={`tab-${tab.name}`} pointerEvents={isDisabled && tab.name !== 'Overview' ? 'none' : 'auto'} style={{ opacity: isLocked ? 0.65 : isDisabled && tab.name !== 'Overview' ? 0.4 : 1 }}>
                     <DrawerItem
@@ -418,7 +568,7 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
         )}
 
         {/* LMS Studio at the very last position in the sidebar */}
-        {role !== 'Student' && (
+        {role !== 'Student' && role !== 'Entrepreneur' && (
           <View style={{ marginTop: 2, marginBottom: 8 }}>
             <DrawerItem
               label="LMS Studio"
@@ -428,18 +578,18 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
                 role === 'College'
                   ? '#10b981'
                   : role === 'Mentor'
-                  ? '#4c1d95'
-                  : role === 'Industry'
-                  ? colors.purple[600]
-                  : colors.accent.DEFAULT
+                    ? '#4c1d95'
+                    : role === 'Industry'
+                      ? colors.purple[600]
+                      : '#EA580C'
               }
               inactiveTintColor={colors.text.secondary}
               activeBackgroundColor={
                 role === 'College'
                   ? 'rgba(16, 185, 129, 0.1)'
                   : role === 'Mentor'
-                  ? 'rgba(76, 29, 149, 0.1)'
-                  : 'rgba(147, 51, 234, 0.1)'
+                    ? 'rgba(76, 29, 149, 0.1)'
+                    : '#FFF4EB'
               }
               style={{ borderRadius: 8, marginHorizontal: 12 }}
               labelStyle={{ fontSize: 14, fontWeight: '600', marginLeft: 8 }}
@@ -467,10 +617,12 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
               role === 'College'
                 ? '#10b981'
                 : role === 'Mentor'
-                ? '#4c1d95'
-                : role === 'Industry'
-                ? colors.purple?.[600] || '#9333ea'
-                : colors.accent.DEFAULT
+                  ? '#4c1d95'
+                  : role === 'Industry'
+                    ? colors.purple?.[600] || '#9333ea'
+                    : role === 'Entrepreneur'
+                      ? '#EA580C'
+                      : colors.accent.DEFAULT
             }
           />
           <Text style={styles.supportText}>Support</Text>
@@ -492,26 +644,26 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
       {/* Logout Confirmation Modal */}
       <Modal visible={showLogoutModal} transparent animationType="fade">
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' }}>
-           <View style={{ backgroundColor: 'white', padding: 24, borderRadius: 16, width: '85%', alignItems: 'center' }}>
-              <LogOut size={40} color="#DC2626" style={{ marginBottom: 16 }} />
-              <Text style={{ fontSize: 16, fontWeight: 'bold', marginBottom: 8, textAlign: 'center', color: '#1E293B' }}>
-                 Confirm Logout
-              </Text>
-              <Text style={{ fontSize: 13, color: '#64748B', textAlign: 'center', marginBottom: 20, lineHeight: 18 }}>
-                Are you sure you want to log out of your account?
-              </Text>
-              <View style={{ flexDirection: 'row', width: '100%', justifyContent: 'space-between' }}>
-                 <TouchableOpacity style={{ flex: 1, marginRight: 8, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: '#E2E8F0', alignItems: 'center' }} onPress={() => setShowLogoutModal(false)}>
-                   <Text style={{ color: '#64748B', fontWeight: 'bold' }}>Cancel</Text>
-                 </TouchableOpacity>
-                 <TouchableOpacity 
-                   style={{ flex: 1, marginLeft: 8, backgroundColor: '#DC2626', padding: 12, borderRadius: 12, alignItems: 'center' }} 
-                   onPress={confirmLogout}
-                 >
-                   <Text style={{ color: 'white', fontWeight: 'bold' }}>Logout</Text>
-                 </TouchableOpacity>
-              </View>
-           </View>
+          <View style={{ backgroundColor: 'white', padding: 24, borderRadius: 16, width: '85%', alignItems: 'center' }}>
+            <LogOut size={40} color="#DC2626" style={{ marginBottom: 16 }} />
+            <Text style={{ fontSize: 16, fontWeight: 'bold', marginBottom: 8, textAlign: 'center', color: '#1E293B' }}>
+              Confirm Logout
+            </Text>
+            <Text style={{ fontSize: 13, color: '#64748B', textAlign: 'center', marginBottom: 20, lineHeight: 18 }}>
+              Are you sure you want to log out of your account?
+            </Text>
+            <View style={{ flexDirection: 'row', width: '100%', justifyContent: 'space-between' }}>
+              <TouchableOpacity style={{ flex: 1, marginRight: 8, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: '#E2E8F0', alignItems: 'center' }} onPress={() => setShowLogoutModal(false)}>
+                <Text style={{ color: '#64748B', fontWeight: 'bold' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={{ flex: 1, marginLeft: 8, backgroundColor: '#DC2626', padding: 12, borderRadius: 12, alignItems: 'center' }}
+                onPress={confirmLogout}
+              >
+                <Text style={{ color: 'white', fontWeight: 'bold' }}>Logout</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
         </View>
       </Modal>
 

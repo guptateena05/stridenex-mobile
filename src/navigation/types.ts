@@ -39,4 +39,5 @@ export type DashboardStackParamList = {
   CollegeDashboard: undefined;
   IndustryDashboard: undefined;
   PartnerDashboard: undefined;
+  EntrepreneurDashboard: undefined;
 };

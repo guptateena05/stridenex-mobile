@@ -26,8 +26,10 @@ import {
   Building2,
   Award,
   FolderGit2,
+  Rocket,
   HelpCircle
 } from 'lucide-react-native';
+import { EntrepreneurDrawerNavigator } from './EntrepreneurDrawerNavigator';
 import { SupportScreen } from '@/screens/Dashboards/Shared/SupportScreen';
 
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
@@ -106,7 +108,8 @@ const StudentTabs = ({ navigation }: any) => {
     { name: "Projects", component: StudentProjectsScreen, icon: FolderGit2 },
     { name: "Internships", component: StudentInternshipScreen, icon: Briefcase },
     { name: "Jobs", component: StudentJobsScreen, icon: Award },
-    { name: "Habits", component: StudentHabitsScreen, icon: PieChart }
+    { name: "Habits", component: StudentHabitsScreen, icon: PieChart },
+    { name: "VentureLab", component: DummyScreen, icon: Rocket },
   ];
 
   return <SharedBottomTabs tabs={studentTabs} isLocked={hasActivePlan === false} />;
@@ -246,6 +249,22 @@ export const StudentDrawerNavigator = () => {
         component={StudentCommunityScreen}
         options={{
           drawerIcon: ({ color, size }) => <Users color={color} size={size} />
+        }}
+      />
+      <Drawer.Screen
+        name="VentureLab"
+        component={EntrepreneurDrawerNavigator}
+        options={{
+          headerShown: false,
+          drawerIcon: ({ color, size }) => <Rocket color={color} size={size} />
+        }}
+      />
+      <Drawer.Screen
+        name="Entrepreneurship"
+        component={EntrepreneurDrawerNavigator}
+        options={{
+          headerShown: false,
+          drawerItemStyle: { display: 'none' }
         }}
       />
       <Drawer.Screen

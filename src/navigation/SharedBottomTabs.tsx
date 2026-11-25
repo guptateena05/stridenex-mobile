@@ -18,15 +18,18 @@ export type SharedBottomTabsProps = {
   tabs: TabConfig[];
   activeTintColor?: string;
   isLocked?: boolean;
+  initialRouteName?: string;
 };
 
 export const SharedBottomTabs = ({
   tabs,
   activeTintColor = colors.accent.DEFAULT,
-  isLocked = false
+  isLocked = false,
+  initialRouteName,
 }: SharedBottomTabsProps) => {
   return (
     <Tab.Navigator
+      initialRouteName={initialRouteName}
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: activeTintColor,
@@ -67,6 +70,24 @@ export const SharedBottomTabs = ({
             initialParams={tab.initialParams}
             listeners={({ navigation }) => ({
               tabPress: (e) => {
+                if (tab.name === 'Entrepreneurship' || tab.name === 'VentureLab') {
+                  e.preventDefault();
+                  const parent = navigation?.getParent?.();
+                  if (parent) {
+                    try {
+                      parent.navigate('VentureLab');
+                    } catch {
+                      parent.navigate('Entrepreneurship');
+                    }
+                  } else {
+                    try {
+                      navigation.navigate('VentureLab');
+                    } catch {
+                      navigation.navigate('Entrepreneurship');
+                    }
+                  }
+                  return;
+                }
                 if (isLocked) {
                   e.preventDefault();
                   const parent = navigation?.getParent?.();

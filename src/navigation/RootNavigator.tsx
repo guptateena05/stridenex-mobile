@@ -26,6 +26,8 @@ const linking: LinkingOptions<any> = {
         screens: {
           Plans: 'plans',
           'student/dashboard/plans': 'student/dashboard/plans',
+          Entrepreneurship: 'entrepreneurship',
+          VentureLab: 'venturelab',
         },
       },
     },

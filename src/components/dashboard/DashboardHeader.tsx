@@ -354,7 +354,7 @@ export const DashboardHeader = ({
   };
 
   const fetchNotifications = useCallback(async (isPullRefresh = false) => {
-    if (!effectiveEmail) return;
+    if (!effectiveEmail || role === 'Entrepreneur' || effectiveEmail.includes('entrepreneur')) return;
     if (isPullRefresh) {
       setRefreshing(true);
     } else {
@@ -369,15 +369,15 @@ export const DashboardHeader = ({
         notificationsData.filter((n: any) => n.read === 0).length
       );
     } catch (error) {
-      console.error('Failed to fetch notifications:', error);
+      console.warn('Failed to fetch notifications:', error);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [effectiveEmail]);
+  }, [effectiveEmail, role]);
 
   const fetchNotificationCount = useCallback(async () => {
-    if (!effectiveEmail) return;
+    if (!effectiveEmail || role === 'Entrepreneur' || effectiveEmail.includes('entrepreneur')) return;
     try {
       const response = await getNotifications(effectiveEmail, 20, 0);
       const notificationsData = response?.message?.data || [];
@@ -386,9 +386,9 @@ export const DashboardHeader = ({
         notificationsData.filter((n: any) => n.read === 0).length
       );
     } catch (error) {
-      console.error('Failed to fetch notification count:', error);
+      console.warn('Failed to fetch notification count:', error);
     }
-  }, [effectiveEmail]);
+  }, [effectiveEmail, role]);
 
   // Initial count fetch on mount
   useEffect(() => {
@@ -758,6 +758,25 @@ export const DashboardHeader = ({
   return (
     <View style={[styles.container, { paddingTop: Math.max(insets.top, 10), height: 70 + insets.top }]}>
       <View style={styles.leftSection}>
+        {title === 'VentureLab' && role !== 'Entrepreneur' && (
+          <TouchableOpacity
+            style={{ padding: 4, marginRight: 4 }}
+            onPress={() => {
+              const parent = navigation.getParent();
+              if (parent) {
+                parent.navigate('ModuleTabs');
+              } else if (navigation.canGoBack()) {
+                navigation.goBack();
+              } else {
+                navigation.navigate('ModuleTabs');
+              }
+            }}
+            activeOpacity={0.7}
+          >
+            <ChevronLeft color={colors.navy} size={24} />
+          </TouchableOpacity>
+        )}
+
         {showMenu ? (
           <TouchableOpacity
             style={styles.menuBtn}
@@ -776,11 +795,18 @@ export const DashboardHeader = ({
           </TouchableOpacity>
         )}
 
-        <Image
-          source={Logo}
-          style={styles.logoImage}
-          resizeMode="contain"
-        />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Image
+            source={Logo}
+            style={styles.logoImage}
+            resizeMode="contain"
+          />
+          {(role === 'Entrepreneur' || title === 'VentureLab') && (
+            <View style={{ backgroundColor: '#FFF7ED', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, borderWidth: 1, borderColor: '#FFEDD5' }}>
+              <Text style={{ fontSize: 9, fontWeight: '900', color: '#EA580C', letterSpacing: 0.5 }}>VENTURELAB</Text>
+            </View>
+          )}
+        </View>
       </View>
 
       <View style={styles.rightSection}>
@@ -810,6 +836,16 @@ export const DashboardHeader = ({
             </View>
           )}
         </TouchableOpacity>
+
+        {(role === 'Entrepreneur' || title === 'VentureLab') && (
+          <TouchableOpacity
+            style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: '#EEF2FF', alignItems: 'center', justifyContent: 'center', marginLeft: 6, borderWidth: 1, borderColor: '#C7D2FE' }}
+            onPress={openDrawer}
+            activeOpacity={0.7}
+          >
+            <Text style={{ fontSize: 11, fontWeight: '800', color: '#4F46E5' }}>AM</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       {/* Notifications Popover Dropdown Modal */}

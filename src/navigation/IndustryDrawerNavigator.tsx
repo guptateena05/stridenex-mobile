@@ -27,9 +27,11 @@ import {
   Settings,
   Users,
   CreditCard,
+  Rocket,
   HelpCircle
 } from 'lucide-react-native';
 import { SupportScreen } from '@/screens/Dashboards/Shared/SupportScreen';
+import { EntrepreneurDrawerNavigator } from './EntrepreneurDrawerNavigator';
 import { IndustrySettingsScreen } from '@/screens/Dashboards/IndustryDashboard/IndustrySettingsScreen';
 import { IndustryProjectPipelineScreen } from '@/screens/Dashboards/IndustryDashboard/IndustryProjectPipelineScreen';
 import { SharedBottomTabs, TabConfig } from './SharedBottomTabs';
@@ -42,7 +44,8 @@ const IndustryTabs = () => {
     { name: "Pipeline", component: IndustryPipelineScreen, icon: Mail },
     { name: "Projects", component: IndustryProjectsScreen, icon: FolderGit2 },
     { name: "Internships", component: IndustryInternshipsScreen, icon: UserCheck },
-    { name: "Job Profiles", component: IndustryJobsScreen, icon: Briefcase }
+    { name: "Job Profiles", component: IndustryJobsScreen, icon: Briefcase },
+    { name: "VentureLab", component: IndustryDashboardScreen, icon: Rocket }
   ];
   return <SharedBottomTabs tabs={tabs} activeTintColor={colors.purple[600]} />;
 };
@@ -50,6 +53,7 @@ const IndustryTabs = () => {
 export const IndustryDrawerNavigator = () => {
   return (
     <Drawer.Navigator
+      initialRouteName="ModuleTabs"
       drawerContent={(props) => <CustomDrawerContent {...props} />}
       screenOptions={{
         header: () => <DashboardHeader />,
@@ -84,6 +88,22 @@ export const IndustryDrawerNavigator = () => {
         component={IndustryCommunityScreen}
         options={{
           drawerIcon: ({ color, size }) => <Users color={color} size={size} />
+        }}
+      />
+      <Drawer.Screen
+        name="VentureLab"
+        component={EntrepreneurDrawerNavigator}
+        options={{
+          headerShown: false,
+          drawerIcon: ({ color, size }) => <Rocket color={color} size={size} />
+        }}
+      />
+      <Drawer.Screen
+        name="Entrepreneurship"
+        component={EntrepreneurDrawerNavigator}
+        options={{
+          headerShown: false,
+          drawerItemStyle: { display: 'none' }
         }}
       />
       <Drawer.Screen

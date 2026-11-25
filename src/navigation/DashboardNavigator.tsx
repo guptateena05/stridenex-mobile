@@ -37,6 +37,11 @@ export const DashboardNavigator = ({ role = 'Student' }: { role?: string }) => {
     return <PartnerWebScreen />;
   }
 
+  if (role === 'Entrepreneur') {
+    const { EntrepreneurDrawerNavigator } = require('./EntrepreneurDrawerNavigator');
+    return <EntrepreneurDrawerNavigator />;
+  }
+
   // Theme coloring for active tabs based on module
   let activeColor = colors.accent.DEFAULT;
 

@@ -21,9 +21,11 @@ import {
   TrendingUp,
   Award,
   Users,
+  Rocket,
   HelpCircle
 } from 'lucide-react-native';
 import { SupportScreen } from '@/screens/Dashboards/Shared/SupportScreen';
+import { EntrepreneurDrawerNavigator } from './EntrepreneurDrawerNavigator';
 
 import { SharedBottomTabs, TabConfig } from './SharedBottomTabs';
 
@@ -35,7 +37,8 @@ const MentorTabs = () => {
     { name: "Schedule", component: MentorScheduleScreen, icon: Calendar },
     { name: "Offerings", component: MentorOfferingsScreen, icon: Video },
     { name: "Requests", component: MentorRequestsScreen, icon: Calendar },
-    { name: "Session History", component: MentorSessionHistoryScreen, icon: BookOpen }
+    { name: "Session History", component: MentorSessionHistoryScreen, icon: BookOpen },
+    { name: "VentureLab", component: MentorDashboardScreen, icon: Rocket }
   ];
   return <SharedBottomTabs tabs={tabs} activeTintColor="#4c1d95" />;
 };
@@ -70,6 +73,22 @@ export const MentorDrawerNavigator = () => {
         component={MentorCommunityScreen}
         options={{
           drawerIcon: ({ color, size }) => <Users color={color} size={size} />
+        }}
+      />
+      <Drawer.Screen
+        name="VentureLab"
+        component={EntrepreneurDrawerNavigator}
+        options={{
+          headerShown: false,
+          drawerIcon: ({ color, size }) => <Rocket color={color} size={size} />
+        }}
+      />
+      <Drawer.Screen
+        name="Entrepreneurship"
+        component={EntrepreneurDrawerNavigator}
+        options={{
+          headerShown: false,
+          drawerItemStyle: { display: 'none' }
         }}
       />
       <Drawer.Screen
