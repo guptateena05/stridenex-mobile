@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -7,9 +7,12 @@ import {
   TouchableOpacity,
   TextInput,
   Modal,
-  Alert
+  Alert,
+  RefreshControl,
+  ActivityIndicator
 } from 'react-native';
 import { useSafeAreaInsets, SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import { typography } from '@/theme/typography';
 import {
   ChevronDown,
@@ -25,6 +28,7 @@ import {
   Clock,
   ArrowRight
 } from 'lucide-react-native';
+import { getVentureMilestones, ApiVentureMilestone } from '../../../api/venture.services';
 
 interface RoadmapStep {
   id: string;
@@ -55,8 +59,7 @@ export const ExecutionHubScreen = ({ route }: any) => {
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskPriority, setNewTaskPriority] = useState<'High' | 'Medium' | 'Low'>('High');
 
-  // Venture Roadmap Steps matching Canva screenshot
-  const roadmapSteps: RoadmapStep[] = [
+  const DEFAULT_ROADMAP_STEPS: RoadmapStep[] = [
     {
       id: '1',
       title: 'Problem Research',
@@ -93,6 +96,53 @@ export const ExecutionHubScreen = ({ route }: any) => {
       statusBg: '#F1F5F9',
     },
   ];
+
+  const [roadmapSteps, setRoadmapSteps] = useState<RoadmapStep[]>(DEFAULT_ROADMAP_STEPS);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const loadMilestones = async (isRefresh = false) => {
+    try {
+      if (isRefresh) setRefreshing(true);
+      const remoteList = await getVentureMilestones({ venture: selectedVenture });
+      if (Array.isArray(remoteList) && remoteList.length > 0) {
+        const mapped: RoadmapStep[] = remoteList.map((m, idx) => {
+          const rawStatus = (m.status || 'Upcoming') as string;
+          let status: 'Completed' | 'In progress' | 'Upcoming' = 'Upcoming';
+          let statusColor = '#94A3B8';
+          let statusBg = '#F1F5F9';
+
+          if (rawStatus.toLowerCase().includes('complete') || rawStatus === 'Done') {
+            status = 'Completed';
+            statusColor = '#16A34A';
+            statusBg = '#DCFCE7';
+          } else if (rawStatus.toLowerCase().includes('progress')) {
+            status = 'In progress';
+            statusColor = '#EA580C';
+            statusBg = '#FFEDD5';
+          }
+
+          return {
+            id: m.name || String(idx + 1),
+            title: m.milestone_title || m.title || `Milestone ${idx + 1}`,
+            status,
+            statusColor,
+            statusBg,
+          };
+        });
+        setRoadmapSteps(mapped);
+      }
+    } catch (err) {
+      console.warn("Could not fetch remote milestones:", err);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      loadMilestones();
+    }, [selectedVenture])
+  );
 
   const [tasks, setTasks] = useState<TaskItem[]>([
     {
@@ -177,6 +227,14 @@ export const ExecutionHubScreen = ({ route }: any) => {
       <ScrollView
         contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 100 }]}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => loadMilestones(true)}
+            colors={['#FF6B00']}
+            tintColor="#FF6B00"
+          />
+        }
       >
         {/* Breadcrumb matching Canva */}
         <View style={styles.breadcrumbRow}>

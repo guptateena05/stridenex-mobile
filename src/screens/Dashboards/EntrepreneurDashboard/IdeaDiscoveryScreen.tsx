@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -7,78 +7,449 @@ import {
   TouchableOpacity,
   TextInput,
   Modal,
-  Alert
+  Alert,
+  ActivityIndicator,
+  Dimensions,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets, SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import {
-  Lightbulb,
-  ArrowRight,
+  Sparkles,
   Check,
+  ArrowRight,
+  ArrowLeft,
   X,
-  Layers,
-  ChevronRight,
+  Grid3x3,
+  Info,
+  Users,
+  Gift,
+  Megaphone,
+  HeartHandshake,
+  IndianRupee,
+  Boxes,
+  Wrench,
+  Handshake,
+  Receipt,
   ChevronLeft,
-  Sparkles
+  ChevronDown,
+  ChevronRight,
+  Plus,
 } from 'lucide-react-native';
+import { getVentures, ApiVenture } from '../../../api/venture.services';
 
-const DISCOVERY_STEPS = [
-  { step: 0, title: "Raw Idea", subtitle: "What problem do you want to solve?", hint: "Write a plain sentence about the problem you noticed.", placeholder: "Small dairy farmers lose money because they track livestock records and vaccination dates on paper." },
-  { step: 1, title: "Customer Segments", subtitle: "Who would be the first people to use your product?", hint: "Be specific. Picture one real person.", placeholder: "Smallholder dairy farmers with 5-20 cattle" },
-  { step: 2, title: "Value Propositions", subtitle: "What changes for them once they use your solution?", hint: "Describe the outcome, not the feature list.", placeholder: "Never miss a vaccination date again, higher milk yields" },
-  { step: 3, title: "Channels", subtitle: "Where will your first customers hear about you?", hint: "Think about where they already spend time.", placeholder: "Village dairy cooperative meetings, WhatsApp groups" },
-  { step: 4, title: "Customer Relationships", subtitle: "How will you keep them coming back?", hint: "Retention beats acquisition for an early venture.", placeholder: "Weekly SMS reminders with a local helpline" },
-  { step: 5, title: "Revenue Streams", subtitle: "How will this venture make money?", hint: "Subscriptions, fees, transactions, or commissions?", placeholder: "Rs. 99/month per farmer or cooperative group licensing" },
-  { step: 6, title: "Key Resources", subtitle: "What assets must you have to deliver value?", hint: "Tech, physical equipment, data, or domain talent.", placeholder: "Mobile application, vet knowledge base, cloud backend" },
-  { step: 7, title: "Key Activities", subtitle: "What must you do exceptionally well every week?", hint: "Production, problem-solving, platform maintenance.", placeholder: "Update animal records, send vaccination alerts, run onboarding" },
-  { step: 8, title: "Key Partnerships", subtitle: "Who are the allies who make this model work?", hint: "Suppliers, institutions, distributors.", placeholder: "Local dairy cooperatives, veterinary clinics, feed suppliers" },
-  { step: 9, title: "Cost Structure", subtitle: "What are your largest recurring expenses?", hint: "Servers, salaries, marketing, travel.", placeholder: "App development, cloud hosting, field agent travel" },
-  { step: 10, title: "Finish & Build Canvas", subtitle: "Ready to assemble your testable model?", hint: "All 9 blocks are populated. Generate canvas now.", placeholder: "Ready to view full 9-block Business Model Canvas!" },
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+
+export type BmcBlockId = 'cs' | 'vp' | 'ch' | 'cr' | 'rs' | 'kr' | 'ka' | 'kp' | 'co';
+
+export interface BmcBlockMeta {
+  id: BmcBlockId;
+  number: number;
+  name: string;
+  shortName: string;
+  wizardQuestion: string;
+  wizardHint: string;
+  guidingQuestions: string[];
+  suggestions: string[];
+  placeholder: string;
+}
+
+export const BMC_STORY_ORDER: BmcBlockId[] = ['cs', 'vp', 'ch', 'cr', 'rs', 'kr', 'ka', 'kp', 'co'];
+
+export const BMC_BLOCKS: Record<BmcBlockId, BmcBlockMeta> = {
+  cs: {
+    id: 'cs',
+    number: 1,
+    name: 'Customer Segments',
+    shortName: 'Customers',
+    guidingQuestions: [
+      'For whom are we creating value?',
+      'Who are our most important early adopters?',
+      'Is this a mass market, niche, or multi-sided platform?',
+    ],
+    suggestions: ['College students', 'Small business owners', 'Rural households', 'Working parents', 'First-time founders'],
+    wizardQuestion: 'Who would be the first people to use your product?',
+    wizardHint: 'Be specific. “Everyone” is not a customer — picture one real person.',
+    placeholder: 'e.g. Small dairy farmers with 5–20 cattle',
+  },
+  vp: {
+    id: 'vp',
+    number: 2,
+    name: 'Value Propositions',
+    shortName: 'Value',
+    guidingQuestions: [
+      'What problem are we solving for the customer?',
+      'Which customer needs are we satisfying?',
+      'Why would they choose us over the alternative they use today?',
+    ],
+    suggestions: ['Saves time', 'Reduces cost', 'Works offline', 'Local language support', 'Fewer manual errors'],
+    wizardQuestion: 'What changes for them once they use your solution?',
+    wizardHint: 'Describe the outcome, not the feature list.',
+    placeholder: 'e.g. Never miss a vaccination date again',
+  },
+  ch: {
+    id: 'ch',
+    number: 3,
+    name: 'Channels',
+    shortName: 'Channels',
+    guidingQuestions: [
+      'Through which channels do our customers want to be reached?',
+      'Which channels are most cost-efficient for us?',
+      'How do we deliver the product after purchase?',
+    ],
+    suggestions: ['WhatsApp groups', 'Campus ambassadors', 'Instagram', 'Local partner shops', 'Play Store'],
+    wizardQuestion: 'Where will your first customers hear about you?',
+    wizardHint: 'Think about where they already spend time.',
+    placeholder: 'e.g. Village dairy cooperative meetings',
+  },
+  cr: {
+    id: 'cr',
+    number: 4,
+    name: 'Customer Relationships',
+    shortName: 'Relationships',
+    guidingQuestions: [
+      'What relationship does each segment expect from us?',
+      'Is it self-service, personal assistance, or a community?',
+      'How do we keep customers coming back?',
+    ],
+    suggestions: ['Self-service app', 'Personal onboarding', 'Community forum', 'WhatsApp support', 'Monthly check-ins'],
+    wizardQuestion: 'How will you keep them coming back?',
+    wizardHint: 'Retention beats acquisition for an early venture.',
+    placeholder: 'e.g. Weekly SMS reminders with a human helpline',
+  },
+  rs: {
+    id: 'rs',
+    number: 5,
+    name: 'Revenue Streams',
+    shortName: 'Revenue',
+    guidingQuestions: [
+      'For what value are customers really willing to pay?',
+      'How do they pay today for the alternative?',
+      'Subscription, one-time, commission, or freemium?',
+    ],
+    suggestions: ['Monthly subscription', 'Freemium upgrade', 'Commission per sale', 'One-time licence', 'Sponsorships'],
+    wizardQuestion: 'How will your venture earn money?',
+    wizardHint: 'Start with one stream you can test this month.',
+    placeholder: 'e.g. ₹99/month per farm',
+  },
+  kr: {
+    id: 'kr',
+    number: 6,
+    name: 'Key Resources',
+    shortName: 'Resources',
+    guidingQuestions: [
+      'What assets do our value propositions require?',
+      'Which are physical, intellectual, human, or financial?',
+      'What do we already have vs. need to acquire?',
+    ],
+    suggestions: ['Mobile app', 'Domain expertise', 'Founding team', 'Seed funding', 'Customer data'],
+    wizardQuestion: 'What do you absolutely need to make this work?',
+    wizardHint: 'People, tech, money, data — list the essentials only.',
+    placeholder: 'e.g. Offline-first Android app',
+  },
+  ka: {
+    id: 'ka',
+    number: 7,
+    name: 'Key Activities',
+    shortName: 'Activities',
+    guidingQuestions: [
+      'What key activities do our value propositions require?',
+      'What must we do every week to serve customers?',
+      'Is it production, problem solving, or platform management?',
+    ],
+    suggestions: ['Product development', 'Customer onboarding', 'Field visits', 'Content creation', 'Partner management'],
+    wizardQuestion: 'What will your team spend most of its time doing?',
+    wizardHint: 'These are the verbs of your business.',
+    placeholder: 'e.g. Onboarding farmers in person',
+  },
+  kp: {
+    id: 'kp',
+    number: 8,
+    name: 'Key Partners',
+    shortName: 'Partners',
+    guidingQuestions: [
+      'Who are our key partners and suppliers?',
+      'Which key resources do we get from partners?',
+      'Which activities do partners perform for us?',
+    ],
+    suggestions: ['College incubator', 'NGOs', 'Government schemes', 'Cloud provider', 'Distribution partners'],
+    wizardQuestion: 'Who could help you get there faster?',
+    wizardHint: 'Partners reduce risk or give you access you don’t have.',
+    placeholder: 'e.g. District veterinary office',
+  },
+  co: {
+    id: 'co',
+    number: 9,
+    name: 'Cost Structure',
+    shortName: 'Costs',
+    guidingQuestions: [
+      'What are the most important costs in our model?',
+      'Which key resources and activities are most expensive?',
+      'Are we cost-driven or value-driven?',
+    ],
+    suggestions: ['Cloud hosting', 'Salaries', 'Marketing spend', 'Field travel', 'Legal & compliance'],
+    wizardQuestion: 'What will it cost to keep this running?',
+    wizardHint: 'Rough monthly numbers are fine at this stage.',
+    placeholder: 'e.g. ₹8,000/month cloud + SMS',
+  },
+};
+
+export const BMC_ACCENTS: Record<BmcBlockId, { soft: string; light: string; text: string }> = {
+  kp: { soft: '#4F46E5', light: '#EEF2FF', text: '#4338CA' },
+  ka: { soft: '#4F46E5', light: '#EEF2FF', text: '#4338CA' },
+  kr: { soft: '#4F46E5', light: '#EEF2FF', text: '#4338CA' },
+  vp: { soft: '#C2410C', light: '#FFF7ED', text: '#C2410C' },
+  cr: { soft: '#059669', light: '#ECFDF5', text: '#047857' },
+  ch: { soft: '#059669', light: '#ECFDF5', text: '#047857' },
+  cs: { soft: '#059669', light: '#ECFDF5', text: '#047857' },
+  co: { soft: '#475569', light: '#F1F5F9', text: '#334155' },
+  rs: { soft: '#0F0FBD', light: '#EFF6FF', text: '#0F0FBD' },
+};
+
+const DISCOVERY_EXAMPLE = {
+  rawIdea: 'Small dairy farmers lose money because they track livestock records, milk production, and vaccination dates manually on paper.',
+  blocks: {
+    cs: ['Small dairy farmers', 'Medium-scale dairy farms', 'Dairy cooperatives'],
+    vp: ['Simplified dairy farm management', 'Automated vaccination reminders', 'Milk production tracking'],
+    ch: ['Android mobile application', 'Dairy cooperatives', 'Farmer communities'],
+    cr: ['In-app support', 'Farmer onboarding', 'WhatsApp assistance'],
+    rs: ['Monthly subscription', 'Annual subscription', 'Cooperative partnerships'],
+    kr: ['Mobile application', 'Cloud infrastructure', 'Veterinary knowledge base'],
+    ka: ['Develop animal management software', 'Provide vaccination reminders', 'Generate milk production reports'],
+    kp: ['Local dairy cooperatives', 'Veterinary clinics', 'Animal feed suppliers'],
+    co: ['Application development', 'Cloud hosting', 'Customer support'],
+  },
+};
+
+const RAW_STARTERS = [
+  'People waste time on…',
+  'It’s frustrating that…',
+  'Small businesses struggle to…',
+  'Students in my college can’t easily…',
 ];
+
+export const LAST_STEP = 10;
+export const MIN_RAW_CHARS = 10;
+
+export const blockForStep = (step: number): BmcBlockId | null => {
+  return step >= 1 && step <= 9 ? BMC_STORY_ORDER[step - 1] : null;
+};
+
+export const stepTitle = (step: number): string => {
+  if (step === 0) return 'Raw Thought';
+  if (step === LAST_STEP) return 'The Full Story';
+  const block = blockForStep(step);
+  return block ? BMC_BLOCKS[block].name : '';
+};
+
+export const renderBlockIcon = (id: BmcBlockId, size = 16, color = '#64748B') => {
+  switch (id) {
+    case 'cs':
+      return <Users size={size} color={color} />;
+    case 'vp':
+      return <Gift size={size} color={color} />;
+    case 'ch':
+      return <Megaphone size={size} color={color} />;
+    case 'cr':
+      return <HeartHandshake size={size} color={color} />;
+    case 'rs':
+      return <IndianRupee size={size} color={color} />;
+    case 'kr':
+      return <Boxes size={size} color={color} />;
+    case 'ka':
+      return <Wrench size={size} color={color} />;
+    case 'kp':
+      return <Handshake size={size} color={color} />;
+    case 'co':
+      return <Receipt size={size} color={color} />;
+  }
+};
 
 export const IdeaDiscoveryScreen = ({ route }: any) => {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
 
-  const [activeTab, setActiveTab] = useState<'guided' | 'canvas'>(
-    route?.params?.tab === 'canvas' ? 'canvas' : 'guided'
+  // Active venture info
+  const [ventureList, setVentureList] = useState<ApiVenture[]>([]);
+  const [currentVentureId, setCurrentVentureId] = useState<string>('');
+  const [currentVentureName, setCurrentVentureName] = useState<string>('Test');
+  const [currentVentureStage, setCurrentVentureStage] = useState<string>('Discovery');
+  const [showVenturePicker, setShowVenturePicker] = useState<boolean>(false);
+
+  // Discovery State
+  const [rawIdea, setRawIdea] = useState<string>('');
+  const [blocksData, setBlocksData] = useState<Record<BmcBlockId, string[]>>({
+    cs: [],
+    vp: [],
+    ch: [],
+    cr: [],
+    rs: [],
+    kr: [],
+    ka: [],
+    kp: [],
+    co: [],
+  });
+
+  // Wizard state
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardStep, setWizardStep] = useState(0);
+  const [itemDraft, setItemDraft] = useState('');
+
+  // Storage key based on venture id
+  const storageKey = useMemo(() => {
+    return currentVentureId ? `@stridenex_discovery_${currentVentureId}` : '@stridenex_discovery_default';
+  }, [currentVentureId]);
+
+  // Load ventures and active venture
+  const loadActiveVenture = useCallback(async () => {
+    try {
+      const storedId = await AsyncStorage.getItem('activeVentureId');
+      const storedName = await AsyncStorage.getItem('activeVentureName');
+      if (storedId) setCurrentVentureId(storedId);
+      if (storedName) setCurrentVentureName(storedName);
+
+      const resp = await getVentures();
+      if (Array.isArray(resp) && resp.length > 0) {
+        setVentureList(resp);
+        const match = resp.find((v: ApiVenture) => v.name === storedId);
+        if (match) {
+          setCurrentVentureName(match.venture_name || match.name);
+          setCurrentVentureStage(match.stage || 'Discovery');
+        } else if (!storedId) {
+          const first = resp[0];
+          setCurrentVentureId(first.name);
+          setCurrentVentureName(first.venture_name || first.name);
+          setCurrentVentureStage(first.stage || 'Discovery');
+        }
+      }
+    } catch (err) {
+      console.warn('Error loading venture info in Idea Discovery:', err);
+    }
+  }, []);
+
+  // Load saved discovery data for the current venture
+  const loadDiscoveryData = useCallback(async () => {
+    try {
+      const raw = await AsyncStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed.rawIdea !== undefined) setRawIdea(parsed.rawIdea);
+        if (parsed.blocks) setBlocksData(parsed.blocks);
+      }
+    } catch (err) {
+      console.warn('Error loading discovery data:', err);
+    }
+  }, [storageKey]);
+
+  // Save discovery data to storage
+  const saveDiscoveryData = useCallback(
+    async (updatedRaw: string, updatedBlocks: Record<BmcBlockId, string[]>) => {
+      try {
+        await AsyncStorage.setItem(
+          storageKey,
+          JSON.stringify({ rawIdea: updatedRaw, blocks: updatedBlocks })
+        );
+      } catch (err) {
+        console.warn('Error saving discovery data:', err);
+      }
+    },
+    [storageKey]
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      loadActiveVenture();
+    }, [loadActiveVenture])
   );
 
   useEffect(() => {
-    if (route?.params?.tab === 'canvas') {
-      setActiveTab('canvas');
-    } else if (route?.params?.tab === 'guided') {
-      setActiveTab('guided');
+    if (storageKey) {
+      loadDiscoveryData();
     }
-  }, [route?.params?.tab]);
+  }, [storageKey, loadDiscoveryData]);
 
-  // Guided wizard state matching Web DiscoveryWizard
-  const [wizardOpen, setWizardOpen] = useState(false);
-  const [activeStep, setActiveStep] = useState(0);
-  const [stepInputs, setStepInputs] = useState<Record<number, string>>({
-    0: "Small dairy farmers lose money because they track livestock records, milk production, and vaccination dates manually on paper.",
-    1: "Small dairy farmers with 5-20 cattle; Village cooperative members",
-    2: "Automated vaccination reminders, simplified milk record tracking, yield optimization",
-    3: "Dairy cooperatives, local vet visits, village WhatsApp communities",
-    4: "Personal onboarding, WhatsApp assistance, weekly reminders",
-    5: "Subscription tier Rs 99/month, bulk cooperative licenses",
-    6: "Mobile Android application, veterinary database, AWS cloud server",
-    7: "Develop animal records software, send timely vaccination alerts",
-    8: "Local dairy cooperatives, veterinary clinics, animal feed vendors",
-    9: "Server hosting, customer support line, regional field marketing",
-    10: "Complete and ready for canvas generation",
-  });
+  // Switch active venture
+  const handleSelectVenture = async (venture: ApiVenture) => {
+    setShowVenturePicker(false);
+    setCurrentVentureId(venture.name);
+    setCurrentVentureName(venture.venture_name || venture.name);
+    setCurrentVentureStage(venture.stage || 'Discovery');
+    await AsyncStorage.setItem('activeVentureId', venture.name);
+    await AsyncStorage.setItem('activeVentureName', venture.venture_name || venture.name);
+  };
 
-  // Calculate clarity % matching Web: Math.round(((rawIdea > 10 ? 1 : 0) + filledBlocks) * 10)
-  const filledSteps = Object.values(stepInputs).filter(v => v.trim().length > 0).length;
-  const clarityScore = Math.min(100, Math.round((filledSteps / 11) * 100));
+  // Step completion logic matching Web
+  const isStepDone = (s: number): boolean => {
+    if (s === 0) return rawIdea.trim().length > MIN_RAW_CHARS;
+    if (s === LAST_STEP) return BMC_STORY_ORDER.every((id) => blocksData[id].length > 0);
+    const block = blockForStep(s);
+    return block ? blocksData[block].length > 0 : false;
+  };
 
-  const openWizardAt = (stepNum: number) => {
-    setActiveStep(stepNum);
+  // Furthest step reachable
+  const reach = useMemo(() => {
+    for (let s = 0; s < LAST_STEP; s++) {
+      if (!isStepDone(s)) return s;
+    }
+    return LAST_STEP;
+  }, [rawIdea, blocksData]);
+
+  // Clarity percentage matching Web:
+  // Math.round(((rawIdea.trim().length > 10 ? 1 : 0) + filledBlocksCount) * 10)
+  const filledCount = useMemo(() => {
+    return BMC_STORY_ORDER.filter((id) => blocksData[id].length > 0).length;
+  }, [blocksData]);
+
+  const clarity = useMemo(() => {
+    const rawVal = rawIdea.trim().length > MIN_RAW_CHARS ? 1 : 0;
+    return Math.round((rawVal + filledCount) * 10);
+  }, [rawIdea, filledCount]);
+
+  const started = clarity > 0;
+
+  const openAt = (s: number) => {
+    setWizardStep(Math.min(s, reach));
+    setItemDraft('');
     setWizardOpen(true);
   };
 
-  const buildCanvas = () => {
+  const handleAddCanvasItem = (blockId: BmcBlockId, text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    setBlocksData((prev) => {
+      const cur = prev[blockId] || [];
+      if (cur.includes(trimmed)) return prev;
+      const next = { ...prev, [blockId]: [...cur, trimmed] };
+      saveDiscoveryData(rawIdea, next);
+      return next;
+    });
+    setItemDraft('');
+  };
+
+  const handleRemoveCanvasItem = (blockId: BmcBlockId, index: number) => {
+    setBlocksData((prev) => {
+      const cur = prev[blockId] || [];
+      const nextList = cur.filter((_, idx) => idx !== index);
+      const next = { ...prev, [blockId]: nextList };
+      saveDiscoveryData(rawIdea, next);
+      return next;
+    });
+  };
+
+  const handleRawIdeaChange = (text: string) => {
+    setRawIdea(text);
+    saveDiscoveryData(text, blocksData);
+  };
+
+  const handleLoadExample = () => {
+    setRawIdea(DISCOVERY_EXAMPLE.rawIdea);
+    setBlocksData(DISCOVERY_EXAMPLE.blocks);
+    saveDiscoveryData(DISCOVERY_EXAMPLE.rawIdea, DISCOVERY_EXAMPLE.blocks);
+    Alert.alert('Example Loaded', 'Loaded DairyConnect example. Turn the page to review each block.');
+  };
+
+  const handleBuildCanvas = () => {
+    setWizardOpen(false);
     const parent = navigation.getParent();
     if (parent) {
       parent.navigate('ModuleTabs', { screen: 'Canvas' });
@@ -87,22 +458,27 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
     }
   };
 
+  const currentBlockId = blockForStep(wizardStep);
+  const currentBlockMeta = currentBlockId ? BMC_BLOCKS[currentBlockId] : null;
+  const currentBlockItems = currentBlockId ? blocksData[currentBlockId] : [];
+  const canAdvance = isStepDone(wizardStep);
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['bottom']}>
       <ScrollView
         contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 90 }]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Top Breadcrumb matching Web */}
-        <View style={styles.topBar}>
+        {/* Top Breadcrumb & Venture Switcher matching Web */}
+        <View style={styles.breadcrumbBar}>
           <TouchableOpacity
             style={styles.backBtn}
             onPress={() => {
               const parent = navigation.getParent();
               if (parent) {
-                parent.navigate('ModuleTabs');
+                parent.navigate('ModuleTabs', { screen: 'My Ventures' });
               } else {
-                navigation.navigate('ModuleTabs');
+                navigation.goBack();
               }
             }}
           >
@@ -110,9 +486,30 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
             <Text style={styles.backBtnText}>Back to StrideNex</Text>
           </TouchableOpacity>
 
-          <View style={styles.breadcrumbPath}>
-            <Text style={styles.breadcrumbMuted}>StrideNex / VentureLab / </Text>
-            <Text style={styles.breadcrumbActive}>Idea Discovery</Text>
+          <View style={styles.breadcrumbRightRow}>
+            <Text style={styles.breadcrumbPathText}>
+              StrideNex / VentureLab / <Text style={styles.breadcrumbActiveText}>Idea Discovery</Text>
+            </Text>
+
+            {/* Venture Pill Selector */}
+            <TouchableOpacity
+              style={styles.venturePill}
+              onPress={() => setShowVenturePicker(true)}
+              activeOpacity={0.8}
+            >
+              <View style={styles.ventureAvatar}>
+                <Text style={styles.ventureAvatarText}>
+                  {currentVentureName.trim().charAt(0).toUpperCase() || 'V'}
+                </Text>
+              </View>
+              <Text style={styles.venturePillName} numberOfLines={1}>
+                {currentVentureName}
+              </Text>
+              <View style={styles.stageTag}>
+                <Text style={styles.stageTagText}>{currentVentureStage}</Text>
+              </View>
+              <ChevronDown size={14} color="#64748B" />
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -126,219 +523,882 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
           </View>
 
           <TouchableOpacity
-            style={styles.primaryAccentBtn}
-            onPress={() => openWizardAt(0)}
+            style={styles.primaryOrangeBtn}
+            onPress={() => openAt(started ? reach : 0)}
             activeOpacity={0.85}
           >
-            <Text style={styles.primaryAccentBtnText}>
-              {clarityScore > 0 ? "Continue discovery" : "Start guided discovery"}
+            <Text style={styles.primaryOrangeBtnText}>
+              {started ? 'Continue discovery' : 'Start guided discovery'}
             </Text>
-            <ArrowRight size={15} color="#FFFFFF" />
+            <ArrowRight size={16} color="#FFFFFF" style={{ marginLeft: 6 }} />
           </TouchableOpacity>
         </View>
 
-        {/* View Switcher: Guided Path vs Live Canvas Preview */}
-        <View style={styles.tabSwitcher}>
-          <TouchableOpacity
-            style={[styles.tabSwitcherBtn, activeTab === 'guided' && styles.tabSwitcherBtnActive]}
-            onPress={() => setActiveTab('guided')}
-          >
-            <Lightbulb size={15} color={activeTab === 'guided' ? '#0F0FBD' : '#64748B'} />
-            <Text style={[styles.tabSwitcherText, activeTab === 'guided' && styles.tabSwitcherTextActive]}>
-              Your Guided Path
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.tabSwitcherBtn, activeTab === 'canvas' && styles.tabSwitcherBtnActive]}
-            onPress={() => setActiveTab('canvas')}
-          >
-            <Layers size={15} color={activeTab === 'canvas' ? '#0F0FBD' : '#64748B'} />
-            <Text style={[styles.tabSwitcherText, activeTab === 'canvas' && styles.tabSwitcherTextActive]}>
-              Live Canvas Preview
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* TAB 1: GUIDED PATH (Web 11-step list) */}
-        {activeTab === 'guided' && (
-          <View style={styles.cardContainer}>
-            <View style={styles.cardHeader}>
-              <View>
-                <Text style={styles.cardHeaderTitle}>Your guided path</Text>
-                <Text style={styles.cardHeaderSub}>Eleven short pages take you from a raw thought to a complete canvas.</Text>
-              </View>
-              <View style={styles.clarityBadge}>
-                <Text style={styles.clarityBadgeText}>{clarityScore}% clarity</Text>
+        {/* 2 Main Cards: Stacked for Mobile */}
+        <View style={styles.cardsContainer}>
+          {/* Card 1: Your guided path */}
+          <View style={styles.card}>
+            <View style={styles.cardHeaderRow}>
+              <Text style={styles.cardTitle}>Your guided path</Text>
+              <View style={styles.clarityPill}>
+                <Text style={styles.clarityPillText}>{clarity}% clarity</Text>
               </View>
             </View>
+            <Text style={styles.cardSubtitle}>
+              Eleven short pages take you from a raw thought to a complete canvas.
+            </Text>
 
-            <View style={styles.stepList}>
-              {DISCOVERY_STEPS.map((s) => {
-                const isDone = !!stepInputs[s.step]?.trim();
-                const count = s.step >= 1 && s.step <= 9 ? (isDone ? 3 : 0) : null;
+            <View style={styles.stepsList}>
+              {Array.from({ length: LAST_STEP + 1 }, (_, s) => {
+                const done = isStepDone(s);
+                const isCurrent = s === reach && !done;
+                const locked = s > reach;
+                const block = blockForStep(s);
+                const count = block ? blocksData[block].length : null;
 
                 return (
                   <TouchableOpacity
-                    key={s.step}
-                    style={styles.stepItem}
-                    onPress={() => openWizardAt(s.step)}
+                    key={s}
+                    style={[styles.stepRow, locked && styles.stepRowDisabled]}
+                    disabled={locked}
+                    onPress={() => openAt(s)}
                     activeOpacity={0.7}
                   >
-                    <View style={[styles.stepBadge, isDone ? styles.stepBadgeDone : styles.stepBadgeActive]}>
-                      {isDone ? (
+                    <View
+                      style={[
+                        styles.stepCircle,
+                        done
+                          ? styles.stepCircleDone
+                          : isCurrent
+                          ? styles.stepCircleCurrent
+                          : styles.stepCircleLocked,
+                      ]}
+                    >
+                      {done ? (
                         <Check size={14} color="#FFFFFF" strokeWidth={3} />
                       ) : (
-                        <Text style={styles.stepBadgeNum}>{s.step}</Text>
+                        <Text
+                          style={[
+                            styles.stepCircleNum,
+                            isCurrent && styles.stepCircleNumCurrent,
+                          ]}
+                        >
+                          {s}
+                        </Text>
                       )}
                     </View>
 
-                    <View style={styles.stepInfo}>
-                      <Text style={styles.stepTitle}>
-                        <Text style={{ fontWeight: '800' }}>
-                          {s.step === 0 ? "Start" : s.step === 10 ? "Finish" : `Step ${s.step}`}
-                        </Text>
-                        {' · '}{s.title}
-                      </Text>
-                      <Text style={styles.stepSubtitle} numberOfLines={1}>
-                        {s.subtitle}
-                      </Text>
-                    </View>
+                    <Text style={styles.stepTitleText} numberOfLines={1}>
+                      <Text style={styles.stepTitleBold}>
+                        {s === 0 ? 'Start' : s === LAST_STEP ? 'Finish' : `Step ${s}`}
+                      </Text>{' '}
+                      · {stepTitle(s)}
+                    </Text>
 
                     {count !== null && (
-                      <View style={styles.itemCountBadge}>
-                        <Text style={styles.itemCountText}>{count}</Text>
-                      </View>
+                      <Text style={styles.stepCountText}>{count}</Text>
                     )}
-
-                    <ChevronRight size={16} color="#94A3B8" />
                   </TouchableOpacity>
                 );
               })}
             </View>
-
-            <TouchableOpacity
-              style={styles.buildCanvasActionBtn}
-              onPress={buildCanvas}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.buildCanvasActionText}>Build Your Business Model Canvas →</Text>
-            </TouchableOpacity>
           </View>
-        )}
 
-        {/* TAB 2: LIVE CANVAS PREVIEW matching Web */}
-        {activeTab === 'canvas' && (
-          <View style={styles.cardContainer}>
-            <View style={styles.cardHeader}>
-              <View>
-                <Text style={styles.cardHeaderTitle}>Live Canvas Preview</Text>
-                <Text style={styles.cardHeaderSub}>Watch your business model blocks take shape as you discover.</Text>
-              </View>
-              <View style={styles.clarityBadge}>
-                <Text style={styles.clarityBadgeText}>{clarityScore}% clarity</Text>
+          {/* Card 2: Your canvas is unfolding */}
+          <View style={styles.card}>
+            <View style={styles.cardHeaderRow}>
+              <View style={styles.titleWithIconRow}>
+                <Sparkles size={18} color="#FF6B00" />
+                <Text style={styles.cardTitle}>Your canvas is unfolding</Text>
               </View>
             </View>
+            <Text style={styles.cardSubtitle}>
+              Each answer lights up a block of your business model.
+            </Text>
 
-            <View style={styles.canvasGridContainer}>
-              {DISCOVERY_STEPS.filter(s => s.step >= 1 && s.step <= 9).map((s) => {
-                const answer = stepInputs[s.step] || '';
-                const hasInput = !!answer.trim();
-
-                return (
-                  <TouchableOpacity
-                    key={s.step}
-                    style={[styles.canvasBlockCell, hasInput && styles.canvasBlockCellActive]}
-                    onPress={() => openWizardAt(s.step)}
-                    activeOpacity={0.7}
-                  >
-                    <View style={styles.blockCellHeader}>
-                      <View style={styles.blockCellNumCircle}>
-                        <Text style={styles.blockCellNumText}>{s.step}</Text>
-                      </View>
-                      <Text style={styles.blockCellTitle} numberOfLines={1}>{s.title}</Text>
-                    </View>
-                    <Text style={styles.blockCellContent} numberOfLines={3}>
-                      {hasInput ? answer : "No items yet. Tap to answer question."}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            <TouchableOpacity
-              style={styles.buildCanvasActionBtn}
-              onPress={buildCanvas}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.buildCanvasActionText}>Open Full Canvas →</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-      </ScrollView>
-
-      {/* DISCOVERY WIZARD MODAL matching Web DiscoveryWizard */}
-      <Modal visible={wizardOpen} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.wizardModalCard}>
-            <View style={styles.wizardHeader}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.wizardStepTag}>
-                  STEP {activeStep + 1} OF 11 · {DISCOVERY_STEPS[activeStep]?.title.toUpperCase()}
-                </Text>
-                <Text style={styles.wizardQuestion}>{DISCOVERY_STEPS[activeStep]?.subtitle}</Text>
-              </View>
-              <TouchableOpacity onPress={() => setWizardOpen(false)} style={{ padding: 4 }}>
-                <X size={20} color="#64748B" />
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.wizardHintBox}>
-              <Lightbulb size={14} color="#EA580C" style={{ marginTop: 2 }} />
-              <Text style={styles.wizardHintText}>{DISCOVERY_STEPS[activeStep]?.hint}</Text>
-            </View>
-
-            <TextInput
-              style={styles.wizardTextInput}
-              multiline
-              numberOfLines={4}
-              placeholder={DISCOVERY_STEPS[activeStep]?.placeholder}
-              placeholderTextColor="#94A3B8"
-              value={stepInputs[activeStep] || ''}
-              onChangeText={(text) => setStepInputs({ ...stepInputs, [activeStep]: text })}
-            />
-
-            <View style={styles.wizardFooter}>
-              {activeStep > 0 && (
+            {/* Osterwalder Mini Grid (10-column layout) */}
+            <View style={styles.miniBmcGridContainer}>
+              {/* Top 5 columns */}
+              <View style={styles.miniBmcTopRow}>
+                {/* Col 1: Key Partners (kp) */}
                 <TouchableOpacity
-                  style={styles.wizardBackBtn}
-                  onPress={() => setActiveStep(activeStep - 1)}
+                  style={[
+                    styles.miniBmcCell,
+                    blocksData.kp.length > 0
+                      ? { backgroundColor: BMC_ACCENTS.kp.soft }
+                      : styles.miniBmcCellUnlit,
+                  ]}
+                  onPress={() => openAt(BMC_STORY_ORDER.indexOf('kp') + 1)}
+                  activeOpacity={0.8}
                 >
-                  <Text style={styles.wizardBackBtnText}>Back</Text>
+                  <Handshake
+                    size={14}
+                    color={blocksData.kp.length > 0 ? '#FFFFFF' : '#64748B'}
+                    opacity={blocksData.kp.length > 0 ? 1 : 0.6}
+                  />
+                  <View style={styles.miniBmcCellBottom}>
+                    <Text
+                      style={[
+                        styles.miniBmcCellName,
+                        blocksData.kp.length > 0 && styles.miniBmcCellNameLit,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      Partners
+                    </Text>
+                    {blocksData.kp.length > 0 && (
+                      <Text style={styles.miniBmcCellCount}>{blocksData.kp.length}</Text>
+                    )}
+                  </View>
                 </TouchableOpacity>
-              )}
-              <View style={{ flex: 1 }} />
-              <TouchableOpacity
-                style={styles.wizardNextBtn}
-                onPress={() => {
-                  if (activeStep < 10) {
-                    setActiveStep(activeStep + 1);
-                  } else {
-                    setWizardOpen(false);
-                    Alert.alert('Discovery Complete!', 'Your answers have been mapped to your Business Model Canvas.', [
-                      { text: 'View Canvas', onPress: buildCanvas },
-                      { text: 'OK' }
-                    ]);
-                  }
-                }}
-              >
-                <Text style={styles.wizardNextBtnText}>
-                  {activeStep === 10 ? "Finish & Build Canvas" : "Next Step →"}
-                </Text>
-              </TouchableOpacity>
+
+                {/* Col 2: Activities (ka) top, Resources (kr) bottom */}
+                <View style={styles.miniBmcColSplit}>
+                  <TouchableOpacity
+                    style={[
+                      styles.miniBmcCell,
+                      blocksData.ka.length > 0
+                        ? { backgroundColor: BMC_ACCENTS.ka.soft }
+                        : styles.miniBmcCellUnlit,
+                    ]}
+                    onPress={() => openAt(BMC_STORY_ORDER.indexOf('ka') + 1)}
+                    activeOpacity={0.8}
+                  >
+                    <Wrench
+                      size={14}
+                      color={blocksData.ka.length > 0 ? '#FFFFFF' : '#64748B'}
+                      opacity={blocksData.ka.length > 0 ? 1 : 0.6}
+                    />
+                    <View style={styles.miniBmcCellBottom}>
+                      <Text
+                        style={[
+                          styles.miniBmcCellName,
+                          blocksData.ka.length > 0 && styles.miniBmcCellNameLit,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        Activities
+                      </Text>
+                      {blocksData.ka.length > 0 && (
+                        <Text style={styles.miniBmcCellCount}>{blocksData.ka.length}</Text>
+                      )}
+                    </View>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.miniBmcCell,
+                      blocksData.kr.length > 0
+                        ? { backgroundColor: BMC_ACCENTS.kr.soft }
+                        : styles.miniBmcCellUnlit,
+                    ]}
+                    onPress={() => openAt(BMC_STORY_ORDER.indexOf('kr') + 1)}
+                    activeOpacity={0.8}
+                  >
+                    <Boxes
+                      size={14}
+                      color={blocksData.kr.length > 0 ? '#FFFFFF' : '#64748B'}
+                      opacity={blocksData.kr.length > 0 ? 1 : 0.6}
+                    />
+                    <View style={styles.miniBmcCellBottom}>
+                      <Text
+                        style={[
+                          styles.miniBmcCellName,
+                          blocksData.kr.length > 0 && styles.miniBmcCellNameLit,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        Resources
+                      </Text>
+                      {blocksData.kr.length > 0 && (
+                        <Text style={styles.miniBmcCellCount}>{blocksData.kr.length}</Text>
+                      )}
+                    </View>
+                  </TouchableOpacity>
+                </View>
+
+                {/* Col 3: Value Propositions (vp) */}
+                <TouchableOpacity
+                  style={[
+                    styles.miniBmcCell,
+                    blocksData.vp.length > 0
+                      ? { backgroundColor: BMC_ACCENTS.vp.soft }
+                      : styles.miniBmcCellUnlit,
+                  ]}
+                  onPress={() => openAt(BMC_STORY_ORDER.indexOf('vp') + 1)}
+                  activeOpacity={0.8}
+                >
+                  <Gift
+                    size={14}
+                    color={blocksData.vp.length > 0 ? '#FFFFFF' : '#64748B'}
+                    opacity={blocksData.vp.length > 0 ? 1 : 0.6}
+                  />
+                  <View style={styles.miniBmcCellBottom}>
+                    <Text
+                      style={[
+                        styles.miniBmcCellName,
+                        blocksData.vp.length > 0 && styles.miniBmcCellNameLit,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      Value
+                    </Text>
+                    {blocksData.vp.length > 0 && (
+                      <Text style={styles.miniBmcCellCount}>{blocksData.vp.length}</Text>
+                    )}
+                  </View>
+                </TouchableOpacity>
+
+                {/* Col 4: Relationships (cr) top, Channels (ch) bottom */}
+                <View style={styles.miniBmcColSplit}>
+                  <TouchableOpacity
+                    style={[
+                      styles.miniBmcCell,
+                      blocksData.cr.length > 0
+                        ? { backgroundColor: BMC_ACCENTS.cr.soft }
+                        : styles.miniBmcCellUnlit,
+                    ]}
+                    onPress={() => openAt(BMC_STORY_ORDER.indexOf('cr') + 1)}
+                    activeOpacity={0.8}
+                  >
+                    <HeartHandshake
+                      size={14}
+                      color={blocksData.cr.length > 0 ? '#FFFFFF' : '#64748B'}
+                      opacity={blocksData.cr.length > 0 ? 1 : 0.6}
+                    />
+                    <View style={styles.miniBmcCellBottom}>
+                      <Text
+                        style={[
+                          styles.miniBmcCellName,
+                          blocksData.cr.length > 0 && styles.miniBmcCellNameLit,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        Relationships
+                      </Text>
+                      {blocksData.cr.length > 0 && (
+                        <Text style={styles.miniBmcCellCount}>{blocksData.cr.length}</Text>
+                      )}
+                    </View>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.miniBmcCell,
+                      blocksData.ch.length > 0
+                        ? { backgroundColor: BMC_ACCENTS.ch.soft }
+                        : styles.miniBmcCellUnlit,
+                    ]}
+                    onPress={() => openAt(BMC_STORY_ORDER.indexOf('ch') + 1)}
+                    activeOpacity={0.8}
+                  >
+                    <Megaphone
+                      size={14}
+                      color={blocksData.ch.length > 0 ? '#FFFFFF' : '#64748B'}
+                      opacity={blocksData.ch.length > 0 ? 1 : 0.6}
+                    />
+                    <View style={styles.miniBmcCellBottom}>
+                      <Text
+                        style={[
+                          styles.miniBmcCellName,
+                          blocksData.ch.length > 0 && styles.miniBmcCellNameLit,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        Channels
+                      </Text>
+                      {blocksData.ch.length > 0 && (
+                        <Text style={styles.miniBmcCellCount}>{blocksData.ch.length}</Text>
+                      )}
+                    </View>
+                  </TouchableOpacity>
+                </View>
+
+                {/* Col 5: Customer Segments (cs) */}
+                <TouchableOpacity
+                  style={[
+                    styles.miniBmcCell,
+                    blocksData.cs.length > 0
+                      ? { backgroundColor: BMC_ACCENTS.cs.soft }
+                      : styles.miniBmcCellUnlit,
+                  ]}
+                  onPress={() => openAt(BMC_STORY_ORDER.indexOf('cs') + 1)}
+                  activeOpacity={0.8}
+                >
+                  <Users
+                    size={14}
+                    color={blocksData.cs.length > 0 ? '#FFFFFF' : '#64748B'}
+                    opacity={blocksData.cs.length > 0 ? 1 : 0.6}
+                  />
+                  <View style={styles.miniBmcCellBottom}>
+                    <Text
+                      style={[
+                        styles.miniBmcCellName,
+                        blocksData.cs.length > 0 && styles.miniBmcCellNameLit,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      Customers
+                    </Text>
+                    {blocksData.cs.length > 0 && (
+                      <Text style={styles.miniBmcCellCount}>{blocksData.cs.length}</Text>
+                    )}
+                  </View>
+                </TouchableOpacity>
+              </View>
+
+              {/* Bottom Row: Costs (co) & Revenue (rs) */}
+              <View style={styles.miniBmcBottomRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.miniBmcBottomCell,
+                    blocksData.co.length > 0
+                      ? { backgroundColor: BMC_ACCENTS.co.soft }
+                      : styles.miniBmcCellUnlit,
+                  ]}
+                  onPress={() => openAt(BMC_STORY_ORDER.indexOf('co') + 1)}
+                  activeOpacity={0.8}
+                >
+                  <Receipt
+                    size={14}
+                    color={blocksData.co.length > 0 ? '#FFFFFF' : '#64748B'}
+                    opacity={blocksData.co.length > 0 ? 1 : 0.6}
+                  />
+                  <View style={styles.miniBmcBottomCellTextRow}>
+                    <Text
+                      style={[
+                        styles.miniBmcCellName,
+                        blocksData.co.length > 0 && styles.miniBmcCellNameLit,
+                      ]}
+                    >
+                      Costs
+                    </Text>
+                    {blocksData.co.length > 0 && (
+                      <Text style={styles.miniBmcCellCount}>{blocksData.co.length}</Text>
+                    )}
+                  </View>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.miniBmcBottomCell,
+                    blocksData.rs.length > 0
+                      ? { backgroundColor: BMC_ACCENTS.rs.soft }
+                      : styles.miniBmcCellUnlit,
+                  ]}
+                  onPress={() => openAt(BMC_STORY_ORDER.indexOf('rs') + 1)}
+                  activeOpacity={0.8}
+                >
+                  <IndianRupee
+                    size={14}
+                    color={blocksData.rs.length > 0 ? '#FFFFFF' : '#64748B'}
+                    opacity={blocksData.rs.length > 0 ? 1 : 0.6}
+                  />
+                  <View style={styles.miniBmcBottomCellTextRow}>
+                    <Text
+                      style={[
+                        styles.miniBmcCellName,
+                        blocksData.rs.length > 0 && styles.miniBmcCellNameLit,
+                      ]}
+                    >
+                      Revenue
+                    </Text>
+                    {blocksData.rs.length > 0 && (
+                      <Text style={styles.miniBmcCellCount}>{blocksData.rs.length}</Text>
+                    )}
+                  </View>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* Clarity Progress Section */}
+            <View style={styles.claritySection}>
+              <View style={styles.clarityRow}>
+                <Text style={styles.clarityLabel}>Idea clarity</Text>
+                <Text style={styles.clarityValue}>{clarity}% Clarity</Text>
+              </View>
+              <View style={styles.progressBarTrack}>
+                <View
+                  style={[
+                    styles.progressBarFill,
+                    {
+                      width: `${clarity}%`,
+                      backgroundColor: clarity === 100 ? '#10B981' : '#FF6B00',
+                    },
+                  ]}
+                />
+              </View>
+              <Text style={styles.clarityFooterText}>
+                {clarity === 100
+                  ? 'Every block has a first answer. Time to pressure-test it on the canvas.'
+                  : 'Clarity grows as you answer the raw thought and each of the 9 blocks.'}
+              </Text>
             </View>
           </View>
         </View>
+      </ScrollView>
+
+      {/* Discovery Wizard Modal matching Web */}
+      <Modal
+        visible={wizardOpen}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setWizardOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.wizardModalCard}>
+            {/* Step Dots & Close Button */}
+            <View style={styles.wizardTopBar}>
+              <View style={styles.wizardDotsContainer}>
+                {Array.from({ length: LAST_STEP + 1 }, (_, s) => {
+                  const done = isStepDone(s);
+                  const active = s === wizardStep;
+                  const canJump = s <= reach;
+                  return (
+                    <TouchableOpacity
+                      key={s}
+                      disabled={!canJump}
+                      onPress={() => {
+                        setWizardStep(s);
+                        setItemDraft('');
+                      }}
+                      hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+                    >
+                      <View
+                        style={[
+                          styles.wizardDot,
+                          active
+                            ? styles.wizardDotActive
+                            : done
+                            ? styles.wizardDotDone
+                            : canJump
+                            ? styles.wizardDotCanJump
+                            : styles.wizardDotLocked,
+                        ]}
+                      />
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <TouchableOpacity
+                style={styles.wizardCloseBtn}
+                onPress={() => setWizardOpen(false)}
+              >
+                <X size={18} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            {/* Scrollable Wizard Body */}
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.wizardBodyScroll}
+            >
+              {/* Step Pill & Icon */}
+              <View style={styles.wizardStepHeaderRow}>
+                <View style={styles.wizardStepBadge}>
+                  <Text style={styles.wizardStepBadgeText}>
+                    {wizardStep === 0
+                      ? 'Step 0 · Raw thought'
+                      : wizardStep === LAST_STEP
+                      ? 'Step 10 · Your story'
+                      : `Step ${wizardStep} of 9 · ${currentBlockMeta?.name}`}
+                  </Text>
+                </View>
+                {currentBlockId && (
+                  <View
+                    style={[
+                      styles.wizardBlockIconBox,
+                      { backgroundColor: BMC_ACCENTS[currentBlockId].light },
+                    ]}
+                  >
+                    {renderBlockIcon(currentBlockId, 14, BMC_ACCENTS[currentBlockId].text)}
+                  </View>
+                )}
+              </View>
+
+              {/* Question & Hint */}
+              <Text style={styles.wizardQuestionText}>
+                {wizardStep === 0
+                  ? 'What’s the thought that won’t leave you alone?'
+                  : wizardStep === LAST_STEP
+                  ? `${currentVentureName}: the story so far`
+                  : currentBlockMeta?.wizardQuestion}
+              </Text>
+
+              <Text style={styles.wizardHintText}>
+                {wizardStep === 0
+                  ? 'Describe a problem you noticed, or an opportunity you want to explore. Write it the way you’d tell a friend.'
+                  : wizardStep === LAST_STEP
+                  ? 'Read it out loud. If a sentence feels weak, jump back and sharpen that block.'
+                  : currentBlockMeta?.wizardHint}
+              </Text>
+
+              {/* Guiding Questions for Steps 1-9 */}
+              {currentBlockMeta && (
+                <View style={styles.guidingQuestionsContainer}>
+                  {currentBlockMeta.guidingQuestions.slice(0, 2).map((q, idx) => (
+                    <View key={idx} style={styles.guidingQuestionRow}>
+                      <View style={styles.guidingQuestionIconCircle}>
+                        <Text style={styles.guidingQuestionIconText}>?</Text>
+                      </View>
+                      <Text style={styles.guidingQuestionText}>{q}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              {/* Step 0 Content */}
+              {wizardStep === 0 && (
+                <View style={styles.step0Container}>
+                  <Text style={styles.inputLabel}>Working title</Text>
+                  <TextInput
+                    style={styles.workingTitleInput}
+                    value={currentVentureName}
+                    onChangeText={(val) => {
+                      setCurrentVentureName(val);
+                      AsyncStorage.setItem('activeVentureName', val);
+                    }}
+                    placeholder="e.g. DairyConnect"
+                    placeholderTextColor="#94A3B8"
+                    maxLength={60}
+                  />
+
+                  <Text style={[styles.inputLabel, { marginTop: 14 }]}>Your raw thought</Text>
+                  <TextInput
+                    style={styles.rawThoughtInput}
+                    multiline
+                    value={rawIdea}
+                    onChangeText={handleRawIdeaChange}
+                    placeholder="Describe your idea, a problem you have noticed, or an opportunity you want to explore…"
+                    placeholderTextColor="#94A3B8"
+                    textAlignVertical="top"
+                  />
+
+                  {/* Sentence starters chips */}
+                  {!rawIdea.trim() && (
+                    <View style={styles.startersContainer}>
+                      <Text style={styles.startersTitle}>Sentence starters</Text>
+                      <View style={styles.startersChipsWrap}>
+                        {RAW_STARTERS.map((s, idx) => (
+                          <TouchableOpacity
+                            key={idx}
+                            style={styles.starterChip}
+                            onPress={() => handleRawIdeaChange(s.replace('…', ' '))}
+                          >
+                            <Text style={styles.starterChipText}>{s}</Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    </View>
+                  )}
+
+                  <TouchableOpacity
+                    style={styles.loadExampleBtn}
+                    onPress={handleLoadExample}
+                    activeOpacity={0.8}
+                  >
+                    <Sparkles size={15} color="#FF6B00" />
+                    <Text style={styles.loadExampleBtnText}>Load DairyConnect example</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              {/* Steps 1 to 9 Content */}
+              {currentBlockId && currentBlockMeta && (
+                <View style={styles.stepBlockContainer}>
+                  {/* Input Row */}
+                  <View style={styles.addInputRow}>
+                    <TextInput
+                      style={styles.answerTextInput}
+                      value={itemDraft}
+                      onChangeText={setItemDraft}
+                      placeholder={currentBlockMeta.placeholder || 'Type an answer…'}
+                      placeholderTextColor="#94A3B8"
+                      maxLength={120}
+                      onSubmitEditing={() => handleAddCanvasItem(currentBlockId, itemDraft)}
+                    />
+                    <TouchableOpacity
+                      style={[
+                        styles.addBtn,
+                        !itemDraft.trim() && styles.addBtnDisabled,
+                      ]}
+                      disabled={!itemDraft.trim()}
+                      onPress={() => handleAddCanvasItem(currentBlockId, itemDraft)}
+                    >
+                      <Text style={styles.addBtnText}>+ Add</Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  {/* Added items list */}
+                  <View style={styles.itemsWrap}>
+                    {currentBlockItems.length === 0 ? (
+                      <Text style={styles.noItemsText}>
+                        No answers yet — add at least one to continue.
+                      </Text>
+                    ) : (
+                      currentBlockItems.map((item, idx) => (
+                        <View key={idx} style={styles.itemChip}>
+                          <Text style={styles.itemChipText}>{item}</Text>
+                          <TouchableOpacity
+                            onPress={() => handleRemoveCanvasItem(currentBlockId, idx)}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          >
+                            <X size={14} color="#0F0FBD" />
+                          </TouchableOpacity>
+                        </View>
+                      ))
+                    )}
+                  </View>
+
+                  {/* Suggestions Chips */}
+                  <View style={styles.suggestionsContainer}>
+                    <Text style={styles.suggestionsLabel}>Suggestions — tap to add</Text>
+                    <View style={styles.suggestionsWrap}>
+                      {currentBlockMeta.suggestions.map((s, idx) => {
+                        const isAdded = currentBlockItems.includes(s);
+                        return (
+                          <TouchableOpacity
+                            key={idx}
+                            style={[
+                              styles.suggestionChip,
+                              isAdded && styles.suggestionChipAdded,
+                            ]}
+                            disabled={isAdded}
+                            onPress={() => handleAddCanvasItem(currentBlockId, s)}
+                          >
+                            <Text
+                              style={[
+                                styles.suggestionChipText,
+                                isAdded && styles.suggestionChipTextAdded,
+                              ]}
+                            >
+                              {s} {isAdded ? '✓' : '+'}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </View>
+
+                  {/* Amber info callout */}
+                  <View style={styles.amberCalloutBox}>
+                    <Info size={16} color="#C2410C" style={{ marginTop: 1 }} />
+                    <Text style={styles.amberCalloutText}>
+                      Suggestions are starting points. Replace them with what you actually know, then validate with real customers.
+                    </Text>
+                  </View>
+                </View>
+              )}
+
+              {/* Step 10: Finish · The Full Story */}
+              {wizardStep === LAST_STEP && (
+                <View style={styles.step10Container}>
+                  <View style={styles.storyCard}>
+                    <Text style={styles.storyParagraph}>
+                      <Text style={styles.storyVentureName}>{currentVentureName}</Text> started with{' '}
+                      {rawIdea.trim() ? (
+                        <Text style={styles.storyRawIdea}>“{rawIdea.trim()}”</Text>
+                      ) : (
+                        <Text style={styles.storyGap}>[a raw thought?]</Text>
+                      )}
+                    </Text>
+
+                    <Text style={styles.storyParagraph}>
+                      It serves{' '}
+                      {blocksData.cs.length > 0 ? (
+                        <Text style={styles.storyFilled}>{blocksData.cs.join(', ')}</Text>
+                      ) : (
+                        <Text style={styles.storyGap}>[Customers?]</Text>
+                      )}{' '}
+                      by offering{' '}
+                      {blocksData.vp.length > 0 ? (
+                        <Text style={styles.storyFilled}>{blocksData.vp.join(', ')}</Text>
+                      ) : (
+                        <Text style={styles.storyGap}>[Value?]</Text>
+                      )}
+                      . Customers find it through{' '}
+                      {blocksData.ch.length > 0 ? (
+                        <Text style={styles.storyFilled}>{blocksData.ch.join(', ')}</Text>
+                      ) : (
+                        <Text style={styles.storyGap}>[Channels?]</Text>
+                      )}{' '}
+                      and stay through{' '}
+                      {blocksData.cr.length > 0 ? (
+                        <Text style={styles.storyFilled}>{blocksData.cr.join(', ')}</Text>
+                      ) : (
+                        <Text style={styles.storyGap}>[Relationships?]</Text>
+                      )}
+                      .
+                    </Text>
+
+                    <Text style={styles.storyParagraph}>
+                      It earns via{' '}
+                      {blocksData.rs.length > 0 ? (
+                        <Text style={styles.storyFilled}>{blocksData.rs.join(', ')}</Text>
+                      ) : (
+                        <Text style={styles.storyGap}>[Revenue?]</Text>
+                      )}
+                      . To deliver, the team relies on{' '}
+                      {blocksData.kr.length > 0 ? (
+                        <Text style={styles.storyFilled}>{blocksData.kr.join(', ')}</Text>
+                      ) : (
+                        <Text style={styles.storyGap}>[Resources?]</Text>
+                      )}
+                      , spends its time on{' '}
+                      {blocksData.ka.length > 0 ? (
+                        <Text style={styles.storyFilled}>{blocksData.ka.join(', ')}</Text>
+                      ) : (
+                        <Text style={styles.storyGap}>[Activities?]</Text>
+                      )}
+                      , and partners with{' '}
+                      {blocksData.kp.length > 0 ? (
+                        <Text style={styles.storyFilled}>{blocksData.kp.join(', ')}</Text>
+                      ) : (
+                        <Text style={styles.storyGap}>[Partners?]</Text>
+                      )}
+                      . The biggest costs:{' '}
+                      {blocksData.co.length > 0 ? (
+                        <Text style={styles.storyFilled}>{blocksData.co.join(', ')}</Text>
+                      ) : (
+                        <Text style={styles.storyGap}>[Costs?]</Text>
+                      )}
+                      .
+                    </Text>
+                  </View>
+
+                  {/* Missing Blocks Alert or Ready banner */}
+                  {BMC_STORY_ORDER.some((id) => blocksData[id].length === 0) ? (
+                    <View style={styles.amberGapsBox}>
+                      <Text style={styles.amberGapsTitle}>Fill the gaps to complete your story:</Text>
+                      <View style={styles.gapsChipsRow}>
+                        {BMC_STORY_ORDER.filter((id) => blocksData[id].length === 0).map((id) => (
+                          <TouchableOpacity
+                            key={id}
+                            style={styles.gapChipBtn}
+                            onPress={() => {
+                              setWizardStep(BMC_STORY_ORDER.indexOf(id) + 1);
+                              setItemDraft('');
+                            }}
+                          >
+                            <Text style={styles.gapChipBtnText}>{BMC_BLOCKS[id].name}</Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    </View>
+                  ) : (
+                    <View style={styles.greenCompleteBox}>
+                      <Text style={styles.greenCompleteText}>
+                        Every block has a first answer. Each one is still an assumption until customers confirm it — the canvas will flag what to test first.
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              )}
+            </ScrollView>
+
+            {/* Wizard Navigation Footer */}
+            <View style={styles.wizardFooter}>
+              <TouchableOpacity
+                style={[styles.wizardFooterBackBtn, wizardStep === 0 && styles.wizardFooterBackDisabled]}
+                disabled={wizardStep === 0}
+                onPress={() => {
+                  setWizardStep((prev) => Math.max(0, prev - 1));
+                  setItemDraft('');
+                }}
+              >
+                <ArrowLeft size={16} color={wizardStep === 0 ? '#94A3B8' : '#334155'} />
+                <Text
+                  style={[
+                    styles.wizardFooterBackText,
+                    wizardStep === 0 && { color: '#94A3B8' },
+                  ]}
+                >
+                  Back
+                </Text>
+              </TouchableOpacity>
+
+              <Text style={styles.wizardPageIndicator}>
+                Page {wizardStep + 1} of {LAST_STEP + 1}
+              </Text>
+
+              {wizardStep < LAST_STEP ? (
+                <TouchableOpacity
+                  style={[
+                    styles.wizardFooterNextBtn,
+                    !canAdvance && styles.wizardFooterNextDisabled,
+                  ]}
+                  disabled={!canAdvance}
+                  onPress={() => {
+                    setWizardStep((prev) => Math.min(LAST_STEP, prev + 1));
+                    setItemDraft('');
+                  }}
+                >
+                  <Text style={styles.wizardFooterNextText}>
+                    {wizardStep === 9 ? 'See my story' : 'Next'}
+                  </Text>
+                  <ArrowRight size={16} color="#FFFFFF" />
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity
+                  style={styles.wizardBuildBtn}
+                  onPress={handleBuildCanvas}
+                >
+                  <Grid3x3 size={16} color="#FFFFFF" />
+                  <Text style={styles.wizardBuildBtnText}>Build canvas</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Venture Switcher Modal */}
+      <Modal
+        visible={showVenturePicker}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowVenturePicker(false)}
+      >
+        <TouchableOpacity
+          style={styles.pickerModalOverlay}
+          activeOpacity={1}
+          onPress={() => setShowVenturePicker(false)}
+        >
+          <View style={styles.pickerModalContent}>
+            <View style={styles.pickerModalHeader}>
+              <Text style={styles.pickerModalTitle}>Switch Venture</Text>
+              <TouchableOpacity onPress={() => setShowVenturePicker(false)}>
+                <X size={18} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={{ maxHeight: 280 }}>
+              {ventureList.map((v) => (
+                <TouchableOpacity
+                  key={v.name}
+                  style={[
+                    styles.pickerVentureItem,
+                    v.name === currentVentureId && styles.pickerVentureItemActive,
+                  ]}
+                  onPress={() => handleSelectVenture(v)}
+                >
+                  <View style={styles.ventureAvatar}>
+                    <Text style={styles.ventureAvatarText}>
+                      {(v.venture_name || v.name).charAt(0).toUpperCase()}
+                    </Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.pickerItemName}>{v.venture_name || v.name}</Text>
+                    <Text style={styles.pickerItemStage}>{v.stage || 'Discovery'}</Text>
+                  </View>
+                  {v.name === currentVentureId && (
+                    <Check size={16} color="#0F0FBD" strokeWidth={2.5} />
+                  )}
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+        </TouchableOpacity>
       </Modal>
     </SafeAreaView>
   );
@@ -350,137 +1410,158 @@ const styles = StyleSheet.create({
     backgroundColor: '#F8FAFC',
   },
   scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: 16,
+    padding: 16,
   },
-  topBar: {
-    marginBottom: 14,
+
+  /* Top Breadcrumb Bar */
+  breadcrumbBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 16,
   },
   backBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    marginBottom: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
   },
   backBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: '600',
     color: '#0F172A',
+    marginLeft: 4,
   },
-  breadcrumbPath: {
+  breadcrumbRightRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 10,
+    flexWrap: 'wrap',
   },
-  breadcrumbMuted: {
+  breadcrumbPathText: {
     fontSize: 12,
     color: '#64748B',
   },
-  breadcrumbActive: {
-    fontSize: 12,
-    color: '#0F172A',
+  breadcrumbActiveText: {
     fontWeight: '700',
+    color: '#0F172A',
   },
+  venturePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 20,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    gap: 6,
+  },
+  ventureAvatar: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#0F0FBD',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ventureAvatarText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  venturePillName: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0F172A',
+    maxWidth: 90,
+  },
+  stageTag: {
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  stageTagText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#D97706',
+  },
+
+  /* Page Header */
   pageHeader: {
-    marginBottom: 16,
+    marginBottom: 20,
+    gap: 12,
   },
   pageHeaderLeft: {
-    marginBottom: 12,
+    gap: 4,
   },
   pageTitle: {
-    fontSize: 24,
+    fontSize: 22,
     fontWeight: '800',
     color: '#0F172A',
-    letterSpacing: -0.5,
+    letterSpacing: -0.4,
   },
   pageSubtitle: {
     fontSize: 13,
     color: '#64748B',
-    marginTop: 4,
     lineHeight: 18,
   },
-  primaryAccentBtn: {
+  primaryOrangeBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
     backgroundColor: '#FF6B00',
-    paddingVertical: 10,
-    paddingHorizontal: 16,
+    paddingVertical: 11,
+    paddingHorizontal: 18,
     borderRadius: 10,
     alignSelf: 'flex-start',
   },
-  primaryAccentBtnText: {
+  primaryOrangeBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
     color: '#FFFFFF',
-    fontWeight: '700',
-    fontSize: 13,
   },
-  tabSwitcher: {
-    flexDirection: 'row',
-    backgroundColor: '#F1F5F9',
-    borderRadius: 10,
-    padding: 4,
-    marginBottom: 16,
+
+  /* Cards Container */
+  cardsContainer: {
+    gap: 16,
   },
-  tabSwitcherBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  tabSwitcherBtnActive: {
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  tabSwitcherText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#64748B',
-  },
-  tabSwitcherTextActive: {
-    color: '#0F0FBD',
-    fontWeight: '700',
-  },
-  cardContainer: {
+  card: {
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
+    padding: 16,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    padding: 16,
-    marginBottom: 16,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
-    elevation: 1,
   },
-  cardHeader: {
+  cardHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 14,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
+    alignItems: 'center',
   },
-  cardHeaderTitle: {
+  titleWithIconRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  cardTitle: {
     fontSize: 16,
     fontWeight: '800',
     color: '#0F172A',
   },
-  cardHeaderSub: {
-    fontSize: 12,
+  cardSubtitle: {
+    fontSize: 13,
     color: '#64748B',
-    marginTop: 2,
-    maxWidth: 240,
+    marginTop: 4,
+    marginBottom: 14,
   },
-  clarityBadge: {
+  clarityPill: {
     backgroundColor: '#FFF7ED',
     borderWidth: 1,
     borderColor: '#FED7AA',
@@ -488,207 +1569,678 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 12,
   },
-  clarityBadgeText: {
+  clarityPillText: {
     fontSize: 11,
     fontWeight: '800',
     color: '#C2410C',
   },
-  stepList: {
-    gap: 4,
+
+  /* Card 1: Your Guided Path */
+  stepsList: {
+    gap: 2,
   },
-  stepItem: {
+  stepRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingVertical: 10,
+    minHeight: 42,
+    paddingVertical: 6,
     paddingHorizontal: 8,
     borderRadius: 8,
-    backgroundColor: '#F8FAFC',
-    marginVertical: 2,
   },
-  stepBadge: {
+  stepRowDisabled: {
+    opacity: 0.5,
+  },
+  stepCircle: {
     width: 26,
     height: 26,
     borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
+    marginRight: 10,
   },
-  stepBadgeDone: {
-    backgroundColor: '#16A34A',
+  stepCircleDone: {
+    backgroundColor: '#059669',
   },
-  stepBadgeActive: {
+  stepCircleCurrent: {
     backgroundColor: '#FF6B00',
   },
-  stepBadgeNum: {
-    color: '#FFFFFF',
+  stepCircleLocked: {
+    backgroundColor: '#E2E8F0',
+  },
+  stepCircleNum: {
     fontSize: 11,
     fontWeight: '800',
+    color: '#475569',
   },
-  stepInfo: {
+  stepCircleNumCurrent: {
+    color: '#FFFFFF',
+  },
+  stepTitleText: {
+    fontSize: 13,
+    color: '#1E293B',
     flex: 1,
   },
-  stepTitle: {
-    fontSize: 13,
-    color: '#0F172A',
-  },
-  stepSubtitle: {
-    fontSize: 11,
-    color: '#64748B',
-    marginTop: 1,
-  },
-  itemCountBadge: {
-    backgroundColor: '#F1F5F9',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  itemCountText: {
-    fontSize: 11,
+  stepTitleBold: {
     fontWeight: '700',
+  },
+  stepCountText: {
+    fontSize: 12,
+    fontWeight: '600',
     color: '#64748B',
+    marginLeft: 8,
   },
-  buildCanvasActionBtn: {
-    backgroundColor: '#EEF2FF',
-    borderWidth: 1,
-    borderColor: '#C7D2FE',
-    paddingVertical: 12,
-    borderRadius: 10,
-    alignItems: 'center',
-    marginTop: 14,
+
+  /* Card 2: Osterwalder Mini Grid */
+  miniBmcGridContainer: {
+    marginTop: 4,
+    gap: 6,
   },
-  buildCanvasActionText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#0F0FBD',
+  miniBmcTopRow: {
+    flexDirection: 'row',
+    height: 180,
+    gap: 6,
   },
-  canvasGridContainer: {
-    gap: 10,
+  miniBmcColSplit: {
+    flex: 1,
+    gap: 6,
   },
-  canvasBlockCell: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    padding: 12,
+  miniBmcCell: {
+    flex: 1,
+    borderRadius: 8,
+    padding: 6,
+    justifyContent: 'space-between',
   },
-  canvasBlockCellActive: {
+  miniBmcCellUnlit: {
     backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderStyle: 'dashed',
     borderColor: '#CBD5E1',
   },
-  blockCellHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 4,
+  miniBmcCellBottom: {
+    width: '100%',
   },
-  blockCellNumCircle: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: '#EEF2FF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  blockCellNumText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#0F0FBD',
-  },
-  blockCellTitle: {
-    fontSize: 13,
+  miniBmcCellName: {
+    fontSize: 10,
     fontWeight: '700',
+    color: '#64748B',
+    lineHeight: 12,
+  },
+  miniBmcCellNameLit: {
+    color: '#FFFFFF',
+  },
+  miniBmcCellCount: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    marginTop: 2,
+  },
+  miniBmcBottomRow: {
+    flexDirection: 'row',
+    height: 52,
+    gap: 6,
+  },
+  miniBmcBottomCell: {
+    flex: 1,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    justifyContent: 'space-between',
+  },
+  miniBmcBottomCellTextRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    width: '100%',
+  },
+
+  /* Clarity Bar */
+  claritySection: {
+    marginTop: 18,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    paddingTop: 14,
+  },
+  clarityRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  clarityLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  clarityValue: {
+    fontSize: 13,
+    fontWeight: '800',
     color: '#0F172A',
-    flex: 1,
   },
-  blockCellContent: {
+  progressBarTrack: {
+    height: 8,
+    backgroundColor: '#E2E8F0',
+    borderRadius: 4,
+    overflow: 'hidden',
+    marginBottom: 8,
+  },
+  progressBarFill: {
+    height: '100%',
+    borderRadius: 4,
+  },
+  clarityFooterText: {
     fontSize: 12,
-    color: '#475569',
-    lineHeight: 17,
+    color: '#64748B',
+    lineHeight: 16,
   },
-  modalOverlay: {
+
+  /* Wizard Modal */
+  modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: 'rgba(15, 23, 42, 0.65)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20,
+    padding: 16,
   },
   wizardModalCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 20,
+    borderRadius: 18,
     width: '100%',
-    maxWidth: 420,
+    maxWidth: 480,
+    maxHeight: '90%',
+    padding: 18,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.18,
+    shadowRadius: 16,
+    elevation: 10,
   },
-  wizardHeader: {
+  wizardTopBar: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 12,
+    marginBottom: 14,
   },
-  wizardStepTag: {
+  wizardDotsContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flex: 1,
+  },
+  wizardDot: {
+    height: 6,
+    borderRadius: 3,
+  },
+  wizardDotActive: {
+    width: 24,
+    backgroundColor: '#FF6B00',
+  },
+  wizardDotDone: {
+    width: 12,
+    backgroundColor: '#10B981',
+  },
+  wizardDotCanJump: {
+    width: 12,
+    backgroundColor: '#CBD5E1',
+  },
+  wizardDotLocked: {
+    width: 12,
+    backgroundColor: '#E2E8F0',
+    opacity: 0.4,
+  },
+  wizardCloseBtn: {
+    padding: 6,
+    borderRadius: 8,
+    backgroundColor: '#F1F5F9',
+  },
+  wizardBodyScroll: {
+    paddingBottom: 16,
+  },
+  wizardStepHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 8,
+  },
+  wizardStepBadge: {
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 12,
+  },
+  wizardStepBadgeText: {
     fontSize: 11,
     fontWeight: '800',
-    color: '#0F0FBD',
-    letterSpacing: 0.5,
-    marginBottom: 4,
+    color: '#C2410C',
   },
-  wizardQuestion: {
-    fontSize: 16,
+  wizardBlockIconBox: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  wizardQuestionText: {
+    fontSize: 18,
     fontWeight: '800',
     color: '#0F172A',
-    lineHeight: 22,
-  },
-  wizardHintBox: {
-    flexDirection: 'row',
-    gap: 8,
-    backgroundColor: '#FFF7ED',
-    padding: 10,
-    borderRadius: 8,
-    marginBottom: 12,
+    lineHeight: 24,
+    marginBottom: 4,
   },
   wizardHintText: {
+    fontSize: 13,
+    color: '#64748B',
+    lineHeight: 18,
+    marginBottom: 12,
+  },
+  guidingQuestionsContainer: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 10,
+    padding: 10,
+    gap: 8,
+    marginBottom: 14,
+  },
+  guidingQuestionRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  guidingQuestionIconCircle: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#EFF6FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  guidingQuestionIconText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#0F0FBD',
+  },
+  guidingQuestionText: {
     fontSize: 12,
-    color: '#C2410C',
+    color: '#475569',
     flex: 1,
     lineHeight: 16,
   },
-  wizardTextInput: {
+
+  /* Step 0 Content */
+  step0Container: {
+    marginTop: 4,
+  },
+  inputLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#475569',
+    marginBottom: 6,
+  },
+  workingTitleInput: {
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: '#0F172A',
+  },
+  rawThoughtInput: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     borderRadius: 10,
     padding: 12,
     fontSize: 13,
     color: '#0F172A',
-    backgroundColor: '#F8FAFC',
-    minHeight: 90,
-    textAlignVertical: 'top',
-    marginBottom: 16,
+    minHeight: 100,
   },
+  startersContainer: {
+    marginTop: 12,
+  },
+  startersTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#64748B',
+    marginBottom: 6,
+  },
+  startersChipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  starterChip: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  starterChipText: {
+    fontSize: 12,
+    color: '#334155',
+  },
+  loadExampleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 14,
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    backgroundColor: '#FFF7ED',
+    paddingVertical: 9,
+    borderRadius: 10,
+  },
+  loadExampleBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#C2410C',
+  },
+
+  /* Step 1-9 Content */
+  stepBlockContainer: {
+    marginTop: 4,
+  },
+  addInputRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 12,
+  },
+  answerTextInput: {
+    flex: 1,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 13,
+    color: '#0F172A',
+  },
+  addBtn: {
+    backgroundColor: '#0F0FBD',
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  addBtnDisabled: {
+    opacity: 0.5,
+  },
+  addBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  itemsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    minHeight: 36,
+    marginBottom: 14,
+  },
+  noItemsText: {
+    fontSize: 12,
+    color: '#94A3B8',
+    fontStyle: 'italic',
+  },
+  itemChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#EFF6FF',
+    borderRadius: 20,
+    paddingVertical: 5,
+    paddingLeft: 10,
+    paddingRight: 8,
+  },
+  itemChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#0F0FBD',
+    maxWidth: SCREEN_WIDTH - 120,
+  },
+  suggestionsContainer: {
+    marginBottom: 12,
+  },
+  suggestionsLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#64748B',
+    marginBottom: 6,
+  },
+  suggestionsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  suggestionChip: {
+    backgroundColor: '#F1F5F9',
+    borderRadius: 16,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  suggestionChipAdded: {
+    backgroundColor: '#E2E8F0',
+    opacity: 0.6,
+  },
+  suggestionChipText: {
+    fontSize: 12,
+    color: '#334155',
+  },
+  suggestionChipTextAdded: {
+    color: '#64748B',
+  },
+  amberCalloutBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    borderRadius: 10,
+    padding: 10,
+  },
+  amberCalloutText: {
+    fontSize: 11,
+    color: '#9A3412',
+    flex: 1,
+    lineHeight: 15,
+  },
+
+  /* Step 10: The Full Story */
+  step10Container: {
+    marginTop: 4,
+    gap: 12,
+  },
+  storyCard: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 14,
+    gap: 10,
+  },
+  storyParagraph: {
+    fontSize: 13,
+    lineHeight: 22,
+    color: '#334155',
+  },
+  storyVentureName: {
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  storyRawIdea: {
+    fontStyle: 'italic',
+    color: '#0F172A',
+  },
+  storyFilled: {
+    backgroundColor: '#EFF6FF',
+    color: '#0F0FBD',
+    fontWeight: '700',
+  },
+  storyGap: {
+    backgroundColor: '#FEF3C7',
+    color: '#92400E',
+    fontWeight: '600',
+  },
+  amberGapsBox: {
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    borderRadius: 10,
+    padding: 12,
+    gap: 8,
+  },
+  amberGapsTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#9A3412',
+  },
+  gapsChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  gapChipBtn: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#FDBA74',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  gapChipBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#C2410C',
+  },
+  greenCompleteBox: {
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: 10,
+    padding: 12,
+  },
+  greenCompleteText: {
+    fontSize: 12,
+    color: '#065F46',
+    lineHeight: 17,
+  },
+
+  /* Wizard Navigation Footer */
   wizardFooter: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    paddingTop: 12,
+    marginTop: 4,
   },
-  wizardBackBtn: {
-    paddingVertical: 9,
-    paddingHorizontal: 16,
+  wizardFooterBackBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
     borderRadius: 8,
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
-  wizardBackBtnText: {
+  wizardFooterBackDisabled: {
+    opacity: 0.5,
+  },
+  wizardFooterBackText: {
     fontSize: 13,
     fontWeight: '600',
+    color: '#334155',
+  },
+  wizardPageIndicator: {
+    fontSize: 11,
     color: '#64748B',
   },
-  wizardNextBtn: {
+  wizardFooterNextBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     backgroundColor: '#0F0FBD',
-    paddingVertical: 9,
-    paddingHorizontal: 18,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
     borderRadius: 8,
   },
-  wizardNextBtnText: {
+  wizardFooterNextDisabled: {
+    opacity: 0.5,
+  },
+  wizardFooterNextText: {
     fontSize: 13,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  wizardBuildBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FF6B00',
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 8,
+  },
+  wizardBuildBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+
+  /* Venture Picker Modal */
+  pickerModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.4)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  pickerModalContent: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    width: '100%',
+    maxWidth: 360,
+    padding: 16,
+  },
+  pickerModalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  pickerModalTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  pickerVentureItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+  },
+  pickerVentureItemActive: {
+    backgroundColor: '#EEF2FF',
+  },
+  pickerItemName: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  pickerItemStage: {
+    fontSize: 11,
+    color: '#64748B',
   },
 });

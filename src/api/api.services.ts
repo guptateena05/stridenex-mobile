@@ -25,11 +25,16 @@ api.interceptors.request.use(
 
       console.log("BEFORE TOKEN FETCH");
 
-      const storedToken = await AsyncStorage.getItem("token");
+      const apiKey = (await AsyncStorage.getItem("apiKey")) || (await AsyncStorage.getItem("api_key"));
+      const apiSecret = (await AsyncStorage.getItem("apiSecret")) || (await AsyncStorage.getItem("api_secret"));
+      const storedToken =
+        (await AsyncStorage.getItem("token")) ||
+        (await AsyncStorage.getItem("authToken")) ||
+        (await AsyncStorage.getItem("access_token"));
       const token = storedToken ? storedToken.trim() : null;
 
       if (__DEV__) {
-        console.log("AFTER TOKEN FETCH", token ? "Token exists" : "No token");
+        console.log("AFTER TOKEN FETCH", token || (apiKey && apiSecret) ? "Token exists" : "No token");
       }
 
       const isAuthRoute =
@@ -45,8 +50,15 @@ api.interceptors.request.use(
           config.url.includes("send_verification_otp") ||
           config.url.includes("verify_verification_otp"));
 
-      if (!isAuthRoute && token) {
-        config.headers.Authorization = `token ${token}`;
+      if (!isAuthRoute) {
+        if (apiKey && apiSecret) {
+          config.headers.Authorization = `token ${apiKey.trim()}:${apiSecret.trim()}`;
+        } else if (token) {
+          config.headers.Authorization =
+            token.startsWith("token ") || token.startsWith("Bearer ")
+              ? token
+              : `token ${token}`;
+        }
       }
 
       return config;

@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   View,
   Text,
@@ -8,35 +9,44 @@ import {
   Modal,
   TextInput,
   Dimensions,
-  Alert
+  Alert,
+  ActivityIndicator,
+  FlatList,
 } from 'react-native';
 import { useSafeAreaInsets, SafeAreaView } from 'react-native-safe-area-context';
 import {
-  Briefcase,
-  Lightbulb,
   Rocket,
-  FlaskConical,
-  Gauge,
-  Plus,
-  ArrowRight,
-  CheckCircle2,
-  CircleDot,
-  Circle,
   Sparkles,
-  Calendar,
-  MessageSquare,
+  CheckCircle2,
+  Gauge,
+  Lightbulb,
+  Plus,
+  ChevronLeft,
+  ChevronDown,
   ChevronRight,
-  TrendingUp,
+  ArrowRight,
+  Flag,
+  Calendar,
+  Check,
+  Loader,
+  Circle,
   X,
-  Target,
-  Users,
-  Check
+  Search,
 } from 'lucide-react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import {
+  getVentures,
+  createVenture,
+  getVentureIdeas,
+  getVentureMilestones,
+  getMasterIndustrySectors,
+  MasterPagination,
+  ApiVenture,
+} from '../../../api/venture.services';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
-interface Venture {
+interface VentureItem {
   id: string;
   name: string;
   stage: string;
@@ -44,94 +54,353 @@ interface Venture {
   description: string;
   progress: number;
   nextStep: string;
+  updatedTime: string;
+  studentOwner?: string;
+  archived?: boolean;
 }
 
-export const VentureLabDashboardScreen = () => {
+const DEFAULT_SECTORS = [
+  'HR & Recruitment',
+  'Food & Beverage',
+  'Energy & Power',
+  'Hospitality & Tourism',
+  'Agriculture & Agro Products',
+  'Retail & E-commerce',
+  'Construction & Infrastructure',
+  'Education & Training',
+  'Information Services',
+  'Research & Development',
+  'Healthcare & Pharma:',
+  'Financial Services',
+  'Utilities',
+  'Manufacturing',
+];
+
+export const VentureLabDashboardScreen = ({ route }: any) => {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
 
-  // Initial Ventures matching Web
-  const [ventures, setVentures] = useState<Venture[]>([
-    {
-      id: 'v_dairy',
-      name: 'DairyConnect',
-      stage: 'Validation',
-      sector: 'AgriTech',
-      description: 'A simple mobile app that helps small dairy farmers track livestock, milk yield and...',
-      progress: 80,
-      nextStep: 'Define MVP feature scope',
-    },
-    {
-      id: 'v_meditrack',
-      name: 'MediTrack Lite',
-      stage: 'Development',
-      sector: 'HealthTech',
-      description: 'Medicine reminders and refill tracking for elderly parents, with alerts for family.',
-      progress: 79,
-      nextStep: 'Build core feature',
-    },
-    {
-      id: 'v_campuskart',
-      name: 'CampusKart',
-      stage: 'Ideation',
-      sector: 'E-commerce',
-      description: 'Peer-to-peer marketplace for used textbooks and hostel essentials on campus.',
-      progress: 19,
-      nextStep: 'Run problem interviews',
-    },
-  ]);
+  // User state
+  const [firstName, setFirstName] = useState<string>('Founder');
 
-  const [showCreateModal, setShowCreateModal] = useState(false);
-  const [selectedVenture, setSelectedVenture] = useState<Venture | null>(null);
+  // Ventures state
+  const [ventures, setVentures] = useState<VentureItem[]>([]);
+  const [archivedCount, setArchivedCount] = useState<number>(0);
+  const [activeVentureId, setActiveVentureId] = useState<string>('');
+  const [showVenturePicker, setShowVenturePicker] = useState<boolean>(false);
 
-  // Form states for Create New Venture
-  const [newVentureName, setNewVentureName] = useState('');
-  const [newVentureSector, setNewVentureSector] = useState('');
-  const [newVentureStage, setNewVentureStage] = useState('Idea');
-  const [newVentureDesc, setNewVentureDesc] = useState('');
+  // Metrics
+  const [ideasCount, setIdeasCount] = useState<number>(0);
+  const [completedMilestonesCount, setCompletedMilestonesCount] = useState<number>(0);
 
-  const handleCreateVenture = () => {
-    if (!newVentureName.trim() || !newVentureDesc.trim()) {
-      Alert.alert('Required Fields', 'Please enter a venture name and description.');
+  // Create Modal state
+  const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [newVentureName, setNewVentureName] = useState<string>('');
+  const [newVentureSector, setNewVentureSector] = useState<string>('Agriculture & Agro Products');
+  const [newVentureStage, setNewVentureStage] = useState<string>('Discovery');
+  const [newVentureDesc, setNewVentureDesc] = useState<string>('');
+
+  // Industry Sector picker state
+  const [isSelectingSector, setIsSelectingSector] = useState<boolean>(false);
+  const [sectorSearch, setSectorSearch] = useState<string>('');
+  const [sectorPage, setSectorPage] = useState<number>(1);
+  const [sectorOptions, setSectorOptions] = useState<string[]>(DEFAULT_SECTORS);
+  const [sectorPagination, setSectorPagination] = useState<MasterPagination>({
+    page: 1,
+    page_size: 20,
+    total_count: DEFAULT_SECTORS.length,
+    total_pages: 1,
+    has_next: false,
+    has_prev: false,
+  });
+  const [loadingSectors, setLoadingSectors] = useState<boolean>(false);
+
+  // Load user name
+  const loadUserName = useCallback(async () => {
+    try {
+      const email = await AsyncStorage.getItem('user_email');
+      const userData = await AsyncStorage.getItem('user_data');
+      if (userData) {
+        try {
+          const parsed = JSON.parse(userData);
+          if (parsed.first_name) {
+            setFirstName(parsed.first_name);
+            return;
+          }
+          if (parsed.full_name) {
+            setFirstName(parsed.full_name.split(' ')[0]);
+            return;
+          }
+        } catch {
+          // ignore
+        }
+      }
+      if (email) {
+        const prefix = email.split('@')[0];
+        setFirstName(prefix);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  // Fetch Master Industry Sectors
+  const fetchSectors = async (page = 1, search = '') => {
+    try {
+      setLoadingSectors(true);
+      const res = await getMasterIndustrySectors(page, search);
+      if (res.data && res.data.length > 0) {
+        setSectorOptions(res.data);
+        setSectorPagination(res.pagination);
+        setSectorPage(page);
+      }
+    } catch (err) {
+      console.warn('Error fetching sectors in Dashboard:', err);
+    } finally {
+      setLoadingSectors(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchSectors(1, '');
+    loadUserName();
+  }, [loadUserName]);
+
+  // Load all ventures
+  const loadVentures = async (targetVentureId?: string) => {
+    try {
+      const apiList = await getVentures();
+      if (Array.isArray(apiList) && apiList.length > 0) {
+        const live = apiList.filter((v) => v.status !== 'Archived');
+        const archived = apiList.filter((v) => v.status === 'Archived');
+        setArchivedCount(archived.length);
+
+        const mapped: VentureItem[] = live.map((v) => ({
+          id: v.name,
+          name: v.venture_name || v.name,
+          stage: v.stage || 'Discovery',
+          sector: v.industry_sector || 'General',
+          description: v.tagline || '',
+          progress: Math.round(Number(v.overall_progress || 0)),
+          nextStep: 'Assumption Mapping · Week 1',
+          updatedTime: formatRelativeTime(v.modified || v.creation),
+          studentOwner: v.student_owner || '',
+          archived: false,
+        }));
+
+        setVentures(mapped);
+
+        // Determine active venture
+        const storedId = targetVentureId || (await AsyncStorage.getItem('activeVentureId'));
+        if (storedId && mapped.some((v) => v.id === storedId)) {
+          setActiveVentureId(storedId);
+        } else if (mapped.length > 0) {
+          setActiveVentureId(mapped[0].id);
+          await AsyncStorage.setItem('activeVentureId', mapped[0].id);
+          await AsyncStorage.setItem('activeVentureName', mapped[0].name);
+        }
+      }
+    } catch (err) {
+      console.warn('Error fetching ventures in Dashboard:', err);
+    }
+
+    // Load ideas count
+    try {
+      const ideas = await getVentureIdeas();
+      if (Array.isArray(ideas)) {
+        setIdeasCount(ideas.length);
+      }
+    } catch (e) {
+      // ignore
+    }
+
+    // Load milestones count
+    try {
+      const milestones = await getVentureMilestones();
+      if (Array.isArray(milestones)) {
+        const completed = milestones.filter((m) =>
+          (m.status || '').toLowerCase().includes('complete')
+        ).length;
+        setCompletedMilestonesCount(completed);
+      }
+    } catch (e) {
+      // ignore
+    }
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      const targetId = route?.params?.ventureId;
+      if (targetId) {
+        setActiveVentureId(targetId);
+      }
+      loadVentures(targetId);
+    }, [route?.params?.ventureId])
+  );
+
+  // Active venture object
+  const activeVenture = useMemo(() => {
+    return ventures.find((v) => v.id === activeVentureId) || ventures[0] || null;
+  }, [ventures, activeVentureId]);
+
+  // Overall average progress across active ventures
+  const avgProgress = useMemo(() => {
+    if (ventures.length === 0) return 0;
+    const total = ventures.reduce((acc, v) => acc + (v.progress || 0), 0);
+    return Math.round(total / ventures.length);
+  }, [ventures]);
+
+  // Switch active venture
+  const handleSelectVenture = async (venture: VentureItem) => {
+    setShowVenturePicker(false);
+    setActiveVentureId(venture.id);
+    await AsyncStorage.setItem('activeVentureId', venture.id);
+    await AsyncStorage.setItem('activeVentureName', venture.name);
+  };
+
+  // Open venture: sets active and navigates to Idea Discovery
+  const handleOpenVenture = async (venture: VentureItem) => {
+    setActiveVentureId(venture.id);
+    await AsyncStorage.setItem('activeVentureId', venture.id);
+    await AsyncStorage.setItem('activeVentureName', venture.name);
+
+    const parent = navigation.getParent();
+    if (parent) {
+      parent.navigate('ModuleTabs', {
+        screen: 'Discovery',
+        params: { ventureId: venture.id, ventureName: venture.name },
+      });
+    } else {
+      navigation.navigate('Discovery', {
+        ventureId: venture.id,
+        ventureName: venture.name,
+      });
+    }
+  };
+
+  // Create Venture
+  const handleCreateVenture = async () => {
+    if (!newVentureName.trim()) {
+      Alert.alert('Required Field', 'Please enter a venture name.');
       return;
     }
 
-    const created: Venture = {
-      id: String(Date.now()),
-      name: newVentureName.trim(),
-      stage: newVentureStage,
-      sector: newVentureSector.trim() || 'General',
-      description: newVentureDesc.trim(),
-      progress: newVentureStage === 'Idea' ? 20 : 45,
-      nextStep: 'Formulate falsifiable hypothesis',
-    };
+    const name = newVentureName.trim();
+    const sector = newVentureSector.trim() || 'Agriculture & Agro Products';
+    const desc = newVentureDesc.trim();
+    const stage = newVentureStage;
 
-    setVentures([created, ...ventures]);
-    setNewVentureName('');
-    setNewVentureSector('');
-    setNewVentureDesc('');
-    setShowCreateModal(false);
-    Alert.alert('Venture Created', `${created.name} has been added to your active ventures.`);
+    try {
+      setSubmitting(true);
+      const res = await createVenture({
+        venture_name: name,
+        industry_sector: sector,
+        tagline: desc,
+        stage,
+      });
+
+      const newId =
+        res?.data?.name ||
+        res?.message?.data?.name ||
+        res?.message?.name ||
+        `VEN-${Date.now()}`;
+
+      const created: VentureItem = {
+        id: newId,
+        name,
+        stage,
+        sector,
+        description: desc,
+        progress: 0,
+        nextStep: 'Assumption Mapping · Week 1',
+        updatedTime: 'Updated just now',
+      };
+
+      setVentures([created, ...ventures]);
+      setActiveVentureId(newId);
+      await AsyncStorage.setItem('activeVentureId', newId);
+      await AsyncStorage.setItem('activeVentureName', name);
+
+      setNewVentureName('');
+      setNewVentureSector('Agriculture & Agro Products');
+      setNewVentureDesc('');
+      setShowCreateModal(false);
+      Alert.alert('Venture Created', `${name} has been added to your active ventures.`);
+      loadVentures();
+    } catch (err) {
+      console.error('Create venture error:', err);
+      Alert.alert('Error', 'Could not create venture. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['bottom']}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        {/* Top Breadcrumb & Hero matching Web OverviewView */}
-        <View style={styles.heroSection}>
-          <View style={styles.breadcrumbRow}>
-            <Text style={styles.breadcrumbMuted}>StrideNex / VentureLab / </Text>
-            <Text style={styles.breadcrumbActive}>Overview</Text>
-          </View>
-          <Text style={styles.mainTitle}>Welcome back, Aarav 👋</Text>
-          <Text style={styles.subTitle}>
-            Your founder cockpit — every venture, milestone and next step in one place.
-          </Text>
+      <ScrollView
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 90 }]}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Top Breadcrumb & Venture Switcher matching Web */}
+        <View style={styles.breadcrumbBar}>
+          <TouchableOpacity
+            style={styles.backBtn}
+            onPress={() => {
+              const parent = navigation.getParent();
+              if (parent) {
+                parent.navigate('ModuleTabs');
+              } else {
+                navigation.goBack();
+              }
+            }}
+          >
+            <ChevronLeft size={16} color="#0F172A" />
+            <Text style={styles.backBtnText}>Back to StrideNex</Text>
+          </TouchableOpacity>
 
-          {/* Action Buttons Matching Web */}
-          <View style={styles.heroActionRow}>
+          <View style={styles.breadcrumbRightRow}>
+            <Text style={styles.breadcrumbPathText}>
+              StrideNex / VentureLab / <Text style={styles.breadcrumbActiveText}>Overview</Text>
+            </Text>
+
+            {/* Venture Pill Selector */}
+            {activeVenture && (
+              <TouchableOpacity
+                style={styles.venturePill}
+                onPress={() => setShowVenturePicker(true)}
+                activeOpacity={0.8}
+              >
+                <View style={styles.ventureAvatar}>
+                  <Text style={styles.ventureAvatarText}>
+                    {activeVenture.name.trim().charAt(0).toUpperCase()}
+                  </Text>
+                </View>
+                <Text style={styles.venturePillName} numberOfLines={1}>
+                  {activeVenture.name}
+                </Text>
+                <View style={styles.stageTag}>
+                  <Text style={styles.stageTagText}>{activeVenture.stage}</Text>
+                </View>
+                <ChevronDown size={14} color="#64748B" />
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+
+        {/* Page Header: Welcome back, {firstName} 👋 matching Web */}
+        <View style={styles.pageHeader}>
+          <View style={styles.pageHeaderLeft}>
+            <Text style={styles.welcomeTitle}>Welcome back, {firstName} 👋</Text>
+            <Text style={styles.welcomeSubtitle}>
+              Your founder cockpit — every venture, milestone and next step in one place.
+            </Text>
+          </View>
+
+          {/* Action Buttons matching Web */}
+          <View style={styles.headerActionRow}>
             <TouchableOpacity
-              style={styles.secondaryBtn}
+              style={styles.outlineExploreBtn}
               onPress={() => {
                 const parent = navigation.getParent();
                 if (parent) {
@@ -143,590 +412,580 @@ export const VentureLabDashboardScreen = () => {
               activeOpacity={0.8}
             >
               <Lightbulb size={16} color="#0F172A" />
-              <Text style={styles.secondaryBtnText}>Explore My Ideas</Text>
+              <Text style={styles.outlineExploreBtnText}>Explore My Ideas</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={styles.primaryBtn}
+              style={styles.primaryCreateBtn}
               onPress={() => setShowCreateModal(true)}
-              activeOpacity={0.8}
+              activeOpacity={0.85}
             >
               <Plus size={16} color="#FFFFFF" strokeWidth={2.5} />
-              <Text style={styles.primaryBtnText}>Create New Venture</Text>
+              <Text style={styles.primaryCreateBtnText}>Create New Venture</Text>
             </TouchableOpacity>
           </View>
         </View>
 
-        {/* 4 Metric KPI Cards Matching Web */}
+        {/* 4 Metric KPI Cards matching Web */}
         <View style={styles.metricsGrid}>
-          {/* Active Ventures */}
+          {/* 1. Active Ventures */}
           <TouchableOpacity
             style={styles.metricCard}
             onPress={() => {
               const parent = navigation.getParent();
-              if (parent) {
-                parent.navigate('ModuleTabs', { screen: 'My Ventures' });
-              } else {
-                navigation.navigate('My Ventures');
-              }
+              if (parent) parent.navigate('ModuleTabs', { screen: 'My Ventures' });
+              else navigation.navigate('My Ventures');
             }}
             activeOpacity={0.8}
           >
-            <View style={styles.metricHeader}>
-              <Text style={styles.metricLabel}>Active Ventures</Text>
-              <View style={[styles.iconBox, { backgroundColor: '#EEF2FF' }]}>
-                <Rocket size={16} color="#3B82F6" />
-              </View>
+            <View style={[styles.metricIconBox, { backgroundColor: '#EFF6FF' }]}>
+              <Rocket size={18} color="#0F0FBD" />
             </View>
-            <Text style={styles.metricValue}>3</Text>
-            <Text style={styles.metricFoot}>1 archived</Text>
+            <Text style={styles.metricLabel}>Active Ventures</Text>
+            <Text style={styles.metricValue}>{ventures.length}</Text>
+            <Text style={styles.metricHint}>{archivedCount} archived</Text>
           </TouchableOpacity>
 
-          {/* Ideas Explored */}
+          {/* 2. Ideas Explored */}
           <TouchableOpacity
             style={styles.metricCard}
             onPress={() => {
               const parent = navigation.getParent();
-              if (parent) {
-                parent.navigate('ModuleTabs', { screen: 'Discovery' });
-              } else {
-                navigation.navigate('Discovery');
-              }
+              if (parent) parent.navigate('ModuleTabs', { screen: 'Discovery' });
+              else navigation.navigate('Discovery');
             }}
             activeOpacity={0.8}
           >
-            <View style={styles.metricHeader}>
-              <Text style={styles.metricLabel}>Ideas Explored</Text>
-              <View style={[styles.iconBox, { backgroundColor: '#FAF5FF' }]}>
-                <Sparkles size={16} color="#9333EA" />
-              </View>
+            <View style={[styles.metricIconBox, { backgroundColor: '#F5F3FF' }]}>
+              <Sparkles size={18} color="#7C3AED" />
             </View>
-            <Text style={styles.metricValue}>4</Text>
-            <Text style={styles.metricFoot}>Every venture starts as an idea</Text>
+            <Text style={styles.metricLabel}>Ideas Explored</Text>
+            <Text style={styles.metricValue}>{ideasCount || ventures.length}</Text>
+            <Text style={styles.metricHint}>Every venture starts as an idea</Text>
           </TouchableOpacity>
 
-          {/* Completed Milestones */}
+          {/* 3. Completed Milestones */}
           <TouchableOpacity
             style={styles.metricCard}
             onPress={() => {
               const parent = navigation.getParent();
-              if (parent) {
-                parent.navigate('ModuleTabs', { screen: 'Execution' });
-              } else {
-                navigation.navigate('Execution');
-              }
+              if (parent) parent.navigate('ModuleTabs', { screen: 'Execution' });
+              else navigation.navigate('Execution');
             }}
             activeOpacity={0.8}
           >
-            <View style={styles.metricHeader}>
-              <Text style={styles.metricLabel}>Completed Milestones</Text>
-              <View style={[styles.iconBox, { backgroundColor: '#F0FDF4' }]}>
-                <CheckCircle2 size={16} color="#16A34A" />
-              </View>
+            <View style={[styles.metricIconBox, { backgroundColor: '#ECFDF5' }]}>
+              <CheckCircle2 size={18} color="#059669" />
             </View>
-            <Text style={styles.metricValue}>2</Text>
-            <Text style={[styles.metricFoot, { color: '#16A34A' }]}>Across active roadmaps</Text>
+            <Text style={styles.metricLabel}>Completed Milestones</Text>
+            <Text style={styles.metricValue}>{completedMilestonesCount}</Text>
+            <Text style={styles.metricHint}>Across active roadmaps</Text>
           </TouchableOpacity>
 
-          {/* Overall Progress */}
+          {/* 4. Overall Progress */}
           <TouchableOpacity
             style={styles.metricCard}
             onPress={() => {
               const parent = navigation.getParent();
-              if (parent) {
-                parent.navigate('ModuleTabs', { screen: 'Canvas' });
-              } else {
-                navigation.navigate('Canvas');
-              }
+              if (parent) parent.navigate('ModuleTabs', { screen: 'Canvas' });
+              else navigation.navigate('Canvas');
             }}
             activeOpacity={0.8}
           >
-            <View style={styles.metricHeader}>
-              <Text style={styles.metricLabel}>Overall Progress</Text>
-              <View style={[styles.iconBox, { backgroundColor: '#FFF7ED' }]}>
-                <Gauge size={16} color="#EA580C" />
-              </View>
+            <View style={[styles.metricIconBox, { backgroundColor: '#FFF7ED' }]}>
+              <Gauge size={18} color="#EA580C" />
             </View>
-            <Text style={styles.metricValue}>59%</Text>
-            <Text style={styles.metricFoot}>Average across active ventures</Text>
+            <Text style={styles.metricLabel}>Overall Progress</Text>
+            <Text style={styles.metricValue}>{avgProgress}%</Text>
+            <Text style={styles.metricHint}>Average across active ventures</Text>
           </TouchableOpacity>
         </View>
 
-        {/* Section: My Active Ventures */}
-        <View style={styles.sectionContainer}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>My Active Ventures</Text>
-            <TouchableOpacity onPress={() => navigation.navigate('My Ventures')}>
-              <Text style={styles.sectionLink}>View all</Text>
+        {/* Section 1: Active ventures */}
+        <View style={styles.sectionWrap}>
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionTitle}>Active ventures</Text>
+            <TouchableOpacity
+              onPress={() => {
+                const parent = navigation.getParent();
+                if (parent) parent.navigate('ModuleTabs', { screen: 'My Ventures' });
+                else navigation.navigate('My Ventures');
+              }}
+            >
+              <Text style={styles.viewAllText}>View all</Text>
             </TouchableOpacity>
           </View>
 
-          {ventures.map((venture) => (
-            <View key={venture.id} style={styles.ventureCard}>
-              <View style={styles.ventureHeader}>
-                <Text style={styles.ventureName}>{venture.name}</Text>
-                <View style={styles.badgeRow}>
+          {/* Venture Card(s) matching Web VentureCard.tsx */}
+          {activeVenture ? (
+            <View style={styles.ventureCard}>
+              <View style={styles.ventureCardHeader}>
+                {/* Initials Badge */}
+                <View style={styles.ventureInitialsBox}>
+                  <Text style={styles.ventureInitialsText}>
+                    {activeVenture.name.trim().charAt(0).toUpperCase()}
+                  </Text>
+                </View>
+
+                {/* Title & ACTIVE tag */}
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <View style={styles.ventureTitleRow}>
+                    <Text style={styles.ventureNameText} numberOfLines={1}>
+                      {activeVenture.name}
+                    </Text>
+                    <Text style={styles.activeLabel}>ACTIVE</Text>
+                  </View>
+
+                  {/* Sector & Stage Badges */}
+                  <View style={styles.tagRow}>
+                    {activeVenture.sector ? (
+                      <View style={styles.sectorBadge}>
+                        <Text style={styles.sectorBadgeText}>{activeVenture.sector}</Text>
+                      </View>
+                    ) : null}
+                    <View style={styles.stageBadge}>
+                      <Text style={styles.stageBadgeText}>{activeVenture.stage}</Text>
+                    </View>
+                  </View>
+                </View>
+              </View>
+
+              {/* Tagline / Description */}
+              <Text style={styles.ventureDescText} numberOfLines={2}>
+                {activeVenture.description || 'No tagline yet — add one from Edit details.'}
+              </Text>
+
+              {/* Venture Progress Bar */}
+              <View style={styles.progressContainer}>
+                <View style={styles.progressHeaderRow}>
+                  <Text style={styles.progressLabelText}>Venture progress</Text>
+                  <Text style={styles.progressValueText}>{activeVenture.progress}%</Text>
+                </View>
+                <View style={styles.progressBarTrack}>
                   <View
                     style={[
-                      styles.stageBadge,
-                      venture.stage.toLowerCase().includes('validation')
-                        ? styles.stageValidation
-                        : styles.stageIdea,
+                      styles.progressBarFill,
+                      { width: `${Math.max(activeVenture.progress, 0)}%` },
                     ]}
-                  >
-                    <Text
-                      style={[
-                        styles.stageBadgeText,
-                        venture.stage.toLowerCase().includes('validation')
-                          ? styles.stageValidationText
-                          : styles.stageIdeaText,
-                      ]}
-                    >
-                      {venture.stage}
+                  />
+                </View>
+              </View>
+
+              {/* Next Milestone Box matching Web */}
+              <View style={styles.nextMilestoneBox}>
+                <Flag size={14} color="#EA580C" style={{ marginTop: 1 }} />
+                <Text style={styles.nextMilestoneText} numberOfLines={1}>
+                  Next: <Text style={{ fontWeight: '700' }}>Assumption Mapping</Text> · Week 1
+                </Text>
+              </View>
+
+              {/* Card Footer: Updated time + Owner initials circle + Open Venture button */}
+              <View style={styles.ventureCardFooter}>
+                <View style={styles.updatedTimeRow}>
+                  <Calendar size={13} color="#64748B" />
+                  <Text style={styles.updatedTimeText}>{activeVenture.updatedTime}</Text>
+                </View>
+
+                <View style={styles.footerRightRow}>
+                  <View style={styles.ownerAvatarCircle}>
+                    <Text style={styles.ownerAvatarText}>
+                      {(activeVenture.studentOwner || firstName || 'ST').substring(0, 2).toUpperCase()}
                     </Text>
                   </View>
-                  <View style={styles.sectorBadge}>
-                    <Text style={styles.sectorBadgeText}>{venture.sector}</Text>
+
+                  <TouchableOpacity
+                    style={styles.openVentureBtn}
+                    onPress={() => handleOpenVenture(activeVenture)}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.openVentureBtnText}>Open Venture</Text>
+                    <ArrowRight size={14} color="#FFFFFF" />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          ) : (
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyText}>No active ventures found.</Text>
+            </View>
+          )}
+        </View>
+
+        {/* Section 2: Startup Journey matching Web StartupJourneyProgress.tsx */}
+        <View style={styles.journeyCard}>
+          <View style={styles.journeyHeaderRow}>
+            <View>
+              <Text style={styles.journeyTitle}>Startup Journey</Text>
+              <Text style={styles.journeySubtitle}>{activeVenture?.name || 'Venture'}</Text>
+            </View>
+            <View style={styles.journeyProgressBadge}>
+              <Text style={styles.journeyProgressBadgeText}>0/4</Text>
+            </View>
+          </View>
+
+          {/* 4 Sequential Steps */}
+          <View style={styles.journeyStepper}>
+            {/* Step 1: Discover Your Idea */}
+            <TouchableOpacity
+              style={styles.journeyStepRow}
+              onPress={() => {
+                const parent = navigation.getParent();
+                if (parent) parent.navigate('ModuleTabs', { screen: 'Discovery' });
+                else navigation.navigate('Discovery');
+              }}
+              activeOpacity={0.7}
+            >
+              <View style={styles.journeyTimelineCol}>
+                <View style={styles.journeyDotActive}>
+                  <Loader size={14} color="#FFFFFF" />
+                </View>
+                <View style={styles.journeyLine} />
+              </View>
+              <View style={styles.journeyStepContent}>
+                <View style={styles.journeyStepTextCol}>
+                  <Text style={styles.journeyStepTitle}>1. Discover Your Idea</Text>
+                  <Text style={styles.journeyStepDesc}>
+                    Capture the problem, audience and solution.
+                  </Text>
+                  <View style={styles.inProgressBadge}>
+                    <Text style={styles.inProgressBadgeText}>In Progress</Text>
                   </View>
                 </View>
+                <ChevronRight size={16} color="#94A3B8" />
               </View>
-
-              <Text style={styles.ventureDesc}>{venture.description}</Text>
-
-              {/* Progress Bar */}
-              <View style={styles.progressRow}>
-                <Text style={styles.progressLabel}>Venture progress</Text>
-                <Text style={styles.progressPercent}>{venture.progress}%</Text>
-              </View>
-              <View style={styles.progressTrack}>
-                <View style={[styles.progressFill, { width: `${venture.progress}%` }]} />
-              </View>
-
-              {/* Card Footer */}
-              <View style={styles.ventureFooter}>
-                <Text style={styles.nextStepText} numberOfLines={1}>
-                  Next: {venture.nextStep}
-                </Text>
-                <TouchableOpacity
-                  style={styles.openVentureBtn}
-                  onPress={() => setSelectedVenture(venture)}
-                  activeOpacity={0.8}
-                >
-                  <Text style={styles.openVentureText}>Open Venture</Text>
-                  <ArrowRight size={13} color="#0F172A" />
-                </TouchableOpacity>
-              </View>
-            </View>
-          ))}
-        </View>
-
-        {/* Section: Your Startup Journey */}
-        <View style={styles.sectionContainer}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Your Startup Journey</Text>
-          </View>
-
-          <View style={styles.journeyCard}>
-            {/* Step 1 */}
-            <View style={styles.stepItem}>
-              <View style={styles.stepIconCol}>
-                <View style={[styles.stepCircle, styles.stepCompletedCircle]}>
-                  <Check size={14} color="#16A34A" strokeWidth={3} />
-                </View>
-                <View style={styles.stepLine} />
-              </View>
-              <View style={styles.stepContent}>
-                <Text style={styles.stepTitle}>Discover Your Idea</Text>
-                <Text style={styles.stepStatusCompleted}>Completed</Text>
-              </View>
-            </View>
-
-            {/* Step 2 */}
-            <View style={styles.stepItem}>
-              <View style={styles.stepIconCol}>
-                <View style={[styles.stepCircle, styles.stepCompletedCircle]}>
-                  <Check size={14} color="#16A34A" strokeWidth={3} />
-                </View>
-                <View style={styles.stepLine} />
-              </View>
-              <View style={styles.stepContent}>
-                <Text style={styles.stepTitle}>Define Your Business Model</Text>
-                <Text style={styles.stepStatusCompleted}>Completed</Text>
-              </View>
-            </View>
-
-            {/* Step 3 */}
-            <View style={styles.stepItem}>
-              <View style={styles.stepIconCol}>
-                <View style={[styles.stepCircle, styles.stepProgressCircle]}>
-                  <CircleDot size={14} color="#EA580C" strokeWidth={3} />
-                </View>
-                <View style={styles.stepLine} />
-              </View>
-              <View style={styles.stepContent}>
-                <Text style={styles.stepTitle}>Understand Your Market</Text>
-                <Text style={styles.stepStatusProgress}>In progress</Text>
-              </View>
-            </View>
-
-            {/* Step 4 */}
-            <View style={styles.stepItem}>
-              <View style={styles.stepIconCol}>
-                <View style={[styles.stepCircle, styles.stepUpcomingCircle]}>
-                  <Circle size={10} color="#CBD5E1" />
-                </View>
-                <View style={styles.stepLine} />
-              </View>
-              <View style={styles.stepContent}>
-                <Text style={styles.stepTitle}>Validate Your Idea</Text>
-                <Text style={styles.stepStatusUpcoming}>Upcoming</Text>
-              </View>
-            </View>
-
-            {/* Step 5 */}
-            <View style={styles.stepItem}>
-              <View style={styles.stepIconCol}>
-                <View style={[styles.stepCircle, styles.stepUpcomingCircle]}>
-                  <Circle size={10} color="#CBD5E1" />
-                </View>
-                <View style={styles.stepLine} />
-              </View>
-              <View style={styles.stepContent}>
-                <Text style={styles.stepTitle}>Plan Your Finances</Text>
-                <Text style={styles.stepStatusUpcoming}>Upcoming</Text>
-              </View>
-            </View>
-
-            {/* Step 6 */}
-            <View style={styles.stepItem}>
-              <View style={styles.stepIconCol}>
-                <View style={[styles.stepCircle, styles.stepUpcomingCircle]}>
-                  <Circle size={10} color="#CBD5E1" />
-                </View>
-              </View>
-              <View style={styles.stepContent}>
-                <Text style={styles.stepTitle}>Launch & Execute</Text>
-                <Text style={styles.stepStatusUpcoming}>Upcoming</Text>
-              </View>
-            </View>
-          </View>
-        </View>
-
-        {/* Section: AI Recommendations */}
-        <View style={styles.sectionContainer}>
-          <View style={styles.recommendationCard}>
-            <View style={styles.recommendationHeader}>
-              <Sparkles size={18} color="#EA580C" />
-              <Text style={styles.recommendationTitle}>AI Recommendations</Text>
-            </View>
-
-            <View style={styles.recList}>
-              <TouchableOpacity
-                style={styles.recItem}
-                onPress={() => navigation.navigate('Validation Lab', { tab: 'interviews' })}
-              >
-                <Sparkles size={14} color="#EA580C" />
-                <Text style={styles.recText}>Interview at least 10 potential customers</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.recItem}
-                onPress={() => navigation.navigate('Market Intelligence', { tab: 'competitors' })}
-              >
-                <Sparkles size={14} color="#EA580C" />
-                <Text style={styles.recText}>Identify your top three competitors</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.recItem}
-                onPress={() => navigation.navigate('Validation Lab', { tab: 'hypotheses' })}
-              >
-                <Sparkles size={14} color="#EA580C" />
-                <Text style={styles.recText}>Validate the biggest customer pain point</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.recItem}
-                onPress={() => navigation.navigate('Financial Planner', { tab: 'revenue' })}
-              >
-                <Sparkles size={14} color="#EA580C" />
-                <Text style={styles.recText}>Review your pricing assumptions</Text>
-              </TouchableOpacity>
-            </View>
-
-            <TouchableOpacity
-              style={styles.recFooterLink}
-              onPress={() => navigation.navigate('AI Co-pilot')}
-            >
-              <Text style={styles.recLinkText}>View All Recommendations →</Text>
             </TouchableOpacity>
-          </View>
-        </View>
 
-        {/* 2-Column Row: Recent Activities & Upcoming Milestones */}
-        <View style={styles.twoColContainer}>
-          {/* Recent Activities */}
-          <View style={styles.halfCard}>
-            <Text style={styles.cardHeaderTitle}>Recent Activities</Text>
-            <View style={styles.activityList}>
-              <View style={styles.activityItem}>
-                <CheckCircle2 size={15} color="#EA580C" />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.activityText}>Business Model Canvas updated</Text>
-                  <Text style={styles.activityTime}>2h ago</Text>
-                </View>
-              </View>
-
-              <View style={styles.activityItem}>
-                <MessageSquare size={15} color="#EA580C" />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.activityText}>Mentor feedback received on DairyConnect</Text>
-                  <Text style={styles.activityTime}>Yesterday</Text>
-                </View>
-              </View>
-
-              <View style={styles.activityItem}>
-                <FlaskConical size={15} color="#EA580C" />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.activityText}>Customer interview experiment started</Text>
-                  <Text style={styles.activityTime}>3 days ago</Text>
-                </View>
-              </View>
-            </View>
-          </View>
-
-          {/* Upcoming Milestones */}
-          <View style={styles.halfCard}>
-            <Text style={styles.cardHeaderTitle}>Upcoming Milestones</Text>
-            <View style={styles.activityList}>
-              <View style={styles.activityItem}>
-                <Calendar size={15} color="#EA580C" />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.activityText}>Complete farmer interviews</Text>
-                  <Text style={styles.activityTime}>18 Jun</Text>
-                </View>
-              </View>
-
-              <View style={styles.activityItem}>
-                <Calendar size={15} color="#EA580C" />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.activityText}>Finalize customer segments</Text>
-                  <Text style={styles.activityTime}>20 Jun</Text>
-                </View>
-              </View>
-
-              <View style={styles.activityItem}>
-                <Calendar size={15} color="#EA580C" />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.activityText}>Prepare MVP feature list</Text>
-                  <Text style={styles.activityTime}>25 Jun</Text>
-                </View>
-              </View>
-            </View>
-          </View>
-        </View>
-
-        {/* 2-Column Row: Mentor Suggestions & Venture Readiness Snapshot */}
-        <View style={styles.twoColContainer}>
-          {/* Mentor Suggestions */}
-          <View style={styles.halfCard}>
-            <Text style={styles.cardHeaderTitle}>Mentor Suggestions</Text>
-
-            <View style={styles.mentorRow}>
-              <View style={[styles.mentorAvatar, { backgroundColor: '#FFEDD5' }]}>
-                <Text style={[styles.mentorAvatarText, { color: '#EA580C' }]}>SK</Text>
-              </View>
-              <View style={styles.mentorInfo}>
-                <Text style={styles.mentorName}>Dr. Sanya Kapoor</Text>
-                <Text style={styles.mentorRole}>AgriTech strategy · 12 years experience</Text>
-              </View>
-            </View>
-
-            <View style={styles.mentorRow}>
-              <View style={[styles.mentorAvatar, { backgroundColor: '#DCFCE7' }]}>
-                <Text style={[styles.mentorAvatarText, { color: '#16A34A' }]}>RV</Text>
-              </View>
-              <View style={styles.mentorInfo}>
-                <Text style={styles.mentorName}>Rohan Verma</Text>
-                <Text style={styles.mentorRole}>Product validation · Startup mentor</Text>
-              </View>
-            </View>
-
+            {/* Step 2: Define Business Model */}
             <TouchableOpacity
-              style={styles.cardActionLink}
-              onPress={() => navigation.navigate('Team & Mentors')}
+              style={styles.journeyStepRow}
+              onPress={() => {
+                const parent = navigation.getParent();
+                if (parent) parent.navigate('ModuleTabs', { screen: 'Canvas' });
+                else navigation.navigate('Canvas');
+              }}
+              activeOpacity={0.7}
             >
-              <Text style={styles.actionLinkText}>Explore mentors →</Text>
+              <View style={styles.journeyTimelineCol}>
+                <View style={styles.journeyDotUpcoming}>
+                  <Circle size={8} color="#94A3B8" />
+                </View>
+                <View style={styles.journeyLine} />
+              </View>
+              <View style={styles.journeyStepContent}>
+                <View style={styles.journeyStepTextCol}>
+                  <Text style={styles.journeyStepTitle}>2. Define Business Model</Text>
+                  <Text style={styles.journeyStepDesc}>Fill all 9 blocks of the canvas.</Text>
+                  <View style={styles.upcomingBadge}>
+                    <Text style={styles.upcomingBadgeText}>Upcoming</Text>
+                  </View>
+                </View>
+                <ChevronRight size={16} color="#94A3B8" />
+              </View>
             </TouchableOpacity>
-          </View>
 
-          {/* Venture Readiness Snapshot */}
-          <View style={styles.halfCard}>
-            <Text style={styles.cardHeaderTitle}>Venture Readiness Snapshot</Text>
-            <View style={styles.snapshotScoreRow}>
-              <Text style={styles.snapshotScoreBig}>68</Text>
-              <Text style={styles.snapshotScoreMax}>/ 100</Text>
-            </View>
-            <Text style={styles.snapshotDesc}>
-              Current venture readiness based on available evidence, not a probability of success.
-            </Text>
-
-            <View style={styles.progressTrack}>
-              <View style={[styles.progressFill, { width: '68%' }]} />
-            </View>
-
-            <Text style={styles.opportunityText}>
-              Biggest opportunity: <Text style={{ fontWeight: '700', color: '#0F172A' }}>strengthen customer validation.</Text>
-            </Text>
-
+            {/* Step 3: Execution Roadmap */}
             <TouchableOpacity
-              style={styles.cardActionLink}
-              onPress={() => navigation.navigate('Venture Assessment')}
+              style={styles.journeyStepRow}
+              onPress={() => {
+                const parent = navigation.getParent();
+                if (parent) parent.navigate('ModuleTabs', { screen: 'Execution' });
+                else navigation.navigate('Execution');
+              }}
+              activeOpacity={0.7}
             >
-              <Text style={styles.actionLinkText}>View assessment →</Text>
+              <View style={styles.journeyTimelineCol}>
+                <View style={styles.journeyDotUpcoming}>
+                  <Circle size={8} color="#94A3B8" />
+                </View>
+                <View style={styles.journeyLine} />
+              </View>
+              <View style={styles.journeyStepContent}>
+                <View style={styles.journeyStepTextCol}>
+                  <Text style={styles.journeyStepTitle}>3. Execution Roadmap</Text>
+                  <Text style={styles.journeyStepDesc}>Work through milestones and tasks.</Text>
+                  <View style={styles.upcomingBadge}>
+                    <Text style={styles.upcomingBadgeText}>Upcoming</Text>
+                  </View>
+                </View>
+                <ChevronRight size={16} color="#94A3B8" />
+              </View>
+            </TouchableOpacity>
+
+            {/* Step 4: Team & Collaboration */}
+            <TouchableOpacity
+              style={[styles.journeyStepRow, { paddingBottom: 0 }]}
+              onPress={() => {
+                const parent = navigation.getParent();
+                if (parent) parent.navigate('ModuleTabs', { screen: 'Team' });
+                else navigation.navigate('Team');
+              }}
+              activeOpacity={0.7}
+            >
+              <View style={styles.journeyTimelineCol}>
+                <View style={styles.journeyDotUpcoming}>
+                  <Circle size={8} color="#94A3B8" />
+                </View>
+              </View>
+              <View style={styles.journeyStepContent}>
+                <View style={styles.journeyStepTextCol}>
+                  <Text style={styles.journeyStepTitle}>4. Team & Collaboration</Text>
+                  <Text style={styles.journeyStepDesc}>
+                    Bring co-founders and mentors on board.
+                  </Text>
+                  <View style={styles.upcomingBadge}>
+                    <Text style={styles.upcomingBadgeText}>Upcoming</Text>
+                  </View>
+                </View>
+                <ChevronRight size={16} color="#94A3B8" />
+              </View>
             </TouchableOpacity>
           </View>
         </View>
       </ScrollView>
 
-      {/* Venture Detail Modal */}
-      <Modal visible={!!selectedVenture} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.modalTitle}>{selectedVenture?.name}</Text>
-                <Text style={styles.modalSub}>{selectedVenture?.sector} · {selectedVenture?.stage}</Text>
+      {/* Venture Switcher Modal */}
+      <Modal
+        visible={showVenturePicker}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowVenturePicker(false)}
+      >
+        <TouchableOpacity
+          style={styles.pickerModalOverlay}
+          activeOpacity={1}
+          onPress={() => setShowVenturePicker(false)}
+        >
+          <View style={styles.pickerModalContent}>
+            <View style={styles.pickerModalHeader}>
+              <Text style={styles.pickerModalTitle}>Switch Venture</Text>
+              <TouchableOpacity onPress={() => setShowVenturePicker(false)}>
+                <X size={18} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={{ maxHeight: 280 }}>
+              {ventures.map((v) => (
+                <TouchableOpacity
+                  key={v.id}
+                  style={[
+                    styles.pickerVentureItem,
+                    v.id === activeVentureId && styles.pickerVentureItemActive,
+                  ]}
+                  onPress={() => handleSelectVenture(v)}
+                >
+                  <View style={styles.ventureAvatar}>
+                    <Text style={styles.ventureAvatarText}>
+                      {v.name.charAt(0).toUpperCase()}
+                    </Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.pickerItemName}>{v.name}</Text>
+                    <Text style={styles.pickerItemStage}>{v.stage}</Text>
+                  </View>
+                  {v.id === activeVentureId && (
+                    <Check size={16} color="#0F0FBD" strokeWidth={2.5} />
+                  )}
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* Create Venture Modal */}
+      <Modal
+        visible={showCreateModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowCreateModal(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.createModalCard}>
+            <View style={styles.createModalHeader}>
+              <View>
+                <Text style={styles.createModalTitle}>Create New Venture</Text>
+                <Text style={styles.createModalSubtitle}>
+                  Give your venture a name and a clear starting problem.
+                </Text>
               </View>
-              <TouchableOpacity onPress={() => setSelectedVenture(null)}>
+              <TouchableOpacity
+                onPress={() => setShowCreateModal(false)}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
                 <X size={20} color="#64748B" />
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={{ maxHeight: 380 }}>
-              <Text style={styles.modalSectionLabel}>About Venture</Text>
-              <Text style={styles.modalDesc}>{selectedVenture?.description}</Text>
-
-              <Text style={[styles.modalSectionLabel, { marginTop: 14 }]}>Next Action Item</Text>
-              <View style={styles.actionPlanItem}>
-                <CheckCircle2 size={16} color="#EA580C" />
-                <Text style={styles.actionPlanText}>{selectedVenture?.nextStep}</Text>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {/* Venture Name */}
+              <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>Venture Name</Text>
+                <TextInput
+                  style={styles.formInput}
+                  value={newVentureName}
+                  onChangeText={setNewVentureName}
+                  placeholder="e.g. DairyConnect"
+                  placeholderTextColor="#94A3B8"
+                  maxLength={60}
+                />
               </View>
 
-              <Text style={[styles.modalSectionLabel, { marginTop: 14 }]}>Quick Navigation</Text>
-              <View style={{ gap: 8, marginTop: 4 }}>
+              {/* Industry Sector Dropdown */}
+              <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>Industry Sector</Text>
                 <TouchableOpacity
-                  style={styles.quickNavBtn}
+                  style={styles.dropdownTrigger}
                   onPress={() => {
-                    setSelectedVenture(null);
-                    navigation.navigate('Business Model Canvas');
+                    setSectorSearch('');
+                    fetchSectors(1, '');
+                    setIsSelectingSector(true);
                   }}
+                  activeOpacity={0.8}
                 >
-                  <Text style={styles.quickNavBtnText}>Open Business Model Canvas →</Text>
+                  <Text style={styles.dropdownTriggerText} numberOfLines={1}>
+                    {newVentureSector}
+                  </Text>
+                  <ChevronDown size={18} color="#64748B" />
                 </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.quickNavBtn}
-                  onPress={() => {
-                    setSelectedVenture(null);
-                    navigation.navigate('Validation Lab');
-                  }}
-                >
-                  <Text style={styles.quickNavBtnText}>Open Validation Lab →</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.quickNavBtn}
-                  onPress={() => {
-                    setSelectedVenture(null);
-                    navigation.navigate('Market Intelligence');
-                  }}
-                >
-                  <Text style={styles.quickNavBtnText}>Open Market Intelligence →</Text>
-                </TouchableOpacity>
+              </View>
+
+              {/* Description / Tagline */}
+              <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>Description / Tagline</Text>
+                <TextInput
+                  style={[styles.formInput, styles.formTextarea]}
+                  value={newVentureDesc}
+                  onChangeText={setNewVentureDesc}
+                  placeholder="What starting problem does this solve?"
+                  placeholderTextColor="#94A3B8"
+                  multiline
+                  numberOfLines={3}
+                  textAlignVertical="top"
+                />
               </View>
             </ScrollView>
 
-            <TouchableOpacity
-              style={styles.submitBtn}
-              onPress={() => setSelectedVenture(null)}
-            >
-              <Text style={styles.submitBtnText}>Done</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Create New Venture Modal */}
-      <Modal visible={showCreateModal} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Create New Venture</Text>
-              <TouchableOpacity onPress={() => setShowCreateModal(false)}>
-                <X size={20} color="#64748B" />
-              </TouchableOpacity>
-            </View>
-
-            <TextInput
-              style={styles.modalInput}
-              placeholder="Venture Name (e.g. CleanWater IoT)"
-              placeholderTextColor="#94A3B8"
-              value={newVentureName}
-              onChangeText={setNewVentureName}
-            />
-
-            <TextInput
-              style={styles.modalInput}
-              placeholder="Industry Sector (e.g. AgriTech, EdTech, Health)"
-              placeholderTextColor="#94A3B8"
-              value={newVentureSector}
-              onChangeText={setNewVentureSector}
-            />
-
-            <View style={styles.stageSelectRow}>
-              {['Idea', 'Validation', 'MVP'].map((st) => (
-                <TouchableOpacity
-                  key={st}
-                  style={[
-                    styles.stageBtn,
-                    newVentureStage === st && styles.stageBtnActive,
-                  ]}
-                  onPress={() => setNewVentureStage(st)}
-                >
-                  <Text
-                    style={[
-                      styles.stageBtnText,
-                      newVentureStage === st && styles.stageBtnTextActive,
-                    ]}
-                  >
-                    {st}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <TextInput
-              style={[styles.modalInput, { height: 80, textAlignVertical: 'top' }]}
-              placeholder="Brief description of the customer problem and solution..."
-              placeholderTextColor="#94A3B8"
-              multiline
-              value={newVentureDesc}
-              onChangeText={setNewVentureDesc}
-            />
-
-            <View style={styles.modalActions}>
+            {/* Modal Actions */}
+            <View style={styles.createModalActions}>
               <TouchableOpacity
                 style={styles.cancelBtn}
                 onPress={() => setShowCreateModal(false)}
               >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
               </TouchableOpacity>
+
               <TouchableOpacity
-                style={styles.submitBtn}
+                style={[styles.submitCreateBtn, submitting && styles.submitCreateBtnDisabled]}
+                disabled={submitting}
                 onPress={handleCreateVenture}
               >
-                <Text style={styles.submitBtnText}>Create Venture</Text>
+                {submitting ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.submitCreateBtnText}>Create Venture</Text>
+                )}
               </TouchableOpacity>
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Sector Dropdown Picker Modal with Search & Pagination */}
+      <Modal
+        visible={isSelectingSector}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsSelectingSector(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.sectorPickerCard}>
+            <View style={styles.sectorPickerHeader}>
+              <Text style={styles.sectorPickerTitle}>Select Industry Sector</Text>
+              <TouchableOpacity onPress={() => setIsSelectingSector(false)}>
+                <X size={18} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            {/* Search Input */}
+            <View style={styles.sectorSearchRow}>
+              <Search size={16} color="#94A3B8" />
+              <TextInput
+                style={styles.sectorSearchInput}
+                placeholder="Search Industry Sector..."
+                placeholderTextColor="#94A3B8"
+                value={sectorSearch}
+                onChangeText={(text) => {
+                  setSectorSearch(text);
+                  fetchSectors(1, text);
+                }}
+              />
+            </View>
+
+            {/* Sector List */}
+            {loadingSectors ? (
+              <View style={{ padding: 24, alignItems: 'center' }}>
+                <ActivityIndicator size="small" color="#0F0FBD" />
+              </View>
+            ) : (
+              <ScrollView style={{ maxHeight: 240 }} showsVerticalScrollIndicator={false}>
+                {sectorOptions.map((sector) => {
+                  const isSelected = newVentureSector === sector;
+                  return (
+                    <TouchableOpacity
+                      key={sector}
+                      style={[
+                        styles.sectorOptionRow,
+                        isSelected && styles.sectorOptionRowSelected,
+                      ]}
+                      onPress={() => {
+                        setNewVentureSector(sector);
+                        setIsSelectingSector(false);
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.sectorOptionText,
+                          isSelected && styles.sectorOptionTextSelected,
+                        ]}
+                      >
+                        {sector}
+                      </Text>
+                      {isSelected && <Check size={16} color="#0F0FBD" strokeWidth={2.5} />}
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            )}
+
+            {/* Pagination controls */}
+            {sectorPagination.total_pages > 1 && (
+              <View style={styles.sectorPaginationRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.paginationBtn,
+                    !sectorPagination.has_prev && styles.paginationBtnDisabled,
+                  ]}
+                  disabled={!sectorPagination.has_prev}
+                  onPress={() => fetchSectors(sectorPage - 1, sectorSearch)}
+                >
+                  <Text style={styles.paginationBtnText}>Previous</Text>
+                </TouchableOpacity>
+
+                <Text style={styles.paginationPageText}>
+                  Page {sectorPagination.page} of {sectorPagination.total_pages}
+                </Text>
+
+                <TouchableOpacity
+                  style={[
+                    styles.paginationBtn,
+                    !sectorPagination.has_next && styles.paginationBtnDisabled,
+                  ]}
+                  disabled={!sectorPagination.has_next}
+                  onPress={() => fetchSectors(sectorPage + 1, sectorSearch)}
+                >
+                  <Text style={styles.paginationBtnText}>Next</Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
         </View>
       </Modal>
@@ -734,266 +993,428 @@ export const VentureLabDashboardScreen = () => {
   );
 };
 
+// Helper relative time formatter
+function formatRelativeTime(dateStr?: string | null): string {
+  if (!dateStr) return 'Updated just now';
+  try {
+    const diffMs = Date.now() - new Date(dateStr).getTime();
+    const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
+    if (diffHours < 1) return 'Updated just now';
+    if (diffHours === 1) return 'Updated 1 hour ago';
+    if (diffHours < 24) return `Updated about ${diffHours} hours ago`;
+    const diffDays = Math.floor(diffHours / 24);
+    if (diffDays === 1) return 'Updated yesterday';
+    return `Updated ${diffDays} days ago`;
+  } catch {
+    return 'Updated just now';
+  }
+}
+
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#F8FAFC',
   },
-  container: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-  },
   scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: 18,
-    paddingBottom: 40,
+    padding: 16,
   },
-  heroSection: {
-    marginBottom: 20,
-  },
-  breadcrumbRow: {
+
+  /* Top Breadcrumb Bar */
+  breadcrumbBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 6,
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 16,
   },
-  breadcrumbMuted: {
-    fontSize: 12,
-    color: '#94A3B8',
+  backBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
   },
-  breadcrumbActive: {
-    fontSize: 12,
-    color: '#0F172A',
-    fontWeight: '700',
-  },
-  mainTitle: {
-    fontSize: 26,
-    fontWeight: '900',
-    color: '#0F172A',
-    letterSpacing: -0.5,
-  },
-  subTitle: {
+  backBtnText: {
     fontSize: 13,
-    color: '#475569',
-    marginTop: 4,
+    fontWeight: '600',
+    color: '#0F172A',
+    marginLeft: 4,
+  },
+  breadcrumbRightRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flexWrap: 'wrap',
+  },
+  breadcrumbPathText: {
+    fontSize: 12,
+    color: '#64748B',
+  },
+  breadcrumbActiveText: {
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  venturePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 20,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    gap: 6,
+  },
+  ventureAvatar: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#0F0FBD',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ventureAvatarText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  venturePillName: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0F172A',
+    maxWidth: 90,
+  },
+  stageTag: {
+    backgroundColor: '#FAF5FF',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  stageTagText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#7C3AED',
+  },
+
+  /* Page Header */
+  pageHeader: {
+    marginBottom: 20,
+    gap: 14,
+  },
+  pageHeaderLeft: {
+    gap: 4,
+  },
+  welcomeTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#0F172A',
+    letterSpacing: -0.4,
+  },
+  welcomeSubtitle: {
+    fontSize: 13,
+    color: '#64748B',
     lineHeight: 18,
   },
-  heroActionRow: {
+  headerActionRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 10,
-    marginTop: 14,
+    flexWrap: 'wrap',
   },
-  primaryBtn: {
+  outlineExploreBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+  },
+  outlineExploreBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  primaryCreateBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     backgroundColor: '#FF6B00',
+    borderRadius: 10,
     paddingVertical: 10,
     paddingHorizontal: 16,
-    borderRadius: 10,
   },
-  primaryBtnText: {
-    color: '#FFFFFF',
+  primaryCreateBtnText: {
     fontSize: 13,
     fontWeight: '700',
+    color: '#FFFFFF',
   },
-  secondaryBtn: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderRadius: 10,
-  },
-  secondaryBtnText: {
-    color: '#1E293B',
-    fontSize: 13,
-    fontWeight: '600',
-  },
+
+  /* 4 Metric KPI Cards */
   metricsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 12,
-    marginBottom: 20,
+    gap: 10,
+    marginBottom: 24,
   },
   metricCard: {
-    width: (SCREEN_WIDTH - 44) / 2,
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
     borderWidth: 1,
     borderColor: '#E2E8F0',
     padding: 14,
+    width: (SCREEN_WIDTH - 42) / 2,
   },
-  metricHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  metricIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     alignItems: 'center',
+    justifyContent: 'center',
     marginBottom: 8,
   },
   metricLabel: {
     fontSize: 12,
-    color: '#64748B',
     fontWeight: '600',
-    flex: 1,
-    marginRight: 4,
-  },
-  iconBox: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
+    color: '#64748B',
+    marginBottom: 4,
   },
   metricValue: {
-    fontSize: 22,
+    fontSize: 24,
     fontWeight: '800',
     color: '#0F172A',
+    marginBottom: 2,
   },
-  metricFoot: {
+  metricHint: {
     fontSize: 11,
-    color: '#64748B',
-    marginTop: 4,
+    color: '#94A3B8',
+    lineHeight: 14,
   },
-  sectionContainer: {
+
+  /* Section: Active ventures */
+  sectionWrap: {
     marginBottom: 20,
   },
-  sectionHeader: {
+  sectionHeaderRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
     marginBottom: 12,
   },
   sectionTitle: {
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: '800',
     color: '#0F172A',
   },
-  sectionLink: {
+  viewAllText: {
     fontSize: 13,
-    color: '#2563EB',
-    fontWeight: '600',
+    fontWeight: '700',
+    color: '#0F0FBD',
   },
+
+  /* Venture Card matching Web VentureCard.tsx */
   ventureCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
     borderWidth: 1,
     borderColor: '#E2E8F0',
     padding: 16,
-    marginBottom: 12,
   },
-  ventureHeader: {
+  ventureCardHeader: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
+    alignItems: 'flex-start',
+    gap: 12,
   },
-  ventureName: {
+  ventureInitialsBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#0F0FBD',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ventureInitialsText: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  ventureTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  ventureNameText: {
     fontSize: 16,
     fontWeight: '800',
     color: '#0F172A',
   },
-  badgeRow: {
+  activeLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#0F0FBD',
+    letterSpacing: 0.5,
+  },
+  tagRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 6,
-  },
-  stageBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  stageValidation: {
-    backgroundColor: '#FFEDD5',
-  },
-  stageValidationText: {
-    color: '#C2410C',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  stageIdea: {
-    backgroundColor: '#FEF3C7',
-  },
-  stageIdeaText: {
-    color: '#D97706',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  stageBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
+    marginTop: 6,
+    flexWrap: 'wrap',
   },
   sectorBadge: {
     backgroundColor: '#F1F5F9',
     paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 2,
     borderRadius: 6,
   },
   sectorBadgeText: {
-    color: '#475569',
     fontSize: 11,
     fontWeight: '600',
+    color: '#334155',
   },
-  ventureDesc: {
-    fontSize: 13,
-    color: '#475569',
-    lineHeight: 18,
-    marginBottom: 12,
+  stageBadge: {
+    backgroundColor: '#FAF5FF',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
   },
-  progressRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 4,
-  },
-  progressLabel: {
-    fontSize: 12,
-    color: '#64748B',
-    fontWeight: '500',
-  },
-  progressPercent: {
-    fontSize: 12,
+  stageBadgeText: {
+    fontSize: 11,
     fontWeight: '700',
-    color: '#0F172A',
+    color: '#7C3AED',
   },
-  progressTrack: {
-    height: 6,
-    backgroundColor: '#F1F5F9',
-    borderRadius: 3,
-    overflow: 'hidden',
-    marginBottom: 12,
+  ventureDescText: {
+    fontSize: 13,
+    color: '#64748B',
+    lineHeight: 18,
+    marginTop: 12,
   },
-  progressFill: {
-    height: '100%',
-    backgroundColor: '#1E3A8A',
-    borderRadius: 3,
+
+  /* Venture Progress */
+  progressContainer: {
+    marginTop: 14,
   },
-  ventureFooter: {
+  progressHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: '#F8FAFC',
+    marginBottom: 6,
   },
-  nextStepText: {
+  progressLabelText: {
     fontSize: 12,
+    fontWeight: '600',
     color: '#64748B',
+  },
+  progressValueText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  progressBarTrack: {
+    height: 7,
+    backgroundColor: '#E2E8F0',
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  progressBarFill: {
+    height: '100%',
+    backgroundColor: '#0F0FBD',
+    borderRadius: 4,
+  },
+
+  /* Next Milestone Box */
+  nextMilestoneBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginTop: 14,
+  },
+  nextMilestoneText: {
+    fontSize: 12,
+    color: '#C2410C',
     flex: 1,
-    marginRight: 8,
+  },
+
+  /* Venture Card Footer */
+  ventureCardFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 16,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  updatedTimeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  updatedTimeText: {
+    fontSize: 11,
+    color: '#64748B',
+  },
+  footerRightRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  ownerAvatarCircle: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: '#059669',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ownerAvatarText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
   openVentureBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    gap: 5,
+    backgroundColor: '#0F0FBD',
+    paddingVertical: 7,
+    paddingHorizontal: 12,
     borderRadius: 8,
+  },
+  openVentureBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+
+  /* Empty state */
+  emptyCard: {
     backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 24,
+    alignItems: 'center',
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
-  openVentureText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#0F172A',
+  emptyText: {
+    fontSize: 13,
+    color: '#64748B',
   },
+
+  /* Startup Journey Card matching Web StartupJourneyProgress.tsx */
   journeyCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
@@ -1001,344 +1422,354 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
     padding: 16,
   },
-  stepItem: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-  },
-  stepIconCol: {
-    alignItems: 'center',
-    width: 24,
-    marginRight: 12,
-  },
-  stepCircle: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepCompletedCircle: {
-    backgroundColor: '#DCFCE7',
-  },
-  stepProgressCircle: {
-    backgroundColor: '#FFEDD5',
-  },
-  stepUpcomingCircle: {
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-  },
-  stepLine: {
-    width: 2,
-    height: 32,
-    backgroundColor: '#E2E8F0',
-    marginVertical: 2,
-  },
-  stepContent: {
-    flex: 1,
-    paddingBottom: 20,
-  },
-  stepTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  stepStatusCompleted: {
-    fontSize: 12,
-    color: '#16A34A',
-    fontWeight: '600',
-    marginTop: 2,
-  },
-  stepStatusProgress: {
-    fontSize: 12,
-    color: '#EA580C',
-    fontWeight: '600',
-    marginTop: 2,
-  },
-  stepStatusUpcoming: {
-    fontSize: 12,
-    color: '#94A3B8',
-    fontWeight: '500',
-    marginTop: 2,
-  },
-  recommendationCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    padding: 16,
-  },
-  recommendationHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 12,
-  },
-  recommendationTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  recList: {
-    gap: 10,
-    marginBottom: 14,
-  },
-  recItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 6,
-  },
-  recText: {
-    fontSize: 13,
-    color: '#334155',
-    fontWeight: '500',
-    flex: 1,
-  },
-  recFooterLink: {
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-    paddingTop: 10,
-  },
-  recLinkText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#2563EB',
-  },
-  twoColContainer: {
-    gap: 12,
-    marginBottom: 20,
-  },
-  halfCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    padding: 16,
-  },
-  cardHeaderTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#0F172A',
-    marginBottom: 12,
-  },
-  activityList: {
-    gap: 12,
-  },
-  activityItem: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-  },
-  activityText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#1E293B',
-  },
-  activityTime: {
-    fontSize: 11,
-    color: '#94A3B8',
-    marginTop: 2,
-  },
-  mentorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginBottom: 12,
-  },
-  mentorAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  mentorAvatarText: {
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  mentorInfo: {
-    flex: 1,
-  },
-  mentorName: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  mentorRole: {
-    fontSize: 11,
-    color: '#64748B',
-    marginTop: 1,
-  },
-  cardActionLink: {
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-    paddingTop: 10,
-    marginTop: 4,
-  },
-  actionLinkText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#2563EB',
-  },
-  snapshotScoreRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 4,
-    marginBottom: 4,
-  },
-  snapshotScoreBig: {
-    fontSize: 28,
-    fontWeight: '900',
-    color: '#1E3A8A',
-  },
-  snapshotScoreMax: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#94A3B8',
-  },
-  snapshotDesc: {
-    fontSize: 12,
-    color: '#64748B',
-    lineHeight: 17,
-    marginBottom: 10,
-  },
-  opportunityText: {
-    fontSize: 12,
-    color: '#475569',
-    lineHeight: 17,
-    marginTop: 8,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.4)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  modalCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 20,
-    width: '100%',
-    maxWidth: 420,
-  },
-  modalHeader: {
+  journeyHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
     marginBottom: 16,
   },
-  modalTitle: {
-    fontSize: 18,
+  journeyTitle: {
+    fontSize: 16,
     fontWeight: '800',
     color: '#0F172A',
   },
-  modalSub: {
+  journeySubtitle: {
+    fontSize: 13,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  journeyProgressBadge: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  journeyProgressBadgeText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#334155',
+  },
+  journeyStepper: {
+    gap: 2,
+  },
+  journeyStepRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  journeyTimelineCol: {
+    alignItems: 'center',
+    width: 32,
+  },
+  journeyDotActive: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#FF6B00',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  journeyDotUpcoming: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 2,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  journeyLine: {
+    width: 2,
+    flex: 1,
+    minHeight: 38,
+    backgroundColor: '#E2E8F0',
+    marginVertical: 4,
+  },
+  journeyStepContent: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 4,
+    paddingBottom: 16,
+  },
+  journeyStepTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  journeyStepTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  journeyStepDesc: {
+    fontSize: 12,
+    color: '#64748B',
+    lineHeight: 16,
+  },
+  inProgressBadge: {
+    backgroundColor: '#FEF3C7',
+    alignSelf: 'flex-start',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    marginTop: 4,
+  },
+  inProgressBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#92400E',
+  },
+  upcomingBadge: {
+    backgroundColor: '#F1F5F9',
+    alignSelf: 'flex-start',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    marginTop: 4,
+  },
+  upcomingBadgeText: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#475569',
+  },
+
+  /* Venture Picker Modal */
+  pickerModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.4)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  pickerModalContent: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    width: '100%',
+    maxWidth: 360,
+    padding: 16,
+  },
+  pickerModalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  pickerModalTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  pickerVentureItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+  },
+  pickerVentureItemActive: {
+    backgroundColor: '#EEF2FF',
+  },
+  pickerItemName: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  pickerItemStage: {
+    fontSize: 11,
+    color: '#64748B',
+  },
+
+  /* Create Modal */
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 18,
+  },
+  createModalCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    width: '100%',
+    maxWidth: 440,
+    padding: 20,
+    maxHeight: '90%',
+  },
+  createModalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 16,
+  },
+  createModalTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  createModalSubtitle: {
     fontSize: 12,
     color: '#64748B',
     marginTop: 2,
   },
-  modalSectionLabel: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#64748B',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: 4,
+  formGroup: {
+    marginBottom: 14,
   },
-  modalDesc: {
-    fontSize: 13,
-    color: '#334155',
-    lineHeight: 19,
-  },
-  actionPlanItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#FFF7ED',
-    padding: 10,
-    borderRadius: 8,
-  },
-  actionPlanText: {
-    fontSize: 13,
-    color: '#9A3412',
-    fontWeight: '600',
-  },
-  quickNavBtn: {
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    padding: 10,
-    borderRadius: 8,
-  },
-  quickNavBtnText: {
+  formLabel: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#1E293B',
+    color: '#334155',
+    marginBottom: 6,
   },
-  modalInput: {
+  formInput: {
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#CBD5E1',
     borderRadius: 10,
-    padding: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     fontSize: 13,
     color: '#0F172A',
-    marginBottom: 12,
   },
-  stageSelectRow: {
+  formTextarea: {
+    minHeight: 70,
+  },
+  dropdownTrigger: {
     flexDirection: 'row',
-    gap: 8,
-    marginBottom: 12,
-  },
-  stageBtn: {
-    flex: 1,
-    paddingVertical: 8,
     alignItems: 'center',
-    borderRadius: 8,
+    justifyContent: 'space-between',
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    backgroundColor: '#FFFFFF',
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
   },
-  stageBtnActive: {
-    backgroundColor: '#FFF7ED',
-    borderColor: '#EA580C',
+  dropdownTriggerText: {
+    fontSize: 13,
+    color: '#0F172A',
   },
-  stageBtnText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#64748B',
-  },
-  stageBtnTextActive: {
-    color: '#EA580C',
-    fontWeight: '700',
-  },
-  modalActions: {
+  createModalActions: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'flex-end',
     gap: 10,
-    marginTop: 8,
+    marginTop: 16,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    paddingTop: 14,
   },
   cancelBtn: {
-    paddingVertical: 10,
-    paddingHorizontal: 16,
+    paddingVertical: 9,
+    paddingHorizontal: 14,
   },
   cancelBtnText: {
     fontSize: 13,
     fontWeight: '600',
     color: '#64748B',
   },
-  submitBtn: {
-    backgroundColor: '#1E293B',
-    paddingVertical: 10,
-    paddingHorizontal: 18,
-    borderRadius: 10,
-    alignItems: 'center',
+  submitCreateBtn: {
+    backgroundColor: '#0F0FBD',
+    paddingVertical: 9,
+    paddingHorizontal: 16,
+    borderRadius: 8,
   },
-  submitBtnText: {
+  submitCreateBtnDisabled: {
+    opacity: 0.6,
+  },
+  submitCreateBtnText: {
     fontSize: 13,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+
+  /* Sector Picker Modal */
+  sectorPickerCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    width: '100%',
+    maxWidth: 400,
+    padding: 16,
+  },
+  sectorPickerHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  sectorPickerTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  sectorSearchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 10,
+  },
+  sectorSearchInput: {
+    flex: 1,
+    fontSize: 13,
+    color: '#0F172A',
+    padding: 0,
+  },
+  sectorOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+  },
+  sectorOptionRowSelected: {
+    backgroundColor: '#EEF2FF',
+  },
+  sectorOptionText: {
+    fontSize: 13,
+    color: '#334155',
+  },
+  sectorOptionTextSelected: {
+    fontWeight: '700',
+    color: '#0F0FBD',
+  },
+  sectorPaginationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  paginationBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    backgroundColor: '#F1F5F9',
+    borderRadius: 6,
+  },
+  paginationBtnDisabled: {
+    opacity: 0.4,
+  },
+  paginationBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  paginationPageText: {
+    fontSize: 11,
+    color: '#64748B',
   },
 });

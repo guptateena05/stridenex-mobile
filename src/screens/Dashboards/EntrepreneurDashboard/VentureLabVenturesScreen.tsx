@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   View,
   Text,
@@ -7,10 +8,13 @@ import {
   TouchableOpacity,
   TextInput,
   Modal,
-  Alert
+  Alert,
+  RefreshControl,
+  ActivityIndicator,
+  FlatList
 } from 'react-native';
 import { useSafeAreaInsets, SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import {
   Plus,
   MoreVertical,
@@ -24,35 +28,115 @@ import {
   ArchiveRestore,
   Copy,
   ArrowRight,
-  FolderSearch
+  FolderSearch,
+  Trash2,
+  Search,
+  ArrowLeft
 } from 'lucide-react-native';
+import {
+  getVentures,
+  createVenture,
+  getVentureDetails,
+  updateVenture,
+  deleteVenture,
+  getMasterIndustrySectors,
+  MasterPagination,
+  ApiVenture
+} from '../../../api/venture.services';
 
 interface VentureItem {
   id: string;
   name: string;
   sector: string;
-  stage: 'Ideation' | 'Validation' | 'Development' | 'Launch Ready';
+  stage: 'Discovery' | 'Ideation' | 'Validation' | 'Development' | 'Launch Ready';
   progress: number;
   updatedTime: string;
   description: string;
   team: string[];
   archived: boolean;
   isActive?: boolean;
+  studentOwner?: string;
 }
 
 const STAGE_BADGE_STYLE: Record<string, { bg: string; text: string; ring: string }> = {
+  Discovery: { bg: '#FEF3C7', text: '#B45309', ring: '#FDE68A' },
   Ideation: { bg: '#F3E8FF', text: '#6B21A8', ring: '#E9D5FF' },
   Validation: { bg: '#FEF3C7', text: '#92400E', ring: '#FDE68A' },
   Development: { bg: '#DBEAFE', text: '#1E40AF', ring: '#BFDBFE' },
   'Launch Ready': { bg: '#DCFCE7', text: '#166534', ring: '#BBF7D0' },
 };
 
+// Seed / fallback ventures matching web mockData.ts
+const SEED_VENTURES: VentureItem[] = [
+  {
+    id: 'v_dairy',
+    name: 'DairyConnect',
+    sector: 'Agriculture & Agro Products',
+    stage: 'Validation',
+    progress: 80,
+    updatedTime: 'about 1 hour ago',
+    description: 'A simple mobile app that helps small dairy farmers track livestock, milk yield and...',
+    team: ['AK', 'SN', 'RR', 'MJ'],
+    archived: false,
+  },
+  {
+    id: 'v_meditrack',
+    name: 'MediTrack Lite',
+    sector: 'Healthcare & Pharma:',
+    stage: 'Development',
+    progress: 79,
+    updatedTime: '1 day ago',
+    description: 'Medicine reminders and refill tracking for elderly parents, with alerts for family.',
+    team: ['AK', 'ID'],
+    archived: false,
+  },
+  {
+    id: 'v_campuskart',
+    name: 'CampusKart',
+    sector: 'Retail & E-commerce',
+    stage: 'Ideation',
+    progress: 19,
+    updatedTime: '3 days ago',
+    description: 'Peer-to-peer marketplace for used textbooks and hostel essentials on campus.',
+    team: ['AK'],
+    archived: false,
+  },
+  {
+    id: 'v_ecopack',
+    name: 'EcoPack',
+    sector: 'Manufacturing',
+    stage: 'Ideation',
+    progress: 12,
+    updatedTime: '3 months ago',
+    description: 'Compostable food packaging made from agricultural waste for campus canteens.',
+    team: ['AK'],
+    archived: true,
+  },
+];
+
+const DEFAULT_SECTORS = [
+  "HR & Recruitment",
+  "Food & Beverage",
+  "Energy & Power",
+  "Hospitality & Tourism",
+  "Agriculture & Agro Products",
+  "Retail & E-commerce",
+  "Construction & Infrastructure",
+  "Education & Training",
+  "Information Services",
+  "Research & Development",
+  "Healthcare & Pharma:",
+  "Financial Services",
+  "Utilities",
+  "Manufacturing"
+];
+
 export const VentureLabVenturesScreen = () => {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
 
   // Filter state
-  const [filter, setFilter] = useState<'All' | 'Ideation' | 'Validation' | 'Development' | 'Launch Ready'>('All');
+  const [filter, setFilter] = useState<'All' | 'Discovery' | 'Ideation' | 'Validation' | 'Development' | 'Launch Ready'>('All');
   const [showArchived, setShowArchived] = useState(false);
 
   // Active venture ID
@@ -63,17 +147,45 @@ export const VentureLabVenturesScreen = () => {
 
   // Modals state
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [showRenameModal, setShowRenameModal] = useState(false);
-  const [renamingVenture, setRenamingVenture] = useState<VentureItem | null>(null);
-  const [renameText, setRenameText] = useState('');
+
+  // Edit Venture Modal state
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editingVenture, setEditingVenture] = useState<VentureItem | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+  const [editSector, setEditSector] = useState('Agriculture & Agro Products');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   // Form states for Create New Venture
   const [formName, setFormName] = useState('');
   const [formDesc, setFormDesc] = useState('');
-  const [formCategory, setFormCategory] = useState('AgriTech');
-  const [showCategoryPicker, setShowCategoryPicker] = useState(false);
+  const [formSector, setFormSector] = useState('Agriculture & Agro Products');
 
-  const categories = ['AgriTech', 'HealthTech', 'E-commerce', 'EdTech', 'FinTech', 'CleanTech', 'General'];
+  // Master Industry Sector picker modal state
+  const [sectorPickerTarget, setSectorPickerTarget] = useState<'create' | 'edit' | null>(null);
+  const [sectorSearch, setSectorSearch] = useState('');
+  const [sectorPage, setSectorPage] = useState(1);
+  const [sectorOptions, setSectorOptions] = useState<string[]>(DEFAULT_SECTORS);
+  const [sectorPagination, setSectorPagination] = useState<MasterPagination>({
+    page: 1,
+    page_size: 20,
+    total_count: DEFAULT_SECTORS.length,
+    total_pages: 1,
+    has_next: false,
+    has_prev: false
+  });
+  const [loadingSectors, setLoadingSectors] = useState(false);
+
+  // Delete confirmation modal state matching web
+  const [deletingVenture, setDeletingVenture] = useState<VentureItem | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  // Loading states
+  const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const stagesList = ['Discovery', 'Ideation', 'Validation', 'Development', 'Launch Ready'] as const;
 
   // Toast state
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -85,60 +197,51 @@ export const VentureLabVenturesScreen = () => {
     }, 2500);
   };
 
-  // 1:1 Seed ventures matching web mockData.ts
-  const [ventures, setVentures] = useState<VentureItem[]>([
-    {
-      id: 'v_dairy',
-      name: 'DairyConnect',
-      sector: 'AgriTech',
-      stage: 'Validation',
-      progress: 80,
-      updatedTime: 'about 1 hour ago',
-      description: 'A simple mobile app that helps small dairy farmers track livestock, milk yield and...',
-      team: ['AK', 'SN', 'RR', 'MJ'],
-      archived: false,
-    },
-    {
-      id: 'v_meditrack',
-      name: 'MediTrack Lite',
-      sector: 'HealthTech',
-      stage: 'Development',
-      progress: 79,
-      updatedTime: '1 day ago',
-      description: 'Medicine reminders and refill tracking for elderly parents, with alerts for family.',
-      team: ['AK', 'ID'],
-      archived: false,
-    },
-    {
-      id: 'v_campuskart',
-      name: 'CampusKart',
-      sector: 'E-commerce',
-      stage: 'Ideation',
-      progress: 19,
-      updatedTime: '3 days ago',
-      description: 'Peer-to-peer marketplace for used textbooks and hostel essentials on campus.',
-      team: ['AK'],
-      archived: false,
-    },
-    {
-      id: 'v_ecopack',
-      name: 'EcoPack',
-      sector: 'CleanTech',
-      stage: 'Ideation',
-      progress: 12,
-      updatedTime: '3 months ago',
-      description: 'Compostable food packaging made from agricultural waste for campus canteens.',
-      team: ['AK'],
-      archived: true,
-    },
-  ]);
+  const [ventures, setVentures] = useState<VentureItem[]>(SEED_VENTURES);
 
-  // Filtering matching web: pool by archived, then filter by stage
-  const pool = ventures.filter((v) => v.archived === showArchived);
-  const visible = pool.filter((v) => filter === 'All' || v.stage === filter);
-  const countFor = (f: 'All' | 'Ideation' | 'Validation' | 'Development' | 'Launch Ready') =>
-    pool.filter((v) => f === 'All' || v.stage === f).length;
-  const archivedCount = ventures.filter((v) => v.archived).length;
+  const fetchSectors = async (page = 1, search = "") => {
+    try {
+      setLoadingSectors(true);
+      const res = await getMasterIndustrySectors(page, search);
+      if (res.data && res.data.length > 0) {
+        setSectorOptions(res.data);
+        setSectorPagination(res.pagination);
+        setSectorPage(page);
+      }
+    } catch (err) {
+      console.warn("Error fetching sectors:", err);
+    } finally {
+      setLoadingSectors(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchSectors(1, "");
+  }, []);
+
+  const openSectorPicker = (target: 'create' | 'edit') => {
+    setSectorSearch('');
+    fetchSectors(1, '');
+    setSectorPickerTarget(target);
+  };
+
+  const handleSectorSearchChange = (text: string) => {
+    setSectorSearch(text);
+    fetchSectors(1, text);
+  };
+
+  const handleSectorPageChange = (newPage: number) => {
+    fetchSectors(newPage, sectorSearch);
+  };
+
+  const handleSelectSector = (sector: string) => {
+    if (sectorPickerTarget === 'create') {
+      setFormSector(sector);
+    } else if (sectorPickerTarget === 'edit') {
+      setEditSector(sector);
+    }
+    setSectorPickerTarget(null);
+  };
 
   const getInitials = (name: string) => {
     return name
@@ -151,83 +254,332 @@ export const VentureLabVenturesScreen = () => {
       .toUpperCase();
   };
 
-  const handleOpenVenture = (venture: VentureItem) => {
+  const formatTimeAgo = (dateStr?: string) => {
+    if (!dateStr) return 'recently';
+    try {
+      const cleanStr = dateStr.includes('T') ? dateStr : dateStr.replace(' ', 'T');
+      const d = new Date(cleanStr);
+      if (isNaN(d.getTime())) return dateStr;
+      const now = new Date();
+      const diffMs = now.getTime() - d.getTime();
+      const diffMins = Math.floor(diffMs / 60000);
+      if (diffMins < 1) return 'just now';
+      if (diffMins < 60) return `${diffMins}m ago`;
+      const diffHours = Math.floor(diffMins / 60);
+      if (diffHours < 24) return `${diffHours}h ago`;
+      const diffDays = Math.floor(diffHours / 24);
+      if (diffDays < 30) return `${diffDays}d ago`;
+      return d.toLocaleDateString();
+    } catch {
+      return dateStr;
+    }
+  };
+
+  const mapApiVenture = (v: ApiVenture): VentureItem => {
+    const rawStage = v.stage || 'Discovery';
+    let normalizedStage: VentureItem['stage'] = 'Discovery';
+    if (rawStage === 'Ideation' || rawStage === 'Validation' || rawStage === 'Development' || rawStage === 'Launch Ready') {
+      normalizedStage = rawStage;
+    }
+
+    const teamInitials = v.student_owner
+      ? [v.student_owner.split('@')[0].slice(0, 2).toUpperCase()]
+      : ['AK'];
+
+    return {
+      id: v.name,
+      name: v.venture_name || v.name,
+      sector: v.industry_sector || 'Agriculture & Agro Products',
+      stage: normalizedStage,
+      progress: Math.round(Number(v.overall_progress || 0)),
+      updatedTime: formatTimeAgo(v.modified || v.creation || v.created_on),
+      description: v.tagline || `Startup venture in ${rawStage} stage.`,
+      team: teamInitials,
+      archived: v.status === 'Archived',
+      studentOwner: v.student_owner,
+    };
+  };
+
+  /**
+   * 1. GET VENTURES API INTEGRATION
+   */
+  const loadVentures = async (isRefresh = false) => {
+    try {
+      if (isRefresh) setRefreshing(true);
+      else setLoading(true);
+
+      const apiList = await getVentures();
+      if (Array.isArray(apiList) && apiList.length > 0) {
+        const mapped = apiList.map(mapApiVenture);
+        setVentures(mapped);
+        if (mapped.length > 0) {
+          setActiveVentureId(mapped[0].id);
+        }
+      }
+    } catch (err) {
+      console.warn("Could not fetch remote ventures, retaining existing list:", err);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      loadVentures();
+    }, [])
+  );
+
+  // Filtering matching web: pool by archived, then filter by stage
+  const pool = ventures.filter((v) => v.archived === showArchived);
+  const visible = pool.filter((v) => filter === 'All' || v.stage === filter);
+  const countFor = (f: 'All' | 'Discovery' | 'Ideation' | 'Validation' | 'Development' | 'Launch Ready') =>
+    pool.filter((v) => f === 'All' || v.stage === f).length;
+  const archivedCount = ventures.filter((v) => v.archived).length;
+
+  /**
+   * 3. GET VENTURE DETAILS API INTEGRATION & NAVIGATE TO OVERVIEW (Matches Web)
+   */
+  const handleOpenVenture = async (venture: VentureItem) => {
     setActiveMenuId(null);
     if (venture.archived) {
-      setVentures((prev) =>
-        prev.map((v) => (v.id === venture.id ? { ...v, archived: false } : v))
-      );
+      handleArchiveToggle(venture);
     }
     setActiveVentureId(venture.id);
+    await AsyncStorage.setItem('activeVentureId', venture.id);
+    await AsyncStorage.setItem('activeVentureName', venture.name);
+
+    try {
+      await getVentureDetails(venture.id);
+    } catch (err) {
+      console.warn("Error getting venture details:", err);
+    }
+
     const parent = navigation.getParent();
     if (parent) {
-      parent.navigate('ModuleTabs', { screen: 'Overview' });
+      parent.navigate('ModuleTabs', { screen: 'Overview', params: { ventureId: venture.id, ventureName: venture.name } });
     } else {
-      navigation.navigate('Overview');
+      navigation.navigate('Overview', { ventureId: venture.id, ventureName: venture.name });
     }
   };
 
-  const handleRename = (venture: VentureItem) => {
+  /**
+   * OPEN EDIT VENTURE MODAL
+   */
+  const handleOpenEdit = (venture: VentureItem) => {
     setActiveMenuId(null);
-    setRenamingVenture(venture);
-    setRenameText(venture.name);
-    setShowRenameModal(true);
+    setEditingVenture(venture);
+    setEditName(venture.name);
+    setEditDesc(venture.description);
+    setEditSector(venture.sector || 'Agriculture & Agro Products');
+    setShowEditModal(true);
   };
 
-  const handleSaveRename = () => {
-    if (!renameText.trim() || !renamingVenture) return;
+  /**
+   * 4. UPDATE VENTURE API INTEGRATION (EDIT VENTURE)
+   * Matches Web: Sends ONLY name, venture_name, tagline, industry_sector via PUT
+   */
+  const handleSaveEdit = async () => {
+    if (!editName.trim() || !editingVenture) {
+      Alert.alert('Required', 'Please enter a venture name.');
+      return;
+    }
+    const vId = editingVenture.id;
+    const newName = editName.trim();
+    const newSector = editSector;
+    const newDesc = editDesc.trim();
+
+    // Optimistic UI update
     setVentures((prev) =>
-      prev.map((v) => (v.id === renamingVenture.id ? { ...v, name: renameText.trim() } : v))
+      prev.map((v) =>
+        v.id === vId
+          ? {
+              ...v,
+              name: newName,
+              sector: newSector,
+              description: newDesc,
+            }
+          : v
+      )
     );
-    setShowRenameModal(false);
-    setRenamingVenture(null);
-    showToast(`Renamed to ${renameText.trim()}`);
+    setShowEditModal(false);
+    setEditingVenture(null);
+    showToast(`Updated ${newName}`);
+
+    try {
+      setSavingEdit(true);
+      await updateVenture({
+        name: vId,
+        venture_name: newName,
+        tagline: newDesc,
+        industry_sector: newSector,
+      });
+      loadVentures();
+    } catch (err: any) {
+      console.warn("Error updating venture on server:", err);
+      Alert.alert('Update Failed', err?.response?.data?.message || err?.message || 'Could not update venture on server.');
+    } finally {
+      setSavingEdit(false);
+    }
   };
 
-  const handleDuplicate = (venture: VentureItem) => {
+  /**
+   * DUPLICATE VENTURE
+   * Matches Web: calls createVenture with `${src.name} (Copy)`
+   */
+  const handleDuplicate = async (venture: VentureItem) => {
     setActiveMenuId(null);
+    const copyName = `${venture.name} (Copy)`;
     const duplicated: VentureItem = {
       ...venture,
-      id: `v_${Date.now()}`,
-      name: `${venture.name} (Copy)`,
+      id: `VEN-${Date.now()}`,
+      name: copyName,
       updatedTime: 'just now',
       archived: false,
     };
     setVentures((prev) => [duplicated, ...prev]);
     showToast(`Duplicated ${venture.name}`);
+
+    try {
+      await createVenture({
+        venture_name: copyName,
+        tagline: venture.description || null,
+        stage: venture.stage,
+        industry_sector: venture.sector || null,
+      });
+      loadVentures();
+    } catch (err) {
+      console.warn("Error duplicating venture on server:", err);
+    }
   };
 
-  const handleArchiveToggle = (venture: VentureItem) => {
+  /**
+   * 4. UPDATE VENTURE API INTEGRATION (ARCHIVE / RESTORE)
+   * Matches Web: sends status: 'Archived' | 'Active' via PUT
+   */
+  const handleArchiveToggle = async (venture: VentureItem) => {
     setActiveMenuId(null);
+    const willArchive = !venture.archived;
+    const newStatus = willArchive ? 'Archived' : 'Active';
+
+    // Optimistic UI update
     setVentures((prev) =>
-      prev.map((v) => (v.id === venture.id ? { ...v, archived: !v.archived } : v))
+      prev.map((v) => (v.id === venture.id ? { ...v, archived: willArchive } : v))
     );
-    showToast(venture.archived ? `${venture.name} restored` : `${venture.name} archived`);
+    showToast(willArchive ? `${venture.name} archived` : `${venture.name} restored`);
+
+    try {
+      await updateVenture({
+        name: venture.id,
+        status: newStatus,
+      });
+    } catch (err) {
+      console.warn("Error updating venture archive status on server:", err);
+    }
   };
 
-  const handleCreateVenture = () => {
+  /**
+   * 5. DELETE VENTURE API INTEGRATION
+   * Matches Web: Opens dedicated confirmation modal and calls deleteVenture
+   */
+  const handleOpenDelete = (venture: VentureItem) => {
+    setActiveMenuId(null);
+    setShowEditModal(false);
+    setDeletingVenture(venture);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deletingVenture) return;
+    const target = deletingVenture;
+    setDeletingVenture(null);
+
+    // Optimistic update
+    setVentures((prev) => prev.filter((v) => v.id !== target.id));
+    showToast(`Deleted ${target.name}`);
+
+    try {
+      setIsDeleting(true);
+      await deleteVenture(target.id);
+      loadVentures();
+    } catch (err) {
+      console.warn("Error deleting venture on server:", err);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  /**
+   * 2. CREATE VENTURE API INTEGRATION
+   */
+  const handleCreateVenture = async () => {
     if (!formName.trim()) {
       Alert.alert('Required', 'Please enter a venture name.');
       return;
     }
     const name = formName.trim();
-    const created: VentureItem = {
-      id: `v_${Date.now()}`,
-      name,
-      sector: formCategory,
-      stage: 'Ideation',
-      progress: 0,
-      updatedTime: 'just now',
-      description: formDesc.trim() || 'A new startup venture in discovery stage.',
-      team: ['AK'],
-      archived: false,
-    };
-    setVentures([created, ...ventures]);
-    setActiveVentureId(created.id);
-    setShowCreateModal(false);
-    setFormName('');
-    setFormDesc('');
-    showToast(`Created ${name}`);
+    const sector = formSector;
+    const desc = formDesc.trim();
+
+    try {
+      setSubmitting(true);
+      const res = await createVenture({
+        venture_name: name,
+        industry_sector: sector,
+        tagline: desc || undefined,
+        stage: 'Discovery',
+      });
+
+      const newId =
+        res?.data?.name ||
+        res?.message?.data?.name ||
+        res?.message?.name ||
+        `VEN-${Date.now()}`;
+
+      const created: VentureItem = {
+        id: newId,
+        name,
+        sector,
+        stage: 'Discovery',
+        progress: 0,
+        updatedTime: 'just now',
+        description: desc || 'A new startup venture in Discovery stage.',
+        team: ['AK'],
+        archived: false,
+      };
+
+      setVentures((prev) => [created, ...prev]);
+      setActiveVentureId(newId);
+      setShowCreateModal(false);
+      setFormName('');
+      setFormDesc('');
+      showToast(`Created ${name}`);
+
+      // Refresh in background to sync
+      loadVentures();
+    } catch (err: any) {
+      console.error("Create venture error:", err);
+      // Fallback optimistic creation
+      const fallbackId = `VEN-${Date.now()}`;
+      const created: VentureItem = {
+        id: fallbackId,
+        name,
+        sector,
+        stage: 'Discovery',
+        progress: 0,
+        updatedTime: 'just now',
+        description: desc || 'A new startup venture in Discovery stage.',
+        team: ['AK'],
+        archived: false,
+      };
+      setVentures((prev) => [created, ...prev]);
+      setActiveVentureId(fallbackId);
+      setShowCreateModal(false);
+      setFormName('');
+      setFormDesc('');
+      showToast(`Created ${name}`);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -235,6 +587,14 @@ export const VentureLabVenturesScreen = () => {
       <ScrollView
         contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 90 }]}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => loadVentures(true)}
+            colors={['#FF6B00']}
+            tintColor="#FF6B00"
+          />
+        }
       >
         {/* Top Breadcrumb & Active Venture Selector matching Web */}
         <View style={styles.topBar}>
@@ -289,7 +649,7 @@ export const VentureLabVenturesScreen = () => {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.filterPillsContainer}
           >
-            {(['All', 'Ideation', 'Validation', 'Development', 'Launch Ready'] as const).map((f) => {
+            {(['All', 'Discovery', 'Ideation', 'Validation', 'Development', 'Launch Ready'] as const).map((f) => {
               const isSelected = filter === f;
               const count = countFor(f);
               return (
@@ -332,8 +692,15 @@ export const VentureLabVenturesScreen = () => {
           </TouchableOpacity>
         </View>
 
+        {/* Loading Spinner */}
+        {loading && !refreshing && (
+          <View style={{ paddingVertical: 20, alignItems: 'center' }}>
+            <ActivityIndicator size="small" color="#FF6B00" />
+          </View>
+        )}
+
         {/* Empty State */}
-        {visible.length === 0 ? (
+        {!loading && visible.length === 0 ? (
           <View style={styles.emptyContainer}>
             <View style={styles.emptyIconCircle}>
               <FolderSearch size={28} color="#64748B" />
@@ -361,7 +728,7 @@ export const VentureLabVenturesScreen = () => {
             {visible.map((v) => {
               const isActive = v.id === activeVentureId;
               const isMenuOpen = activeMenuId === v.id;
-              const stageStyle = STAGE_BADGE_STYLE[v.stage] || STAGE_BADGE_STYLE.Ideation;
+              const stageStyle = STAGE_BADGE_STYLE[v.stage] || STAGE_BADGE_STYLE.Discovery;
               const isProgressHigh = v.progress >= 70;
 
               return (
@@ -414,9 +781,9 @@ export const VentureLabVenturesScreen = () => {
                   {/* 3-dots Dropdown Menu matching Web */}
                   {isMenuOpen && (
                     <View style={styles.dropdownMenu}>
-                      <TouchableOpacity style={styles.dropdownItem} onPress={() => handleRename(v)}>
+                      <TouchableOpacity style={styles.dropdownItem} onPress={() => handleOpenEdit(v)}>
                         <Pencil size={14} color="#0F172A" style={{ marginRight: 8 }} />
-                        <Text style={styles.dropdownItemText}>Rename</Text>
+                        <Text style={styles.dropdownItemText}>Edit Details</Text>
                       </TouchableOpacity>
                       <TouchableOpacity style={styles.dropdownItem} onPress={() => handleDuplicate(v)}>
                         <Copy size={14} color="#0F172A" style={{ marginRight: 8 }} />
@@ -424,7 +791,7 @@ export const VentureLabVenturesScreen = () => {
                       </TouchableOpacity>
                       <View style={styles.dropdownDivider} />
                       <TouchableOpacity
-                        style={[styles.dropdownItem, { borderBottomWidth: 0 }]}
+                        style={styles.dropdownItem}
                         onPress={() => handleArchiveToggle(v)}
                       >
                         {v.archived ? (
@@ -434,10 +801,18 @@ export const VentureLabVenturesScreen = () => {
                           </>
                         ) : (
                           <>
-                            <Archive size={14} color="#DC2626" style={{ marginRight: 8 }} />
-                            <Text style={[styles.dropdownItemText, { color: '#DC2626' }]}>Archive</Text>
+                            <Archive size={14} color="#D97706" style={{ marginRight: 8 }} />
+                            <Text style={[styles.dropdownItemText, { color: '#D97706' }]}>Archive</Text>
                           </>
                         )}
+                      </TouchableOpacity>
+                      <View style={styles.dropdownDivider} />
+                      <TouchableOpacity
+                        style={[styles.dropdownItem, { borderBottomWidth: 0 }]}
+                        onPress={() => handleOpenDelete(v)}
+                      >
+                        <Trash2 size={14} color="#DC2626" style={{ marginRight: 8 }} />
+                        <Text style={[styles.dropdownItemText, { color: '#DC2626' }]}>Delete Venture</Text>
                       </TouchableOpacity>
                     </View>
                   )}
@@ -472,7 +847,7 @@ export const VentureLabVenturesScreen = () => {
                     <Text style={styles.timestampText}>Updated {v.updatedTime}</Text>
                   </View>
 
-                  {/* Footer: Team Avatars Stack & Open Venture Button */}
+                  {/* Footer: Team Avatars Stack & Open Venture Action matching Web */}
                   <View style={styles.cardFooter}>
                     <View style={styles.avatarStack}>
                       {v.team.map((initials, idx) => (
@@ -522,7 +897,7 @@ export const VentureLabVenturesScreen = () => {
         </View>
       )}
 
-      {/* CREATE NEW VENTURE MODAL matching Web */}
+      {/* 1. CREATE NEW VENTURE MODAL */}
       <Modal visible={showCreateModal} transparent animationType="fade">
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
@@ -536,7 +911,7 @@ export const VentureLabVenturesScreen = () => {
               </TouchableOpacity>
             </View>
 
-            <Text style={styles.inputLabel}>Venture name</Text>
+            <Text style={styles.inputLabel}>Venture Name</Text>
             <TextInput
               style={styles.modalInput}
               placeholder="e.g. FarmFlow"
@@ -545,9 +920,19 @@ export const VentureLabVenturesScreen = () => {
               onChangeText={setFormName}
             />
 
+            <Text style={styles.inputLabel}>Industry Sector</Text>
+            <TouchableOpacity
+              style={styles.categoryPickerBtn}
+              onPress={() => openSectorPicker('create')}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.categoryPickerText} numberOfLines={1}>{formSector}</Text>
+              <ChevronDown size={16} color="#64748B" />
+            </TouchableOpacity>
+
             <Text style={styles.inputLabel}>Description</Text>
             <TextInput
-              style={[styles.modalInput, { height: 80, textAlignVertical: 'top' }]}
+              style={[styles.modalInput, { height: 75, textAlignVertical: 'top' }]}
               placeholder="What problem will your venture solve?"
               placeholderTextColor="#94A3B8"
               multiline
@@ -555,77 +940,283 @@ export const VentureLabVenturesScreen = () => {
               onChangeText={setFormDesc}
             />
 
-            <Text style={styles.inputLabel}>Category</Text>
-            <TouchableOpacity
-              style={styles.categoryPickerBtn}
-              onPress={() => setShowCategoryPicker(!showCategoryPicker)}
-            >
-              <Text style={styles.categoryPickerText}>{formCategory}</Text>
-              <ChevronDown size={16} color="#64748B" />
-            </TouchableOpacity>
-
-            {showCategoryPicker && (
-              <View style={styles.categoryDropdown}>
-                {categories.map((c) => (
-                  <TouchableOpacity
-                    key={c}
-                    style={styles.categoryOption}
-                    onPress={() => {
-                      setFormCategory(c);
-                      setShowCategoryPicker(false);
-                    }}
-                  >
-                    <Text style={[styles.categoryOptionText, formCategory === c && { color: '#0F0FBD', fontWeight: '700' }]}>
-                      {c}
-                    </Text>
-                    {formCategory === c && <Check size={14} color="#0F0FBD" />}
-                  </TouchableOpacity>
-                ))}
-              </View>
-            )}
-
             <View style={styles.modalActions}>
-              <TouchableOpacity style={styles.cancelBtn} onPress={() => setShowCreateModal(false)}>
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={() => setShowCreateModal(false)}
+                disabled={submitting}
+              >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.submitBtn} onPress={handleCreateVenture}>
-                <Text style={styles.submitBtnText}>Create Venture</Text>
+              <TouchableOpacity
+                style={[styles.submitBtn, submitting && { opacity: 0.7 }]}
+                onPress={handleCreateVenture}
+                disabled={submitting}
+              >
+                {submitting ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.submitBtnText}>Create Venture</Text>
+                )}
               </TouchableOpacity>
             </View>
           </View>
         </View>
       </Modal>
 
-      {/* RENAME MODAL matching Web */}
-      <Modal visible={showRenameModal} transparent animationType="fade">
+      {/* 2. EDIT / UPDATE VENTURE MODAL (Matches Web: Name, Sector, Tagline) */}
+      <Modal visible={showEditModal && editingVenture !== null} transparent animationType="fade">
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <View>
-                <Text style={styles.modalTitle}>Rename Venture</Text>
-                <Text style={styles.modalSubtitle}>Change the display name of this venture.</Text>
+                <Text style={styles.modalTitle}>Edit Venture</Text>
+                <Text style={styles.modalSubtitle}>Update your venture details.</Text>
               </View>
-              <TouchableOpacity onPress={() => setShowRenameModal(false)} style={{ padding: 4 }}>
+              <TouchableOpacity
+                onPress={() => {
+                  setShowEditModal(false);
+                  setEditingVenture(null);
+                }}
+                style={{ padding: 4 }}
+              >
                 <X size={20} color="#64748B" />
               </TouchableOpacity>
             </View>
 
+            <Text style={styles.inputLabel}>Venture Name</Text>
             <TextInput
               style={styles.modalInput}
-              value={renameText}
-              onChangeText={setRenameText}
+              value={editName}
+              onChangeText={setEditName}
               placeholder="Venture name..."
               placeholderTextColor="#94A3B8"
             />
 
-            <View style={styles.modalActions}>
-              <TouchableOpacity style={styles.cancelBtn} onPress={() => setShowRenameModal(false)}>
-                <Text style={styles.cancelBtnText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.submitBtn} onPress={handleSaveRename}>
-                <Text style={styles.submitBtnText}>Save</Text>
+            <Text style={styles.inputLabel}>Industry Sector</Text>
+            <TouchableOpacity
+              style={styles.categoryPickerBtn}
+              onPress={() => openSectorPicker('edit')}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.categoryPickerText} numberOfLines={1}>{editSector}</Text>
+              <ChevronDown size={16} color="#64748B" />
+            </TouchableOpacity>
+
+            <Text style={styles.inputLabel}>Description / Tagline</Text>
+            <TextInput
+              style={[styles.modalInput, { height: 75, textAlignVertical: 'top' }]}
+              value={editDesc}
+              onChangeText={setEditDesc}
+              placeholder="What problem does this venture solve?"
+              placeholderTextColor="#94A3B8"
+              multiline
+            />
+
+            {/* Action Buttons: Delete Venture (Left) and Cancel/Save (Right) */}
+            <View style={[styles.modalActions, { justifyContent: 'space-between', alignItems: 'center' }]}>
+              {editingVenture && (
+                <TouchableOpacity
+                  style={styles.modalDeleteBtn}
+                  onPress={() => handleOpenDelete(editingVenture)}
+                >
+                  <Trash2 size={14} color="#DC2626" />
+                  <Text style={styles.modalDeleteBtnText}>Delete Venture</Text>
+                </TouchableOpacity>
+              )}
+
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TouchableOpacity
+                  style={styles.cancelBtn}
+                  onPress={() => {
+                    setShowEditModal(false);
+                    setEditingVenture(null);
+                  }}
+                >
+                  <Text style={styles.cancelBtnText}>Cancel</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.submitBtn, savingEdit && { opacity: 0.7 }]}
+                  onPress={handleSaveEdit}
+                  disabled={savingEdit}
+                >
+                  {savingEdit ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.submitBtnText}>Save Changes</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* 3. DEDICATED DELETE VENTURE CONFIRMATION MODAL (Matches Web) */}
+      <Modal visible={deletingVenture !== null} transparent animationType="fade">
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { maxWidth: 380 }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Delete venture?</Text>
+              <TouchableOpacity onPress={() => setDeletingVenture(null)} style={{ padding: 4 }}>
+                <X size={20} color="#64748B" />
               </TouchableOpacity>
             </View>
+            <Text style={styles.deleteModalDesc}>
+              {deletingVenture?.name} will be permanently deleted. This can’t be undone.
+            </Text>
+            <View style={styles.deleteModalWarningBox}>
+              <Text style={styles.deleteModalWarningText}>
+                Want to keep it around? Archive it instead — you can restore it any time.
+              </Text>
+            </View>
+            <View style={[styles.modalActions, { marginTop: 20 }]}>
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={() => setDeletingVenture(null)}
+                disabled={isDeleting}
+              >
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.deleteConfirmBtn, isDeleting && { opacity: 0.7 }]}
+                onPress={handleConfirmDelete}
+                disabled={isDeleting}
+              >
+                {isDeleting ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.deleteConfirmBtnText}>Delete</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* 4. DEDICATED MASTER INDUSTRY SECTOR SEARCH & PICKER MODAL */}
+      <Modal visible={sectorPickerTarget !== null} transparent animationType="fade">
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, styles.modalPickerCard]}>
+            <View style={styles.modalHeader}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Text style={styles.modalTitle}>Select Industry Sector</Text>
+              </View>
+              <TouchableOpacity onPress={() => setSectorPickerTarget(null)} style={{ padding: 4 }}>
+                <X size={20} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            {/* Search Bar */}
+            <View style={styles.searchBarContainer}>
+              <Search size={16} color="#64748B" style={{ marginRight: 8 }} />
+              <TextInput
+                style={styles.searchBarInput}
+                placeholder="Search Industry Sector..."
+                placeholderTextColor="#94A3B8"
+                value={sectorSearch}
+                onChangeText={handleSectorSearchChange}
+                autoCorrect={false}
+              />
+              {sectorSearch.length > 0 && (
+                <TouchableOpacity onPress={() => handleSectorSearchChange('')}>
+                  <X size={16} color="#94A3B8" />
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {/* Options List */}
+            <View style={styles.sectorListContainer}>
+              {loadingSectors ? (
+                <View style={styles.sectorLoadingBox}>
+                  <ActivityIndicator size="small" color="#0F0FBD" />
+                </View>
+              ) : sectorOptions.length === 0 ? (
+                <View style={styles.sectorEmptyBox}>
+                  <Text style={styles.sectorEmptyText}>No industry sectors found</Text>
+                </View>
+              ) : (
+                <ScrollView
+                  style={styles.sectorScrollView}
+                  contentContainerStyle={styles.sectorScrollContent}
+                  showsVerticalScrollIndicator={true}
+                  keyboardShouldPersistTaps="handled"
+                >
+                  {sectorOptions.map((item, index) => {
+                    const activeSector = sectorPickerTarget === 'create' ? formSector : editSector;
+                    const isSelected = activeSector === item;
+                    return (
+                      <TouchableOpacity
+                        key={item + index}
+                        style={[
+                          styles.sectorOptionItem,
+                          isSelected && styles.sectorOptionItemSelected,
+                        ]}
+                        onPress={() => handleSelectSector(item)}
+                        activeOpacity={0.7}
+                      >
+                        <Text
+                          style={[
+                            styles.sectorOptionText,
+                            isSelected && styles.sectorOptionTextSelected,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {item}
+                        </Text>
+                        {isSelected && <Check size={16} color="#0F0FBD" strokeWidth={2.5} />}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              )}
+            </View>
+
+            {/* Pagination Controls */}
+            {sectorPagination.total_pages > 1 && (
+              <View style={styles.paginationRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.pageBtn,
+                    (!sectorPagination.has_prev || loadingSectors) && styles.pageBtnDisabled,
+                  ]}
+                  disabled={!sectorPagination.has_prev || loadingSectors}
+                  onPress={() => handleSectorPageChange(sectorPage - 1)}
+                >
+                  <Text
+                    style={[
+                      styles.pageBtnText,
+                      (!sectorPagination.has_prev || loadingSectors) && styles.pageBtnTextDisabled,
+                    ]}
+                  >
+                    Previous
+                  </Text>
+                </TouchableOpacity>
+
+                <Text style={styles.pageInfoText}>
+                  Page {sectorPagination.page} of {sectorPagination.total_pages || 1}
+                </Text>
+
+                <TouchableOpacity
+                  style={[
+                    styles.pageBtn,
+                    (!sectorPagination.has_next || loadingSectors) && styles.pageBtnDisabled,
+                  ]}
+                  disabled={!sectorPagination.has_next || loadingSectors}
+                  onPress={() => handleSectorPageChange(sectorPage + 1)}
+                >
+                  <Text
+                    style={[
+                      styles.pageBtnText,
+                      (!sectorPagination.has_next || loadingSectors) && styles.pageBtnTextDisabled,
+                    ]}
+                  >
+                    Next
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
         </View>
       </Modal>
@@ -700,24 +1291,26 @@ const styles = StyleSheet.create({
   },
   createBtnText: {
     color: '#FFFFFF',
-    fontWeight: '700',
     fontSize: 13,
+    fontWeight: '700',
   },
   filterSection: {
     marginBottom: 16,
-    gap: 10,
+    gap: 12,
   },
   filterPillsContainer: {
-    gap: 8,
-    paddingVertical: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingRight: 16,
   },
   filterPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingVertical: 7,
-    paddingHorizontal: 14,
-    borderRadius: 24,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 20,
     borderWidth: 1,
   },
   filterPillActive: {
@@ -731,7 +1324,7 @@ const styles = StyleSheet.create({
   filterPillText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#334155',
+    color: '#475569',
   },
   filterPillTextActive: {
     color: '#FFFFFF',
@@ -743,7 +1336,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   countBadgeActive: {
-    backgroundColor: 'rgba(255,255,255,0.22)',
+    backgroundColor: 'rgba(255,255,255,0.25)',
   },
   countBadgeInactive: {
     backgroundColor: '#F1F5F9',
@@ -876,6 +1469,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     marginTop: 4,
+    flexWrap: 'wrap',
   },
   sectorBadge: {
     backgroundColor: '#F1F5F9',
@@ -928,7 +1522,7 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     elevation: 8,
     zIndex: 100,
-    width: 140,
+    width: 150,
   },
   dropdownItem: {
     flexDirection: 'row',
@@ -997,6 +1591,8 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: '#F8FAFC',
+    flexWrap: 'wrap',
+    gap: 8,
   },
   avatarStack: {
     flexDirection: 'row',
@@ -1017,12 +1613,49 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '800',
   },
-  openVentureBtn: {
+  footerBtnsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingVertical: 7,
-    paddingHorizontal: 12,
+  },
+  footerEditBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 6,
+    paddingHorizontal: 9,
+    borderRadius: 8,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  footerEditBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  footerDeleteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 6,
+    paddingHorizontal: 9,
+    borderRadius: 8,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+  },
+  footerDeleteBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#DC2626',
+  },
+  openVentureBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingVertical: 6,
+    paddingHorizontal: 11,
     borderRadius: 8,
   },
   openVentureBtnActive: {
@@ -1058,6 +1691,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.15,
     shadowRadius: 8,
     elevation: 6,
+    zIndex: 999,
   },
   toastText: {
     color: '#FFFFFF',
@@ -1069,7 +1703,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.5)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20,
+    padding: 16,
   },
   modalCard: {
     backgroundColor: '#FFFFFF',
@@ -1099,7 +1733,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: '#334155',
-    marginBottom: 6,
+    marginBottom: 5,
     marginTop: 8,
   },
   modalInput: {
@@ -1125,6 +1759,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#0F172A',
     fontWeight: '500',
+    flex: 1,
+    marginRight: 8,
   },
   categoryDropdown: {
     borderWidth: 1,
@@ -1133,6 +1769,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
     backgroundColor: '#FFFFFF',
     overflow: 'hidden',
+    maxHeight: 180,
   },
   categoryOption: {
     flexDirection: 'row',
@@ -1167,10 +1804,167 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     paddingHorizontal: 16,
     borderRadius: 8,
+    minWidth: 100,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   submitBtnText: {
     fontSize: 13,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  modalDeleteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    backgroundColor: '#FEE2E2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  modalDeleteBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#DC2626',
+  },
+  deleteModalDesc: {
+    fontSize: 14,
+    color: '#334155',
+    lineHeight: 20,
+    marginBottom: 14,
+  },
+  deleteModalWarningBox: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 8,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  deleteModalWarningText: {
+    fontSize: 12,
+    color: '#64748B',
+    lineHeight: 18,
+  },
+  deleteConfirmBtn: {
+    backgroundColor: '#DC2626',
+    paddingVertical: 9,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    minWidth: 90,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deleteConfirmBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+
+  /* In-modal Master Search Dropdown Styles */
+  modalPickerCard: {
+    maxHeight: 520,
+    height: 480,
+  },
+  modalCardPicker: {
+    maxHeight: 520,
+    minHeight: 460,
+  },
+  sectorListContainer: {
+    flex: 1,
+    marginVertical: 4,
+    minHeight: 220,
+    maxHeight: 300,
+  },
+  sectorScrollView: {
+    flex: 1,
+  },
+  sectorScrollContent: {
+    paddingBottom: 8,
+  },
+  sectorLoadingBox: {
+    padding: 36,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  sectorEmptyBox: {
+    padding: 30,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  sectorEmptyText: {
+    color: '#64748B',
+    fontSize: 13,
+  },
+  searchBarContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 10,
+  },
+  searchBarInput: {
+    flex: 1,
+    fontSize: 13,
+    color: '#0F172A',
+    padding: 0,
+  },
+  sectorOptionItem: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    borderRadius: 6,
+  },
+  sectorOptionItemSelected: {
+    backgroundColor: '#EEF2FF',
+  },
+  sectorOptionText: {
+    fontSize: 13,
+    color: '#334155',
+    flex: 1,
+  },
+  sectorOptionTextSelected: {
+    color: '#0F0FBD',
+    fontWeight: '700',
+  },
+  paginationRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    marginTop: 4,
+  },
+  pageBtn: {
+    backgroundColor: '#0F0FBD',
+    paddingVertical: 7,
+    paddingHorizontal: 14,
+    borderRadius: 8,
+  },
+  pageBtnDisabled: {
+    backgroundColor: '#E2E8F0',
+  },
+  pageBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  pageBtnTextDisabled: {
+    color: '#94A3B8',
+  },
+  pageInfoText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#64748B',
   },
 });
