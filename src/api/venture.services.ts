@@ -48,6 +48,17 @@ export interface ApiVentureMilestone {
   modified?: string;
 }
 
+export interface ApiStoryChapter {
+  name: string; // e.g. "VSC-1"
+  chapter_number: number;
+  title: string;
+  mapped_bmc_block: string;
+  is_mandatory: number;
+  mentor_prompt: string;
+  guidance_tip: string;
+  default_choice_chips: string | string[];
+}
+
 export interface CreateVenturePayload {
   venture_name: string;
   industry_sector?: string | null;
@@ -465,5 +476,31 @@ export const getMasterIndustrySectors = async (
         has_prev: false,
       },
     };
+  }
+};
+
+/**
+ * 7. Get Story Chapters
+ * Endpoint: method/stridenex_app.entrepreneurship.doctype.venture_story_chapter.venture_story_chapter.get_story_chapters
+ */
+export const getStoryChapters = async (): Promise<ApiStoryChapter[]> => {
+  try {
+    const response = await api.get(
+      "method/stridenex_app.entrepreneurship.doctype.venture_story_chapter.venture_story_chapter.get_story_chapters"
+    );
+    const msg = response.data?.message;
+    if (msg?.data && Array.isArray(msg.data)) {
+      return msg.data;
+    }
+    if (Array.isArray(msg)) {
+      return msg;
+    }
+    if (response.data?.data && Array.isArray(response.data.data)) {
+      return response.data.data;
+    }
+    return [];
+  } catch (error) {
+    console.warn("Error fetching story chapters:", error);
+    return [];
   }
 };

@@ -36,7 +36,12 @@ import {
   ChevronRight,
   Plus,
 } from 'lucide-react-native';
-import { getVentures, ApiVenture } from '../../../api/venture.services';
+import {
+  getVentures,
+  getStoryChapters,
+  ApiVenture,
+  ApiStoryChapter,
+} from '../../../api/venture.services';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -206,6 +211,161 @@ export const BMC_ACCENTS: Record<BmcBlockId, { soft: string; light: string; text
   rs: { soft: '#0F0FBD', light: '#EFF6FF', text: '#0F0FBD' },
 };
 
+export const mapBmcBlockNameToId = (name: string): BmcBlockId => {
+  const lower = (name || '').toLowerCase();
+  if (lower.includes('customer segment') || lower.includes('customer')) return 'cs';
+  if (lower.includes('value proposition') || lower.includes('value')) return 'vp';
+  if (lower.includes('channel')) return 'ch';
+  if (lower.includes('relationship')) return 'cr';
+  if (lower.includes('revenue')) return 'rs';
+  if (lower.includes('resource')) return 'kr';
+  if (lower.includes('activit')) return 'ka';
+  if (lower.includes('partner')) return 'kp';
+  if (lower.includes('cost')) return 'co';
+  return 'cs';
+};
+
+export const parseChoiceChips = (chips: string | string[]): string[] => {
+  if (Array.isArray(chips)) return chips;
+  if (typeof chips === 'string') {
+    try {
+      const parsed = JSON.parse(chips);
+      if (Array.isArray(parsed)) return parsed;
+    } catch {
+      return chips.split(',').map((s) => s.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
+    }
+  }
+  return [];
+};
+
+const DEFAULT_STORY_CHAPTERS: ApiStoryChapter[] = [
+  {
+    name: 'VSC-1',
+    chapter_number: 1,
+    title: 'The Problem You Want to Solve',
+    mapped_bmc_block: 'Customer Segments',
+    is_mandatory: 1,
+    mentor_prompt:
+      'Who are the very first people who experience this problem most acutely, and how are they dealing with it today?',
+    guidance_tip:
+      "Focus on an identifiable, specific group rather than trying to appeal to 'everyone' right away.",
+    default_choice_chips: [
+      'College Students',
+      'Small Dairy Farmers',
+      'Local Retailers',
+      'Freelancers',
+      'First-time Car Owners',
+    ],
+  },
+  {
+    name: 'VSC-2',
+    chapter_number: 2,
+    title: 'Your Big Solution',
+    mapped_bmc_block: 'Value Propositions',
+    is_mandatory: 1,
+    mentor_prompt:
+      'If you could make one thing significantly easier, faster, or cheaper for these people, what would your product do?',
+    guidance_tip:
+      'Highlight the tangible transformation or outcome, not just a technical list of app features.',
+    default_choice_chips: [
+      'Automate manual records',
+      'Save 5+ hours weekly',
+      'Reduce operational errors',
+      'Provide affordable on-demand access',
+    ],
+  },
+  {
+    name: 'VSC-3',
+    chapter_number: 3,
+    title: 'Meet Your First Customers',
+    mapped_bmc_block: 'Channels',
+    is_mandatory: 1,
+    mentor_prompt:
+      'How do you imagine your first 50 customers discovering you, and how will you support them when they need help?',
+    guidance_tip:
+      'Think about grassroots, high-touch channels (e.g. campus booths, direct outreach, WhatsApp community) before paid digital ads.',
+    default_choice_chips: [
+      'Campus Ambassador Network',
+      'Direct Field Visits',
+      'WhatsApp/Telegram Support Group',
+      'Social Media Demos',
+      'Industry Cooperative Partnerships',
+    ],
+  },
+  {
+    name: 'VSC-4',
+    chapter_number: 4,
+    title: 'How Will Your Idea Earn Money?',
+    mapped_bmc_block: 'Revenue Streams',
+    is_mandatory: 1,
+    mentor_prompt:
+      'What kind of pricing or payment model would feel convenient and fair for your customers to pay you?',
+    guidance_tip:
+      'Determine whether payment should be recurring (monthly subscription), per transaction, or a one-time product sale.',
+    default_choice_chips: [
+      'Monthly Subscription (₹199/mo)',
+      'Per-Transaction Commission (2%)',
+      'One-time Purchase',
+      'Freemium with Pro Features',
+      'Setup Fee + Maintenance',
+    ],
+  },
+  {
+    name: 'VSC-5',
+    chapter_number: 5,
+    title: 'What Do You Need to Make It Happen?',
+    mapped_bmc_block: 'Key Activities',
+    is_mandatory: 1,
+    mentor_prompt:
+      'What key activities must you execute behind the scenes, and what tech, tools, or physical assets are mandatory to launch?',
+    guidance_tip:
+      'List the non-negotiable core activities (e.g. app development, sourcing, supplier contracts) required to produce the MVP.',
+    default_choice_chips: [
+      'Mobile App / Web Platform',
+      'Cloud Hosting Infrastructure',
+      'Inventory / Raw Material Sourcing',
+      'Payment Gateway Integration',
+      'Field Operations',
+    ],
+  },
+  {
+    name: 'VSC-6',
+    chapter_number: 6,
+    title: 'Who Can Help You?',
+    mapped_bmc_block: 'Key Partnerships',
+    is_mandatory: 1,
+    mentor_prompt:
+      'Which external partners, suppliers, campus labs, or industry alliances could help you build or distribute your solution faster?',
+    guidance_tip:
+      'Partnerships reduce capital expenditure and help you leverage existing credibility and distribution networks.',
+    default_choice_chips: [
+      'Local Dairy / Farm Cooperatives',
+      'College Incubation Center',
+      'Software API Providers',
+      'Logistics / Delivery Partners',
+      'Industry Mentors',
+    ],
+  },
+  {
+    name: 'VSC-7',
+    chapter_number: 7,
+    title: 'What Will It Cost?',
+    mapped_bmc_block: 'Cost Structure',
+    is_mandatory: 1,
+    mentor_prompt:
+      'What will be your biggest fixed and recurring expenses while getting this startup off the ground?',
+    guidance_tip:
+      'Identify both one-time startup costs (domain, prototypes) and recurring monthly burn (hosting, marketing, operational tools).',
+    default_choice_chips: [
+      'Server & Cloud Database Costs',
+      'Prototyping / Raw Materials',
+      'Direct Marketing & Travel',
+      'Software Tool Licenses',
+      'Packaging & Delivery',
+    ],
+  },
+];
+
 const DISCOVERY_EXAMPLE = {
   rawIdea: 'Small dairy farmers lose money because they track livestock records, milk production, and vaccination dates manually on paper.',
   blocks: {
@@ -228,19 +388,7 @@ const RAW_STARTERS = [
   'Students in my college can’t easily…',
 ];
 
-export const LAST_STEP = 10;
 export const MIN_RAW_CHARS = 10;
-
-export const blockForStep = (step: number): BmcBlockId | null => {
-  return step >= 1 && step <= 9 ? BMC_STORY_ORDER[step - 1] : null;
-};
-
-export const stepTitle = (step: number): string => {
-  if (step === 0) return 'Raw Thought';
-  if (step === LAST_STEP) return 'The Full Story';
-  const block = blockForStep(step);
-  return block ? BMC_BLOCKS[block].name : '';
-};
 
 export const renderBlockIcon = (id: BmcBlockId, size = 16, color = '#64748B') => {
   switch (id) {
@@ -276,8 +424,11 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
   const [currentVentureStage, setCurrentVentureStage] = useState<string>('Discovery');
   const [showVenturePicker, setShowVenturePicker] = useState<boolean>(false);
 
+  // Story Chapters from API
+  const [storyChapters, setStoryChapters] = useState<ApiStoryChapter[]>(DEFAULT_STORY_CHAPTERS);
+  const [loadingChapters, setLoadingChapters] = useState<boolean>(false);
+
   // Discovery State
-  const [rawIdea, setRawIdea] = useState<string>('');
   const [blocksData, setBlocksData] = useState<Record<BmcBlockId, string[]>>({
     cs: [],
     vp: [],
@@ -290,9 +441,9 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
     co: [],
   });
 
-  // Wizard state
+  // Wizard state (1-based: Step 1 .. totalChapters, totalChapters + 1 = Finish)
   const [wizardOpen, setWizardOpen] = useState(false);
-  const [wizardStep, setWizardStep] = useState(0);
+  const [wizardStep, setWizardStep] = useState(1);
   const [itemDraft, setItemDraft] = useState('');
 
   // Storage key based on venture id
@@ -327,13 +478,27 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
     }
   }, []);
 
+  // Fetch story chapters from backend API
+  const loadStoryChapters = useCallback(async () => {
+    try {
+      setLoadingChapters(true);
+      const chapters = await getStoryChapters();
+      if (Array.isArray(chapters) && chapters.length > 0) {
+        setStoryChapters(chapters);
+      }
+    } catch (err) {
+      console.warn('Error loading story chapters from API:', err);
+    } finally {
+      setLoadingChapters(false);
+    }
+  }, []);
+
   // Load saved discovery data for the current venture
   const loadDiscoveryData = useCallback(async () => {
     try {
       const raw = await AsyncStorage.getItem(storageKey);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed.rawIdea !== undefined) setRawIdea(parsed.rawIdea);
         if (parsed.blocks) setBlocksData(parsed.blocks);
       }
     } catch (err) {
@@ -343,11 +508,11 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
 
   // Save discovery data to storage
   const saveDiscoveryData = useCallback(
-    async (updatedRaw: string, updatedBlocks: Record<BmcBlockId, string[]>) => {
+    async (updatedBlocks: Record<BmcBlockId, string[]>) => {
       try {
         await AsyncStorage.setItem(
           storageKey,
-          JSON.stringify({ rawIdea: updatedRaw, blocks: updatedBlocks })
+          JSON.stringify({ blocks: updatedBlocks })
         );
       } catch (err) {
         console.warn('Error saving discovery data:', err);
@@ -359,7 +524,8 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
   useFocusEffect(
     useCallback(() => {
       loadActiveVenture();
-    }, [loadActiveVenture])
+      loadStoryChapters();
+    }, [loadActiveVenture, loadStoryChapters])
   );
 
   useEffect(() => {
@@ -378,37 +544,69 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
     await AsyncStorage.setItem('activeVentureName', venture.venture_name || venture.name);
   };
 
-  // Step completion logic matching Web
-  const isStepDone = (s: number): boolean => {
-    if (s === 0) return rawIdea.trim().length > MIN_RAW_CHARS;
-    if (s === LAST_STEP) return BMC_STORY_ORDER.every((id) => blocksData[id].length > 0);
-    const block = blockForStep(s);
-    return block ? blocksData[block].length > 0 : false;
+  // Steps total: 1..totalChapters = Story Chapters from API, lastStep = totalChapters + 1 = Finish · The Full Story
+  const totalChapters = storyChapters.length;
+  const lastStep = totalChapters + 1;
+
+  // Helper to map step index (1-based) to chapter and BMC block
+  const getChapterForStep = (s: number): ApiStoryChapter | null => {
+    if (s >= 1 && s <= totalChapters) {
+      return storyChapters[s - 1] || null;
+    }
+    return null;
   };
 
-  // Furthest step reachable
+  const getBmcBlockForStep = (s: number): BmcBlockId | null => {
+    const chapter = getChapterForStep(s);
+    if (chapter) {
+      return mapBmcBlockNameToId(chapter.mapped_bmc_block);
+    }
+    return null;
+  };
+
+  const getStepTitle = (s: number): string => {
+    if (s === lastStep) return 'The Full Story';
+    const ch = getChapterForStep(s);
+    return ch ? ch.title : '';
+  };
+
+  // Step completion logic (1-based)
+  const isStepDone = (s: number): boolean => {
+    if (s === lastStep) {
+      return storyChapters.every((ch) => {
+        const b = mapBmcBlockNameToId(ch.mapped_bmc_block);
+        return (blocksData[b]?.length || 0) > 0;
+      });
+    }
+    const block = getBmcBlockForStep(s);
+    return block ? (blocksData[block]?.length || 0) > 0 : false;
+  };
+
+  // Furthest step reachable (starts at 1)
   const reach = useMemo(() => {
-    for (let s = 0; s < LAST_STEP; s++) {
+    for (let s = 1; s <= totalChapters; s++) {
       if (!isStepDone(s)) return s;
     }
-    return LAST_STEP;
-  }, [rawIdea, blocksData]);
+    return lastStep;
+  }, [blocksData, storyChapters, totalChapters, lastStep]);
 
-  // Clarity percentage matching Web:
-  // Math.round(((rawIdea.trim().length > 10 ? 1 : 0) + filledBlocksCount) * 10)
-  const filledCount = useMemo(() => {
-    return BMC_STORY_ORDER.filter((id) => blocksData[id].length > 0).length;
-  }, [blocksData]);
+  // Clarity percentage based on completed story chapters
+  const completedChaptersCount = useMemo(() => {
+    return storyChapters.filter((ch) => {
+      const b = mapBmcBlockNameToId(ch.mapped_bmc_block);
+      return (blocksData[b]?.length || 0) > 0;
+    }).length;
+  }, [storyChapters, blocksData]);
 
   const clarity = useMemo(() => {
-    const rawVal = rawIdea.trim().length > MIN_RAW_CHARS ? 1 : 0;
-    return Math.round((rawVal + filledCount) * 10);
-  }, [rawIdea, filledCount]);
+    if (totalChapters === 0) return 0;
+    return Math.min(100, Math.round((completedChaptersCount / totalChapters) * 100));
+  }, [completedChaptersCount, totalChapters]);
 
-  const started = clarity > 0;
+  const started = completedChaptersCount > 0;
 
   const openAt = (s: number) => {
-    setWizardStep(Math.min(s, reach));
+    setWizardStep(Math.max(1, Math.min(s, reach)));
     setItemDraft('');
     setWizardOpen(true);
   };
@@ -420,7 +618,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
       const cur = prev[blockId] || [];
       if (cur.includes(trimmed)) return prev;
       const next = { ...prev, [blockId]: [...cur, trimmed] };
-      saveDiscoveryData(rawIdea, next);
+      saveDiscoveryData(next);
       return next;
     });
     setItemDraft('');
@@ -431,20 +629,14 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
       const cur = prev[blockId] || [];
       const nextList = cur.filter((_, idx) => idx !== index);
       const next = { ...prev, [blockId]: nextList };
-      saveDiscoveryData(rawIdea, next);
+      saveDiscoveryData(next);
       return next;
     });
   };
 
-  const handleRawIdeaChange = (text: string) => {
-    setRawIdea(text);
-    saveDiscoveryData(text, blocksData);
-  };
-
   const handleLoadExample = () => {
-    setRawIdea(DISCOVERY_EXAMPLE.rawIdea);
     setBlocksData(DISCOVERY_EXAMPLE.blocks);
-    saveDiscoveryData(DISCOVERY_EXAMPLE.rawIdea, DISCOVERY_EXAMPLE.blocks);
+    saveDiscoveryData(DISCOVERY_EXAMPLE.blocks);
     Alert.alert('Example Loaded', 'Loaded DairyConnect example. Turn the page to review each block.');
   };
 
@@ -458,9 +650,12 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
     }
   };
 
-  const currentBlockId = blockForStep(wizardStep);
+  // Active step info for the Wizard Modal
+  const currentChapter = getChapterForStep(wizardStep);
+  const currentBlockId = getBmcBlockForStep(wizardStep);
   const currentBlockMeta = currentBlockId ? BMC_BLOCKS[currentBlockId] : null;
-  const currentBlockItems = currentBlockId ? blocksData[currentBlockId] : [];
+  const currentBlockItems = currentBlockId ? blocksData[currentBlockId] || [] : [];
+  const currentChoiceChips = currentChapter ? parseChoiceChips(currentChapter.default_choice_chips) : (currentBlockMeta?.suggestions || []);
   const canAdvance = isStepDone(wizardStep);
 
   return (
@@ -518,13 +713,13 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
           <View style={styles.pageHeaderLeft}>
             <Text style={styles.pageTitle}>Discover Your Startup Idea</Text>
             <Text style={styles.pageSubtitle}>
-              Turn a raw thought into a Business Model Canvas — one focused question at a time.
+              Turn your venture story into a Business Model Canvas — one focused question at a time.
             </Text>
           </View>
 
           <TouchableOpacity
             style={styles.primaryOrangeBtn}
-            onPress={() => openAt(started ? reach : 0)}
+            onPress={() => openAt(started ? reach : 1)}
             activeOpacity={0.85}
           >
             <Text style={styles.primaryOrangeBtnText}>
@@ -545,20 +740,23 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
               </View>
             </View>
             <Text style={styles.cardSubtitle}>
-              Eleven short pages take you from a raw thought to a complete canvas.
+              {storyChapters.length > 0
+                ? `${storyChapters.length} short chapters take you through your venture story to a complete canvas.`
+                : 'Short chapters take you through your venture story to a complete canvas.'}
             </Text>
 
             <View style={styles.stepsList}>
-              {Array.from({ length: LAST_STEP + 1 }, (_, s) => {
+              {storyChapters.map((ch, idx) => {
+                const s = idx + 1;
                 const done = isStepDone(s);
                 const isCurrent = s === reach && !done;
                 const locked = s > reach;
-                const block = blockForStep(s);
-                const count = block ? blocksData[block].length : null;
+                const block = mapBmcBlockNameToId(ch.mapped_bmc_block);
+                const count = blocksData[block]?.length || 0;
 
                 return (
                   <TouchableOpacity
-                    key={s}
+                    key={ch.name || s}
                     style={[styles.stepRow, locked && styles.stepRowDisabled]}
                     disabled={locked}
                     onPress={() => openAt(s)}
@@ -583,24 +781,72 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                             isCurrent && styles.stepCircleNumCurrent,
                           ]}
                         >
-                          {s}
+                          {ch.chapter_number || s}
                         </Text>
                       )}
                     </View>
 
-                    <Text style={styles.stepTitleText} numberOfLines={1}>
-                      <Text style={styles.stepTitleBold}>
-                        {s === 0 ? 'Start' : s === LAST_STEP ? 'Finish' : `Step ${s}`}
-                      </Text>{' '}
-                      · {stepTitle(s)}
-                    </Text>
+                    <View style={{ flex: 1, marginRight: 8 }}>
+                      <Text style={styles.stepTitleText} numberOfLines={1}>
+                        <Text style={styles.stepTitleBold}>
+                          Step {ch.chapter_number || s}
+                        </Text>{' '}
+                        · {ch.title}
+                      </Text>
+                    </View>
 
-                    {count !== null && (
-                      <Text style={styles.stepCountText}>{count}</Text>
-                    )}
+                    <Text style={styles.stepCountText}>{count}</Text>
                   </TouchableOpacity>
                 );
               })}
+
+              {/* Finish · The Full Story */}
+              {(() => {
+                const finishStep = totalChapters + 1;
+                const allDone = completedChaptersCount === totalChapters && totalChapters > 0;
+                const isCurrent = reach === finishStep;
+                const locked = reach < finishStep;
+
+                return (
+                  <TouchableOpacity
+                    key="finish"
+                    style={[styles.stepRow, locked && styles.stepRowDisabled]}
+                    disabled={locked}
+                    onPress={() => openAt(finishStep)}
+                    activeOpacity={0.7}
+                  >
+                    <View
+                      style={[
+                        styles.stepCircle,
+                        allDone
+                          ? styles.stepCircleDone
+                          : isCurrent
+                          ? styles.stepCircleCurrent
+                          : styles.stepCircleLocked,
+                      ]}
+                    >
+                      {allDone ? (
+                        <Check size={14} color="#FFFFFF" strokeWidth={3} />
+                      ) : (
+                        <Text
+                          style={[
+                            styles.stepCircleNum,
+                            isCurrent && styles.stepCircleNumCurrent,
+                          ]}
+                        >
+                          {finishStep}
+                        </Text>
+                      )}
+                    </View>
+
+                    <View style={{ flex: 1, marginRight: 8 }}>
+                      <Text style={styles.stepTitleText} numberOfLines={1}>
+                        <Text style={styles.stepTitleBold}>Finish</Text> · The Full Story
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })()}
             </View>
           </View>
 
@@ -628,7 +874,12 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                       ? { backgroundColor: BMC_ACCENTS.kp.soft }
                       : styles.miniBmcCellUnlit,
                   ]}
-                  onPress={() => openAt(BMC_STORY_ORDER.indexOf('kp') + 1)}
+                  onPress={() => {
+                    const idx = storyChapters.findIndex(
+                      (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'kp'
+                    );
+                    openAt(idx >= 0 ? idx + 1 : 1);
+                  }}
                   activeOpacity={0.8}
                 >
                   <Handshake
@@ -661,7 +912,12 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                         ? { backgroundColor: BMC_ACCENTS.ka.soft }
                         : styles.miniBmcCellUnlit,
                     ]}
-                    onPress={() => openAt(BMC_STORY_ORDER.indexOf('ka') + 1)}
+                    onPress={() => {
+                      const idx = storyChapters.findIndex(
+                        (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'ka'
+                      );
+                      openAt(idx >= 0 ? idx + 1 : 1);
+                    }}
                     activeOpacity={0.8}
                   >
                     <Wrench
@@ -692,7 +948,12 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                         ? { backgroundColor: BMC_ACCENTS.kr.soft }
                         : styles.miniBmcCellUnlit,
                     ]}
-                    onPress={() => openAt(BMC_STORY_ORDER.indexOf('kr') + 1)}
+                    onPress={() => {
+                      const idx = storyChapters.findIndex(
+                        (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'kr'
+                      );
+                      openAt(idx >= 0 ? idx + 1 : 1);
+                    }}
                     activeOpacity={0.8}
                   >
                     <Boxes
@@ -725,7 +986,12 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                       ? { backgroundColor: BMC_ACCENTS.vp.soft }
                       : styles.miniBmcCellUnlit,
                   ]}
-                  onPress={() => openAt(BMC_STORY_ORDER.indexOf('vp') + 1)}
+                  onPress={() => {
+                    const idx = storyChapters.findIndex(
+                      (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'vp'
+                    );
+                    openAt(idx >= 0 ? idx + 1 : 1);
+                  }}
                   activeOpacity={0.8}
                 >
                   <Gift
@@ -758,7 +1024,12 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                         ? { backgroundColor: BMC_ACCENTS.cr.soft }
                         : styles.miniBmcCellUnlit,
                     ]}
-                    onPress={() => openAt(BMC_STORY_ORDER.indexOf('cr') + 1)}
+                    onPress={() => {
+                      const idx = storyChapters.findIndex(
+                        (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'cr'
+                      );
+                      openAt(idx >= 0 ? idx + 1 : 1);
+                    }}
                     activeOpacity={0.8}
                   >
                     <HeartHandshake
@@ -789,7 +1060,12 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                         ? { backgroundColor: BMC_ACCENTS.ch.soft }
                         : styles.miniBmcCellUnlit,
                     ]}
-                    onPress={() => openAt(BMC_STORY_ORDER.indexOf('ch') + 1)}
+                    onPress={() => {
+                      const idx = storyChapters.findIndex(
+                        (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'ch'
+                      );
+                      openAt(idx >= 0 ? idx + 1 : 1);
+                    }}
                     activeOpacity={0.8}
                   >
                     <Megaphone
@@ -822,7 +1098,12 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                       ? { backgroundColor: BMC_ACCENTS.cs.soft }
                       : styles.miniBmcCellUnlit,
                   ]}
-                  onPress={() => openAt(BMC_STORY_ORDER.indexOf('cs') + 1)}
+                  onPress={() => {
+                    const idx = storyChapters.findIndex(
+                      (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'cs'
+                    );
+                    openAt(idx >= 0 ? idx + 1 : 1);
+                  }}
                   activeOpacity={0.8}
                 >
                   <Users
@@ -856,7 +1137,12 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                       ? { backgroundColor: BMC_ACCENTS.co.soft }
                       : styles.miniBmcCellUnlit,
                   ]}
-                  onPress={() => openAt(BMC_STORY_ORDER.indexOf('co') + 1)}
+                  onPress={() => {
+                    const idx = storyChapters.findIndex(
+                      (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'co'
+                    );
+                    openAt(idx >= 0 ? idx + 1 : 1);
+                  }}
                   activeOpacity={0.8}
                 >
                   <Receipt
@@ -886,7 +1172,12 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                       ? { backgroundColor: BMC_ACCENTS.rs.soft }
                       : styles.miniBmcCellUnlit,
                   ]}
-                  onPress={() => openAt(BMC_STORY_ORDER.indexOf('rs') + 1)}
+                  onPress={() => {
+                    const idx = storyChapters.findIndex(
+                      (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'rs'
+                    );
+                    openAt(idx >= 0 ? idx + 1 : 1);
+                  }}
                   activeOpacity={0.8}
                 >
                   <IndianRupee
@@ -931,7 +1222,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
               <Text style={styles.clarityFooterText}>
                 {clarity === 100
                   ? 'Every block has a first answer. Time to pressure-test it on the canvas.'
-                  : 'Clarity grows as you answer the raw thought and each of the 9 blocks.'}
+                  : 'Clarity grows as you answer each chapter of your story.'}
               </Text>
             </View>
           </View>
@@ -950,7 +1241,8 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
             {/* Step Dots & Close Button */}
             <View style={styles.wizardTopBar}>
               <View style={styles.wizardDotsContainer}>
-                {Array.from({ length: LAST_STEP + 1 }, (_, s) => {
+                {Array.from({ length: lastStep }, (_, idx) => {
+                  const s = idx + 1;
                   const done = isStepDone(s);
                   const active = s === wizardStep;
                   const canJump = s <= reach;
@@ -998,11 +1290,9 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
               <View style={styles.wizardStepHeaderRow}>
                 <View style={styles.wizardStepBadge}>
                   <Text style={styles.wizardStepBadgeText}>
-                    {wizardStep === 0
-                      ? 'Step 0 · Raw thought'
-                      : wizardStep === LAST_STEP
-                      ? 'Step 10 · Your story'
-                      : `Step ${wizardStep} of 9 · ${currentBlockMeta?.name}`}
+                    {wizardStep === lastStep
+                      ? 'Finish · Your story'
+                      : `Step ${wizardStep} of ${totalChapters} · ${currentChapter?.mapped_bmc_block || currentBlockMeta?.name}`}
                   </Text>
                 </View>
                 {currentBlockId && (
@@ -1017,25 +1307,21 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                 )}
               </View>
 
-              {/* Question & Hint */}
+              {/* Question & Hint from Story Chapters API */}
               <Text style={styles.wizardQuestionText}>
-                {wizardStep === 0
-                  ? 'What’s the thought that won’t leave you alone?'
-                  : wizardStep === LAST_STEP
+                {wizardStep === lastStep
                   ? `${currentVentureName}: the story so far`
-                  : currentBlockMeta?.wizardQuestion}
+                  : currentChapter?.mentor_prompt || currentBlockMeta?.wizardQuestion}
               </Text>
 
               <Text style={styles.wizardHintText}>
-                {wizardStep === 0
-                  ? 'Describe a problem you noticed, or an opportunity you want to explore. Write it the way you’d tell a friend.'
-                  : wizardStep === LAST_STEP
+                {wizardStep === lastStep
                   ? 'Read it out loud. If a sentence feels weak, jump back and sharpen that block.'
-                  : currentBlockMeta?.wizardHint}
+                  : currentChapter?.guidance_tip || currentBlockMeta?.wizardHint}
               </Text>
 
-              {/* Guiding Questions for Steps 1-9 */}
-              {currentBlockMeta && (
+              {/* Guiding Questions */}
+              {currentBlockMeta && wizardStep >= 1 && wizardStep <= totalChapters && (
                 <View style={styles.guidingQuestionsContainer}>
                   {currentBlockMeta.guidingQuestions.slice(0, 2).map((q, idx) => (
                     <View key={idx} style={styles.guidingQuestionRow}>
@@ -1048,64 +1334,8 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                 </View>
               )}
 
-              {/* Step 0 Content */}
-              {wizardStep === 0 && (
-                <View style={styles.step0Container}>
-                  <Text style={styles.inputLabel}>Working title</Text>
-                  <TextInput
-                    style={styles.workingTitleInput}
-                    value={currentVentureName}
-                    onChangeText={(val) => {
-                      setCurrentVentureName(val);
-                      AsyncStorage.setItem('activeVentureName', val);
-                    }}
-                    placeholder="e.g. DairyConnect"
-                    placeholderTextColor="#94A3B8"
-                    maxLength={60}
-                  />
-
-                  <Text style={[styles.inputLabel, { marginTop: 14 }]}>Your raw thought</Text>
-                  <TextInput
-                    style={styles.rawThoughtInput}
-                    multiline
-                    value={rawIdea}
-                    onChangeText={handleRawIdeaChange}
-                    placeholder="Describe your idea, a problem you have noticed, or an opportunity you want to explore…"
-                    placeholderTextColor="#94A3B8"
-                    textAlignVertical="top"
-                  />
-
-                  {/* Sentence starters chips */}
-                  {!rawIdea.trim() && (
-                    <View style={styles.startersContainer}>
-                      <Text style={styles.startersTitle}>Sentence starters</Text>
-                      <View style={styles.startersChipsWrap}>
-                        {RAW_STARTERS.map((s, idx) => (
-                          <TouchableOpacity
-                            key={idx}
-                            style={styles.starterChip}
-                            onPress={() => handleRawIdeaChange(s.replace('…', ' '))}
-                          >
-                            <Text style={styles.starterChipText}>{s}</Text>
-                          </TouchableOpacity>
-                        ))}
-                      </View>
-                    </View>
-                  )}
-
-                  <TouchableOpacity
-                    style={styles.loadExampleBtn}
-                    onPress={handleLoadExample}
-                    activeOpacity={0.8}
-                  >
-                    <Sparkles size={15} color="#FF6B00" />
-                    <Text style={styles.loadExampleBtnText}>Load DairyConnect example</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-
-              {/* Steps 1 to 9 Content */}
-              {currentBlockId && currentBlockMeta && (
+              {/* Steps 1 to N: Story Chapters */}
+              {wizardStep >= 1 && wizardStep <= totalChapters && currentBlockId && (
                 <View style={styles.stepBlockContainer}>
                   {/* Input Row */}
                   <View style={styles.addInputRow}>
@@ -1113,7 +1343,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                       style={styles.answerTextInput}
                       value={itemDraft}
                       onChangeText={setItemDraft}
-                      placeholder={currentBlockMeta.placeholder || 'Type an answer…'}
+                      placeholder={currentBlockMeta?.placeholder || 'Type an answer…'}
                       placeholderTextColor="#94A3B8"
                       maxLength={120}
                       onSubmitEditing={() => handleAddCanvasItem(currentBlockId, itemDraft)}
@@ -1151,35 +1381,37 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                     )}
                   </View>
 
-                  {/* Suggestions Chips */}
-                  <View style={styles.suggestionsContainer}>
-                    <Text style={styles.suggestionsLabel}>Suggestions — tap to add</Text>
-                    <View style={styles.suggestionsWrap}>
-                      {currentBlockMeta.suggestions.map((s, idx) => {
-                        const isAdded = currentBlockItems.includes(s);
-                        return (
-                          <TouchableOpacity
-                            key={idx}
-                            style={[
-                              styles.suggestionChip,
-                              isAdded && styles.suggestionChipAdded,
-                            ]}
-                            disabled={isAdded}
-                            onPress={() => handleAddCanvasItem(currentBlockId, s)}
-                          >
-                            <Text
+                  {/* Suggestions Chips from default_choice_chips */}
+                  {currentChoiceChips.length > 0 && (
+                    <View style={styles.suggestionsContainer}>
+                      <Text style={styles.suggestionsLabel}>Suggestions — tap to add</Text>
+                      <View style={styles.suggestionsWrap}>
+                        {currentChoiceChips.map((s, idx) => {
+                          const isAdded = currentBlockItems.includes(s);
+                          return (
+                            <TouchableOpacity
+                              key={idx}
                               style={[
-                                styles.suggestionChipText,
-                                isAdded && styles.suggestionChipTextAdded,
+                                styles.suggestionChip,
+                                isAdded && styles.suggestionChipAdded,
                               ]}
+                              disabled={isAdded}
+                              onPress={() => handleAddCanvasItem(currentBlockId, s)}
                             >
-                              {s} {isAdded ? '✓' : '+'}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
+                              <Text
+                                style={[
+                                  styles.suggestionChipText,
+                                  isAdded && styles.suggestionChipTextAdded,
+                                ]}
+                              >
+                                {s} {isAdded ? '✓' : '+'}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
                     </View>
-                  </View>
+                  )}
 
                   {/* Amber info callout */}
                   <View style={styles.amberCalloutBox}>
@@ -1191,21 +1423,12 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                 </View>
               )}
 
-              {/* Step 10: Finish · The Full Story */}
-              {wizardStep === LAST_STEP && (
+              {/* Step N+1: Finish · The Full Story */}
+              {wizardStep === lastStep && (
                 <View style={styles.step10Container}>
                   <View style={styles.storyCard}>
                     <Text style={styles.storyParagraph}>
-                      <Text style={styles.storyVentureName}>{currentVentureName}</Text> started with{' '}
-                      {rawIdea.trim() ? (
-                        <Text style={styles.storyRawIdea}>“{rawIdea.trim()}”</Text>
-                      ) : (
-                        <Text style={styles.storyGap}>[a raw thought?]</Text>
-                      )}
-                    </Text>
-
-                    <Text style={styles.storyParagraph}>
-                      It serves{' '}
+                      <Text style={styles.storyVentureName}>{currentVentureName}</Text> serves{' '}
                       {blocksData.cs.length > 0 ? (
                         <Text style={styles.storyFilled}>{blocksData.cs.join(', ')}</Text>
                       ) : (
@@ -1268,22 +1491,25 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                   </View>
 
                   {/* Missing Blocks Alert or Ready banner */}
-                  {BMC_STORY_ORDER.some((id) => blocksData[id].length === 0) ? (
+                  {storyChapters.some((ch) => (blocksData[mapBmcBlockNameToId(ch.mapped_bmc_block)]?.length || 0) === 0) ? (
                     <View style={styles.amberGapsBox}>
                       <Text style={styles.amberGapsTitle}>Fill the gaps to complete your story:</Text>
                       <View style={styles.gapsChipsRow}>
-                        {BMC_STORY_ORDER.filter((id) => blocksData[id].length === 0).map((id) => (
-                          <TouchableOpacity
-                            key={id}
-                            style={styles.gapChipBtn}
-                            onPress={() => {
-                              setWizardStep(BMC_STORY_ORDER.indexOf(id) + 1);
-                              setItemDraft('');
-                            }}
-                          >
-                            <Text style={styles.gapChipBtnText}>{BMC_BLOCKS[id].name}</Text>
-                          </TouchableOpacity>
-                        ))}
+                        {storyChapters
+                          .map((ch, idx) => ({ ch, step: idx + 1, blockId: mapBmcBlockNameToId(ch.mapped_bmc_block) }))
+                          .filter(({ blockId }) => (blocksData[blockId]?.length || 0) === 0)
+                          .map(({ ch, step }) => (
+                            <TouchableOpacity
+                              key={ch.name || step}
+                              style={styles.gapChipBtn}
+                              onPress={() => {
+                                setWizardStep(step);
+                                setItemDraft('');
+                              }}
+                            >
+                              <Text style={styles.gapChipBtnText}>{ch.title}</Text>
+                            </TouchableOpacity>
+                          ))}
                       </View>
                     </View>
                   ) : (
@@ -1300,18 +1526,18 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
             {/* Wizard Navigation Footer */}
             <View style={styles.wizardFooter}>
               <TouchableOpacity
-                style={[styles.wizardFooterBackBtn, wizardStep === 0 && styles.wizardFooterBackDisabled]}
-                disabled={wizardStep === 0}
+                style={[styles.wizardFooterBackBtn, wizardStep === 1 && styles.wizardFooterBackDisabled]}
+                disabled={wizardStep === 1}
                 onPress={() => {
-                  setWizardStep((prev) => Math.max(0, prev - 1));
+                  setWizardStep((prev) => Math.max(1, prev - 1));
                   setItemDraft('');
                 }}
               >
-                <ArrowLeft size={16} color={wizardStep === 0 ? '#94A3B8' : '#334155'} />
+                <ArrowLeft size={16} color={wizardStep === 1 ? '#94A3B8' : '#334155'} />
                 <Text
                   style={[
                     styles.wizardFooterBackText,
-                    wizardStep === 0 && { color: '#94A3B8' },
+                    wizardStep === 1 && { color: '#94A3B8' },
                   ]}
                 >
                   Back
@@ -1319,10 +1545,12 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
               </TouchableOpacity>
 
               <Text style={styles.wizardPageIndicator}>
-                Page {wizardStep + 1} of {LAST_STEP + 1}
+                {wizardStep <= totalChapters
+                  ? `Chapter ${wizardStep} of ${totalChapters}`
+                  : `Finish · The Full Story`}
               </Text>
 
-              {wizardStep < LAST_STEP ? (
+              {wizardStep < lastStep ? (
                 <TouchableOpacity
                   style={[
                     styles.wizardFooterNextBtn,
@@ -1330,12 +1558,12 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                   ]}
                   disabled={!canAdvance}
                   onPress={() => {
-                    setWizardStep((prev) => Math.min(LAST_STEP, prev + 1));
+                    setWizardStep((prev) => Math.min(lastStep, prev + 1));
                     setItemDraft('');
                   }}
                 >
                   <Text style={styles.wizardFooterNextText}>
-                    {wizardStep === 9 ? 'See my story' : 'Next'}
+                    {wizardStep === totalChapters ? 'See my story' : 'Next'}
                   </Text>
                   <ArrowRight size={16} color="#FFFFFF" />
                 </TouchableOpacity>
@@ -1939,7 +2167,7 @@ const styles = StyleSheet.create({
     color: '#C2410C',
   },
 
-  /* Step 1-9 Content */
+  /* Step 1-N Content */
   stepBlockContainer: {
     marginTop: 4,
   },
@@ -2050,7 +2278,7 @@ const styles = StyleSheet.create({
     lineHeight: 15,
   },
 
-  /* Step 10: The Full Story */
+  /* Step N+1: The Full Story */
   step10Container: {
     marginTop: 4,
     gap: 12,

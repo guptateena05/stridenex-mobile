@@ -56,6 +56,7 @@ interface VentureItem {
   archived: boolean;
   isActive?: boolean;
   studentOwner?: string;
+  createdOn?: string;
 }
 
 const STAGE_BADGE_STYLE: Record<string, { bg: string; text: string; ring: string }> = {
@@ -147,6 +148,11 @@ export const VentureLabVenturesScreen = () => {
 
   // Modals state
   const [showCreateModal, setShowCreateModal] = useState(false);
+
+  // Venture Details Bottomsheet state
+  const [detailsVenture, setDetailsVenture] = useState<VentureItem | null>(null);
+  const [showDetailsSheet, setShowDetailsSheet] = useState<boolean>(false);
+  const [loadingDetails, setLoadingDetails] = useState<boolean>(false);
 
   // Edit Venture Modal state
   const [showEditModal, setShowEditModal] = useState(false);
@@ -297,6 +303,7 @@ export const VentureLabVenturesScreen = () => {
       team: teamInitials,
       archived: v.status === 'Archived',
       studentOwner: v.student_owner,
+      createdOn: v.created_on || v.creation || undefined,
     };
   };
 
@@ -338,7 +345,7 @@ export const VentureLabVenturesScreen = () => {
   const archivedCount = ventures.filter((v) => v.archived).length;
 
   /**
-   * 3. GET VENTURE DETAILS API INTEGRATION & NAVIGATE TO OVERVIEW (Matches Web)
+   * 3. GET VENTURE DETAILS & OPEN BOTTOMSHEET (Displays details, does NOT navigate to overview)
    */
   const handleOpenVenture = async (venture: VentureItem) => {
     setActiveMenuId(null);
@@ -349,17 +356,32 @@ export const VentureLabVenturesScreen = () => {
     await AsyncStorage.setItem('activeVentureId', venture.id);
     await AsyncStorage.setItem('activeVentureName', venture.name);
 
+    // Open bottomsheet to display venture details (do NOT navigate to overview)
+    setDetailsVenture(venture);
+    setShowDetailsSheet(true);
+
     try {
-      await getVentureDetails(venture.id);
+      setLoadingDetails(true);
+      const details = await getVentureDetails(venture.id);
+      if (details) {
+        setDetailsVenture((prev) =>
+          prev
+            ? {
+                ...prev,
+                name: details.venture_name || details.name || prev.name,
+                sector: details.industry_sector || prev.sector,
+                description: details.tagline || prev.description,
+                progress: Math.round(Number(details.overall_progress ?? prev.progress)),
+                studentOwner: details.student_owner || prev.studentOwner,
+                createdOn: details.created_on || details.creation || prev.createdOn,
+              }
+            : prev
+        );
+      }
     } catch (err) {
       console.warn("Error getting venture details:", err);
-    }
-
-    const parent = navigation.getParent();
-    if (parent) {
-      parent.navigate('ModuleTabs', { screen: 'Overview', params: { ventureId: venture.id, ventureName: venture.name } });
-    } else {
-      navigation.navigate('Overview', { ventureId: venture.id, ventureName: venture.name });
+    } finally {
+      setLoadingDetails(false);
     }
   };
 
@@ -549,6 +571,8 @@ export const VentureLabVenturesScreen = () => {
 
       setVentures((prev) => [created, ...prev]);
       setActiveVentureId(newId);
+      await AsyncStorage.setItem('activeVentureId', newId);
+      await AsyncStorage.setItem('activeVentureName', name);
       setShowCreateModal(false);
       setFormName('');
       setFormDesc('');
@@ -556,6 +580,20 @@ export const VentureLabVenturesScreen = () => {
 
       // Refresh in background to sync
       loadVentures();
+
+      // Redirect user directly to Idea Discovery ONLY when newly created
+      const parent = navigation.getParent();
+      if (parent) {
+        parent.navigate('ModuleTabs', {
+          screen: 'Discovery',
+          params: { ventureId: newId, ventureName: name },
+        });
+      } else {
+        navigation.navigate('Discovery', {
+          ventureId: newId,
+          ventureName: name,
+        });
+      }
     } catch (err: any) {
       console.error("Create venture error:", err);
       // Fallback optimistic creation
@@ -573,10 +611,26 @@ export const VentureLabVenturesScreen = () => {
       };
       setVentures((prev) => [created, ...prev]);
       setActiveVentureId(fallbackId);
+      await AsyncStorage.setItem('activeVentureId', fallbackId);
+      await AsyncStorage.setItem('activeVentureName', name);
       setShowCreateModal(false);
       setFormName('');
       setFormDesc('');
       showToast(`Created ${name}`);
+
+      // Redirect user directly to Idea Discovery ONLY when newly created
+      const parent = navigation.getParent();
+      if (parent) {
+        parent.navigate('ModuleTabs', {
+          screen: 'Discovery',
+          params: { ventureId: fallbackId, ventureName: name },
+        });
+      } else {
+        navigation.navigate('Discovery', {
+          ventureId: fallbackId,
+          ventureName: name,
+        });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -1219,6 +1273,195 @@ export const VentureLabVenturesScreen = () => {
             )}
           </View>
         </View>
+      </Modal>
+
+      {/* 5. VENTURE DETAILS BOTTOMSHEET MODAL (Opens on 'Open Venture', does not navigate to Overview) */}
+      <Modal
+        visible={showDetailsSheet && detailsVenture !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => {
+          setShowDetailsSheet(false);
+          setDetailsVenture(null);
+        }}
+      >
+        <TouchableOpacity
+          style={styles.bottomSheetOverlay}
+          activeOpacity={1}
+          onPress={() => {
+            setShowDetailsSheet(false);
+            setDetailsVenture(null);
+          }}
+        >
+          <TouchableOpacity
+            style={styles.bottomSheetContainer}
+            activeOpacity={1}
+            onPress={(e) => e.stopPropagation()}
+          >
+            {/* Grab handle */}
+            <View style={styles.sheetHandle} />
+
+            {/* Header */}
+            <View style={styles.sheetHeader}>
+              <View style={styles.sheetHeaderLeft}>
+                <View style={styles.sheetAvatar}>
+                  <Text style={styles.sheetAvatarText}>
+                    {detailsVenture?.name?.trim().charAt(0).toUpperCase() || 'V'}
+                  </Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <View style={styles.sheetTitleRow}>
+                    <Text style={styles.sheetTitle} numberOfLines={1}>
+                      {detailsVenture?.name}
+                    </Text>
+                    <Text style={styles.sheetActiveTag}>
+                      {detailsVenture?.archived ? 'ARCHIVED' : 'ACTIVE'}
+                    </Text>
+                  </View>
+                  <Text style={styles.sheetSubtitle}>{detailsVenture?.id}</Text>
+                </View>
+              </View>
+
+              <TouchableOpacity
+                onPress={() => {
+                  setShowDetailsSheet(false);
+                  setDetailsVenture(null);
+                }}
+                style={styles.sheetCloseBtn}
+              >
+                <X size={18} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 16 }}>
+              {/* Badges Row */}
+              <View style={styles.sheetBadgesRow}>
+                {detailsVenture?.sector ? (
+                  <View style={styles.sheetBadgeSector}>
+                    <Text style={styles.sheetBadgeSectorText}>{detailsVenture.sector}</Text>
+                  </View>
+                ) : null}
+                <View
+                  style={[
+                    styles.sheetBadgeStage,
+                    detailsVenture?.stage && STAGE_BADGE_STYLE[detailsVenture.stage]
+                      ? { backgroundColor: STAGE_BADGE_STYLE[detailsVenture.stage].bg }
+                      : null,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.sheetBadgeStageText,
+                      detailsVenture?.stage && STAGE_BADGE_STYLE[detailsVenture.stage]
+                        ? { color: STAGE_BADGE_STYLE[detailsVenture.stage].text }
+                        : null,
+                    ]}
+                  >
+                    {detailsVenture?.stage}
+                  </Text>
+                </View>
+              </View>
+
+              {/* Description Section */}
+              <View style={styles.sheetSectionBox}>
+                <Text style={styles.sheetSectionLabel}>Description / Tagline</Text>
+                <Text style={styles.sheetDescText}>
+                  {detailsVenture?.description || 'No description provided for this venture.'}
+                </Text>
+              </View>
+
+              {/* Progress Section */}
+              <View style={styles.sheetSectionBox}>
+                <View style={styles.sheetProgressRow}>
+                  <Text style={styles.sheetSectionLabel}>Venture progress</Text>
+                  <Text style={styles.sheetProgressValue}>{detailsVenture?.progress ?? 0}%</Text>
+                </View>
+                <View style={styles.sheetProgressTrack}>
+                  <View
+                    style={[
+                      styles.sheetProgressFill,
+                      { width: `${Math.max(detailsVenture?.progress ?? 0, 0)}%` },
+                    ]}
+                  />
+                </View>
+              </View>
+
+              {/* Key Details Grid */}
+              <View style={styles.sheetGridBox}>
+                <View style={styles.sheetGridItem}>
+                  <Text style={styles.sheetGridLabel}>Stage</Text>
+                  <Text style={styles.sheetGridValue}>{detailsVenture?.stage}</Text>
+                </View>
+                <View style={styles.sheetGridItem}>
+                  <Text style={styles.sheetGridLabel}>Status</Text>
+                  <Text style={styles.sheetGridValue}>
+                    {detailsVenture?.archived ? 'Archived' : 'Active'}
+                  </Text>
+                </View>
+                <View style={styles.sheetGridItem}>
+                  <Text style={styles.sheetGridLabel}>Industry Sector</Text>
+                  <Text style={styles.sheetGridValue} numberOfLines={1}>
+                    {detailsVenture?.sector}
+                  </Text>
+                </View>
+                <View style={styles.sheetGridItem}>
+                  <Text style={styles.sheetGridLabel}>Last Updated</Text>
+                  <Text style={styles.sheetGridValue}>{detailsVenture?.updatedTime}</Text>
+                </View>
+                {detailsVenture?.studentOwner ? (
+                  <View style={[styles.sheetGridItem, { width: '100%' }]}>
+                    <Text style={styles.sheetGridLabel}>Student Owner</Text>
+                    <Text style={styles.sheetGridValue}>{detailsVenture.studentOwner}</Text>
+                  </View>
+                ) : null}
+              </View>
+            </ScrollView>
+
+            {/* Bottom Sheet Actions */}
+            <View style={styles.sheetActionsRow}>
+              <TouchableOpacity
+                style={styles.sheetEditBtn}
+                onPress={() => {
+                  if (detailsVenture) {
+                    const target = detailsVenture;
+                    setShowDetailsSheet(false);
+                    setDetailsVenture(null);
+                    handleOpenEdit(target);
+                  }
+                }}
+              >
+                <Pencil size={15} color="#0F172A" />
+                <Text style={styles.sheetEditBtnText}>Edit Details</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.sheetContinueBtn}
+                onPress={() => {
+                  if (detailsVenture) {
+                    const target = detailsVenture;
+                    setShowDetailsSheet(false);
+                    setDetailsVenture(null);
+                    const parent = navigation.getParent();
+                    if (parent) {
+                      parent.navigate('ModuleTabs', {
+                        screen: 'Discovery',
+                        params: { ventureId: target.id, ventureName: target.name },
+                      });
+                    } else {
+                      navigation.navigate('Discovery', {
+                        ventureId: target.id,
+                        ventureName: target.name,
+                      });
+                    }
+                  }
+                }}
+              >
+                <Text style={styles.sheetContinueBtnText}>Continue to Discovery</Text>
+                <ArrowRight size={15} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+          </TouchableOpacity>
+        </TouchableOpacity>
       </Modal>
     </SafeAreaView>
   );
@@ -1966,5 +2209,235 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: '#64748B',
+  },
+
+  /* Venture Details BottomSheet Styles */
+  bottomSheetOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    justifyContent: 'flex-end',
+  },
+  bottomSheetContainer: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 28,
+    maxHeight: '82%',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -3 },
+    shadowOpacity: 0.15,
+    shadowRadius: 12,
+    elevation: 20,
+  },
+  sheetHandle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#CBD5E1',
+    alignSelf: 'center',
+    marginBottom: 14,
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    marginBottom: 14,
+  },
+  sheetHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+    paddingRight: 8,
+  },
+  sheetAvatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#0F0FBD',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetAvatarText: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  sheetTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  sheetTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#0F172A',
+    flexShrink: 1,
+  },
+  sheetActiveTag: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#0F0FBD',
+    backgroundColor: '#EEF2FF',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  sheetSubtitle: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  sheetCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetBadgesRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 14,
+  },
+  sheetBadgeSector: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  sheetBadgeSectorText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  sheetBadgeStage: {
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  sheetBadgeStageText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#B45309',
+  },
+  sheetSectionBox: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#F1F5F9',
+  },
+  sheetSectionLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#64748B',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 6,
+  },
+  sheetDescText: {
+    fontSize: 13,
+    color: '#1E293B',
+    lineHeight: 19,
+  },
+  sheetProgressRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  sheetProgressValue: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  sheetProgressTrack: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#E2E8F0',
+    overflow: 'hidden',
+  },
+  sheetProgressFill: {
+    height: '100%',
+    backgroundColor: '#0F0FBD',
+    borderRadius: 3,
+  },
+  sheetGridBox: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    padding: 10,
+    marginBottom: 16,
+    gap: 10,
+  },
+  sheetGridItem: {
+    width: '47%',
+    paddingVertical: 4,
+  },
+  sheetGridLabel: {
+    fontSize: 11,
+    color: '#64748B',
+    fontWeight: '600',
+    marginBottom: 2,
+  },
+  sheetGridValue: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  sheetActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  sheetEditBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  sheetEditBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  sheetContinueBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    backgroundColor: '#0F0FBD',
+  },
+  sheetContinueBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });

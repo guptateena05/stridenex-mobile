@@ -328,6 +328,20 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
       setShowCreateModal(false);
       Alert.alert('Venture Created', `${name} has been added to your active ventures.`);
       loadVentures();
+
+      // Redirect user directly to Idea Discovery when newly created
+      const parent = navigation.getParent();
+      if (parent) {
+        parent.navigate('ModuleTabs', {
+          screen: 'Discovery',
+          params: { ventureId: newId, ventureName: name },
+        });
+      } else {
+        navigation.navigate('Discovery', {
+          ventureId: newId,
+          ventureName: name,
+        });
+      }
     } catch (err) {
       console.error('Create venture error:', err);
       Alert.alert('Error', 'Could not create venture. Please try again.');
