@@ -585,6 +585,8 @@ export const VentureLabVenturesScreen = () => {
       setActiveVentureId(newId);
       await AsyncStorage.setItem('activeVentureId', newId);
       await AsyncStorage.setItem('activeVentureName', name);
+      await AsyncStorage.removeItem(`@stridenex_discovery_${newId}`);
+      await AsyncStorage.removeItem(`@stridenex_active_canvas_${newId}`);
       setShowCreateModal(false);
       setFormName('');
       setFormDesc('');

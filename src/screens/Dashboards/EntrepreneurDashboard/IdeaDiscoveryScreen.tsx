@@ -53,6 +53,18 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 export type BmcBlockId = 'cs' | 'vp' | 'ch' | 'cr' | 'rs' | 'kr' | 'ka' | 'kp' | 'co';
 
+export const createEmptyBlocks = (): Record<BmcBlockId, string[]> => ({
+  cs: [],
+  vp: [],
+  ch: [],
+  cr: [],
+  rs: [],
+  kr: [],
+  ka: [],
+  kp: [],
+  co: [],
+});
+
 export const BLOCK_ID_TO_FULL_NAME: Record<BmcBlockId, string> = {
   cs: 'Customer Segments',
   vp: 'Value Propositions',
@@ -515,8 +527,73 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
 
   // Storage key based on venture id
   const storageKey = useMemo(() => {
-    return currentVentureId ? `@stridenex_discovery_${currentVentureId}` : '@stridenex_discovery_default';
+    return currentVentureId ? `@stridenex_discovery_${currentVentureId}` : '';
   }, [currentVentureId]);
+
+  // Load venture answers from backend and sync with local storage
+  const loadVentureAnswers = useCallback(async (activeId: string) => {
+    if (!activeId) return;
+
+    try {
+      const details = await getVentureDetails(activeId);
+      if (details) {
+        if (details.venture_name) setCurrentVentureName(details.venture_name);
+        if (details.tagline) setCurrentVentureTagline(details.tagline);
+        if (details.industry_sector) setCurrentVentureSector(details.industry_sector);
+        if (details.stage) setCurrentVentureStage(details.stage);
+
+        if (Array.isArray(details.story_answers) && details.story_answers.length > 0) {
+          const loadedBlocks: Record<BmcBlockId, string[]> = createEmptyBlocks();
+          const loadedChips: Record<BmcBlockId, string[]> = createEmptyBlocks();
+
+          details.story_answers.forEach((ans: any) => {
+            const bId = mapBmcBlockNameToId(ans.mapped_bmc_block);
+            if (ans.student_answer) {
+              const parts = ans.student_answer.split(',').map((s: string) => s.trim()).filter(Boolean);
+              loadedBlocks[bId] = [...new Set([...(loadedBlocks[bId] || []), ...parts])];
+            }
+            if (ans.selected_chips) {
+              const chips = parseChoiceChips(ans.selected_chips);
+              loadedChips[bId] = [...new Set([...(loadedChips[bId] || []), ...chips])];
+              loadedBlocks[bId] = [...new Set([...(loadedBlocks[bId] || []), ...chips])];
+            }
+          });
+
+          setBlocksData(loadedBlocks);
+          setSelectedChipsByBlock(loadedChips);
+
+          // Update local cache for this specific venture
+          await AsyncStorage.setItem(
+            `@stridenex_discovery_${activeId}`,
+            JSON.stringify({ blocks: loadedBlocks, selectedChips: loadedChips })
+          );
+          return;
+        }
+      }
+    } catch (detailErr) {
+      console.log('Error fetching active venture details:', detailErr);
+    }
+
+    // If backend has no answers for this venture (e.g. newly created venture):
+    // Check if there is local draft storage specifically for this venture
+    try {
+      const raw = await AsyncStorage.getItem(`@stridenex_discovery_${activeId}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed.blocks && Object.values(parsed.blocks).some((arr: any) => Array.isArray(arr) && arr.length > 0)) {
+          setBlocksData(parsed.blocks);
+          setSelectedChipsByBlock(parsed.selectedChips || createEmptyBlocks());
+          return;
+        }
+      }
+    } catch (err) {
+      // ignore
+    }
+
+    // Brand new venture with no answers -> Reset to completely empty!
+    setBlocksData(createEmptyBlocks());
+    setSelectedChipsByBlock(createEmptyBlocks());
+  }, []);
 
   // Load ventures and active venture
   const loadActiveVenture = useCallback(async () => {
@@ -552,60 +629,12 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
 
       const activeId = matchedVenture?.name || storedId;
       if (activeId) {
-        try {
-          const details = await getVentureDetails(activeId);
-          if (details) {
-            if (details.venture_name) setCurrentVentureName(details.venture_name);
-            if (details.tagline) setCurrentVentureTagline(details.tagline);
-            if (details.industry_sector) setCurrentVentureSector(details.industry_sector);
-            if (details.stage) setCurrentVentureStage(details.stage);
-
-            if (Array.isArray(details.story_answers) && details.story_answers.length > 0) {
-              const loadedBlocks: Record<BmcBlockId, string[]> = {
-                cs: [], vp: [], ch: [], cr: [], rs: [], kr: [], ka: [], kp: [], co: []
-              };
-              const loadedChips: Record<BmcBlockId, string[]> = {
-                cs: [], vp: [], ch: [], cr: [], rs: [], kr: [], ka: [], kp: [], co: []
-              };
-
-              details.story_answers.forEach((ans: any) => {
-                const bId = mapBmcBlockNameToId(ans.mapped_bmc_block);
-                if (ans.student_answer) {
-                  const parts = ans.student_answer.split(',').map((s: string) => s.trim()).filter(Boolean);
-                  loadedBlocks[bId] = [...new Set([...(loadedBlocks[bId] || []), ...parts])];
-                }
-                if (ans.selected_chips) {
-                  const chips = parseChoiceChips(ans.selected_chips);
-                  loadedChips[bId] = [...new Set([...(loadedChips[bId] || []), ...chips])];
-                  loadedBlocks[bId] = [...new Set([...(loadedBlocks[bId] || []), ...chips])];
-                }
-              });
-
-              setBlocksData((prev) => {
-                const merged = { ...prev };
-                (Object.keys(loadedBlocks) as BmcBlockId[]).forEach((k) => {
-                  if (loadedBlocks[k].length > 0) merged[k] = loadedBlocks[k];
-                });
-                return merged;
-              });
-
-              setSelectedChipsByBlock((prev) => {
-                const merged = { ...prev };
-                (Object.keys(loadedChips) as BmcBlockId[]).forEach((k) => {
-                  if (loadedChips[k].length > 0) merged[k] = loadedChips[k];
-                });
-                return merged;
-              });
-            }
-          }
-        } catch (detailErr) {
-          console.log('Error fetching active venture details:', detailErr);
-        }
+        await loadVentureAnswers(activeId);
       }
     } catch (err) {
       console.warn('Error loading venture info in Idea Discovery:', err);
     }
-  }, [route?.params?.ventureId, route?.params?.ventureName]);
+  }, [route?.params?.ventureId, route?.params?.ventureName, loadVentureAnswers]);
 
   // Fetch story chapters from backend API
   const loadStoryChapters = useCallback(async () => {
@@ -624,12 +653,16 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
 
   // Load saved discovery data for the current venture
   const loadDiscoveryData = useCallback(async () => {
+    if (!storageKey) return;
     try {
       const raw = await AsyncStorage.getItem(storageKey);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed.blocks) setBlocksData(parsed.blocks);
         if (parsed.selectedChips) setSelectedChipsByBlock(parsed.selectedChips);
+      } else {
+        setBlocksData(createEmptyBlocks());
+        setSelectedChipsByBlock(createEmptyBlocks());
       }
     } catch (err) {
       console.warn('Error loading discovery data:', err);
@@ -642,6 +675,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
       updatedBlocks: Record<BmcBlockId, string[]>,
       updatedChips?: Record<BmcBlockId, string[]>
     ) => {
+      if (!storageKey) return;
       try {
         await AsyncStorage.setItem(
           storageKey,
@@ -680,6 +714,12 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
     if (venture.industry_sector) setCurrentVentureSector(venture.industry_sector);
     await AsyncStorage.setItem('activeVentureId', venture.name);
     await AsyncStorage.setItem('activeVentureName', venture.venture_name || venture.name);
+
+    // Immediately reset answers to clean slate, then load selected venture's data
+    setBlocksData(createEmptyBlocks());
+    setSelectedChipsByBlock(createEmptyBlocks());
+    setWizardStep(1);
+    await loadVentureAnswers(venture.name);
   };
 
   // Steps total: 1..totalChapters = Story Chapters from API, lastStep = totalChapters + 1 = Finish · The Full Story
