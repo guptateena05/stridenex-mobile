@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -9,9 +9,10 @@ import {
   Modal,
   Alert
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets, SafeAreaView } from 'react-native-safe-area-context';
 import { typography } from '@/theme/typography';
-import { useRoute } from '@react-navigation/native';
+import { useRoute, useFocusEffect } from '@react-navigation/native';
 import {
   Folder,
   ChevronDown,
@@ -191,6 +192,71 @@ export const BusinessModelCanvasScreen = () => {
 
   // Toast state
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const loadCanvasDataFromParamsOrStorage = useCallback(async () => {
+    try {
+      const storedId = (route?.params?.ventureId) || (await AsyncStorage.getItem('activeVentureId'));
+      const storedName = (route?.params?.ventureName) || (await AsyncStorage.getItem('activeVentureName'));
+      if (storedName) setSelectedVenture(storedName);
+
+      let rawCanvas = route?.params?.canvasData;
+      if (!rawCanvas && storedId) {
+        const cached = await AsyncStorage.getItem(`@stridenex_active_canvas_${storedId}`);
+        if (cached) {
+          rawCanvas = JSON.parse(cached);
+        }
+      }
+
+      if (rawCanvas) {
+        const items = rawCanvas.canvas_items || rawCanvas.data?.canvas_items;
+        if (Array.isArray(items) && items.length > 0) {
+          const newMap: Record<string, string[]> = {
+            cs: [], vp: [], ch: [], cr: [], rs: [], ka: [], kr: [], kp: [], co: []
+          };
+
+          items.forEach((item: any) => {
+            const blockName = (item.block_name || item.bmc_block || '').toLowerCase();
+            const text = item.item_text || item.description;
+            if (!text) return;
+
+            let bId: string | null = null;
+            if (blockName.includes('customer segment') || blockName.includes('customer')) bId = 'cs';
+            else if (blockName.includes('value proposition') || blockName.includes('value')) bId = 'vp';
+            else if (blockName.includes('channel')) bId = 'ch';
+            else if (blockName.includes('relationship')) bId = 'cr';
+            else if (blockName.includes('revenue')) bId = 'rs';
+            else if (blockName.includes('activit')) bId = 'ka';
+            else if (blockName.includes('resource')) bId = 'kr';
+            else if (blockName.includes('partner')) bId = 'kp';
+            else if (blockName.includes('cost')) bId = 'co';
+
+            if (bId) {
+              if (!newMap[bId].includes(text)) {
+                newMap[bId].push(text);
+              }
+            }
+          });
+
+          const totalItems = Object.values(newMap).reduce((acc, arr) => acc + arr.length, 0);
+          if (totalItems > 0) {
+            setCanvasData(newMap);
+            const canvasName = rawCanvas.canvas_name || rawCanvas.data?.canvas_name;
+            if (canvasName) {
+              setSavedStatus(`Synced from ${canvasName}`);
+            }
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('Error loading canvas items into BusinessModelCanvasScreen:', e);
+    }
+  }, [route?.params?.ventureId, route?.params?.ventureName, route?.params?.canvasData]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadCanvasDataFromParamsOrStorage();
+    }, [loadCanvasDataFromParamsOrStorage])
+  );
 
   const showToast = (msg: string) => {
     setToastMessage(msg);

@@ -76,6 +76,25 @@ const DEFAULT_SECTORS = [
   'Manufacturing',
 ];
 
+const getStageBadgeColors = (stage?: string) => {
+  switch (stage) {
+    case 'Story':
+    case 'Validation':
+      return { bg: '#FEF3C7', text: '#B45309' };
+    case 'Ideation':
+      return { bg: '#F3E8FF', text: '#6B21A8' };
+    case 'Development':
+    case 'Canvas':
+      return { bg: '#DBEAFE', text: '#1E40AF' };
+    case 'Launch':
+    case 'Launch Ready':
+      return { bg: '#DCFCE7', text: '#166534' };
+    case 'Discovery':
+    default:
+      return { bg: '#FAF5FF', text: '#7C3AED' };
+  }
+};
+
 export const VentureLabDashboardScreen = ({ route }: any) => {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
@@ -393,8 +412,10 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
                 <Text style={styles.venturePillName} numberOfLines={1}>
                   {activeVenture.name}
                 </Text>
-                <View style={styles.stageTag}>
-                  <Text style={styles.stageTagText}>{activeVenture.stage}</Text>
+                <View style={[styles.stageTag, { backgroundColor: getStageBadgeColors(activeVenture.stage).bg }]}>
+                  <Text style={[styles.stageTagText, { color: getStageBadgeColors(activeVenture.stage).text }]}>
+                    {activeVenture.stage}
+                  </Text>
                 </View>
                 <ChevronDown size={14} color="#64748B" />
               </TouchableOpacity>
@@ -557,8 +578,10 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
                         <Text style={styles.sectorBadgeText}>{activeVenture.sector}</Text>
                       </View>
                     ) : null}
-                    <View style={styles.stageBadge}>
-                      <Text style={styles.stageBadgeText}>{activeVenture.stage}</Text>
+                    <View style={[styles.stageBadge, { backgroundColor: getStageBadgeColors(activeVenture.stage).bg }]}>
+                      <Text style={[styles.stageBadgeText, { color: getStageBadgeColors(activeVenture.stage).text }]}>
+                        {activeVenture.stage}
+                      </Text>
                     </View>
                   </View>
                 </View>

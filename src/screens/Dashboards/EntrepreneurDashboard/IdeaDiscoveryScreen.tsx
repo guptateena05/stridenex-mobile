@@ -39,13 +39,45 @@ import {
 import {
   getVentures,
   getStoryChapters,
+  getVentureDetails,
+  updateVenture,
+  createBmcCanvas,
   ApiVenture,
   ApiStoryChapter,
+  StoryAnswerPayloadItem,
+  CanvasPayloadItem,
+  CreateBmcCanvasPayload,
 } from '../../../api/venture.services';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 export type BmcBlockId = 'cs' | 'vp' | 'ch' | 'cr' | 'rs' | 'kr' | 'ka' | 'kp' | 'co';
+
+export const BLOCK_ID_TO_FULL_NAME: Record<BmcBlockId, string> = {
+  cs: 'Customer Segments',
+  vp: 'Value Propositions',
+  ch: 'Channels',
+  cr: 'Customer Relationships',
+  rs: 'Revenue Streams',
+  kr: 'Key Resources',
+  ka: 'Key Activities',
+  kp: 'Key Partnerships',
+  co: 'Cost Structure',
+};
+
+export const mapBmcBlockToQuestionKey = (blockName: string): string => {
+  const lower = (blockName || '').toLowerCase();
+  if (lower.includes('customer segment') || lower.includes('customer')) return 'target_customers';
+  if (lower.includes('value proposition') || lower.includes('value')) return 'proposed_solution';
+  if (lower.includes('channel')) return 'distribution_channels';
+  if (lower.includes('relationship')) return 'customer_relationships';
+  if (lower.includes('revenue')) return 'revenue_streams';
+  if (lower.includes('resource')) return 'key_resources';
+  if (lower.includes('activit')) return 'key_activities';
+  if (lower.includes('partner')) return 'key_partnerships';
+  if (lower.includes('cost')) return 'cost_structure';
+  return 'general_answer';
+};
 
 export interface BmcBlockMeta {
   id: BmcBlockId;
@@ -413,6 +445,25 @@ export const renderBlockIcon = (id: BmcBlockId, size = 16, color = '#64748B') =>
   }
 };
 
+const getStageTagStyles = (stage?: string) => {
+  switch (stage) {
+    case 'Story':
+    case 'Validation':
+      return { bg: '#FEF3C7', text: '#B45309' };
+    case 'Ideation':
+      return { bg: '#F3E8FF', text: '#6B21A8' };
+    case 'Development':
+    case 'Canvas':
+      return { bg: '#DBEAFE', text: '#1E40AF' };
+    case 'Launch':
+    case 'Launch Ready':
+      return { bg: '#DCFCE7', text: '#166534' };
+    case 'Discovery':
+    default:
+      return { bg: '#F5F3FF', text: '#7C3AED' };
+  }
+};
+
 export const IdeaDiscoveryScreen = ({ route }: any) => {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
@@ -421,8 +472,11 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
   const [ventureList, setVentureList] = useState<ApiVenture[]>([]);
   const [currentVentureId, setCurrentVentureId] = useState<string>('');
   const [currentVentureName, setCurrentVentureName] = useState<string>('Test');
-  const [currentVentureStage, setCurrentVentureStage] = useState<string>('Discovery');
+  const [currentVentureStage, setCurrentVentureStage] = useState<string>('Story');
+  const [currentVentureTagline, setCurrentVentureTagline] = useState<string>('');
+  const [currentVentureSector, setCurrentVentureSector] = useState<string>('');
   const [showVenturePicker, setShowVenturePicker] = useState<boolean>(false);
+  const [submittingCanvas, setSubmittingCanvas] = useState<boolean>(false);
 
   // Story Chapters from API
   const [storyChapters, setStoryChapters] = useState<ApiStoryChapter[]>(DEFAULT_STORY_CHAPTERS);
@@ -430,6 +484,19 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
 
   // Discovery State
   const [blocksData, setBlocksData] = useState<Record<BmcBlockId, string[]>>({
+    cs: [],
+    vp: [],
+    ch: [],
+    cr: [],
+    rs: [],
+    kr: [],
+    ka: [],
+    kp: [],
+    co: [],
+  });
+
+  // Selected Choice Chips tracked per block
+  const [selectedChipsByBlock, setSelectedChipsByBlock] = useState<Record<BmcBlockId, string[]>>({
     cs: [],
     vp: [],
     ch: [],
@@ -454,29 +521,91 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
   // Load ventures and active venture
   const loadActiveVenture = useCallback(async () => {
     try {
-      const storedId = await AsyncStorage.getItem('activeVentureId');
-      const storedName = await AsyncStorage.getItem('activeVentureName');
+      const storedId = (route?.params?.ventureId) || (await AsyncStorage.getItem('activeVentureId'));
+      const storedName = (route?.params?.ventureName) || (await AsyncStorage.getItem('activeVentureName'));
       if (storedId) setCurrentVentureId(storedId);
       if (storedName) setCurrentVentureName(storedName);
 
       const resp = await getVentures();
+      let matchedVenture: ApiVenture | undefined;
+
       if (Array.isArray(resp) && resp.length > 0) {
         setVentureList(resp);
-        const match = resp.find((v: ApiVenture) => v.name === storedId);
-        if (match) {
-          setCurrentVentureName(match.venture_name || match.name);
-          setCurrentVentureStage(match.stage || 'Discovery');
-        } else if (!storedId) {
+        matchedVenture = resp.find((v: ApiVenture) => v.name === storedId);
+        if (matchedVenture) {
+          setCurrentVentureName(matchedVenture.venture_name || matchedVenture.name);
+          setCurrentVentureStage(matchedVenture.stage || 'Story');
+          if (matchedVenture.tagline) setCurrentVentureTagline(matchedVenture.tagline);
+          if (matchedVenture.industry_sector) setCurrentVentureSector(matchedVenture.industry_sector);
+        } else {
           const first = resp[0];
+          matchedVenture = first;
           setCurrentVentureId(first.name);
           setCurrentVentureName(first.venture_name || first.name);
-          setCurrentVentureStage(first.stage || 'Discovery');
+          setCurrentVentureStage(first.stage || 'Story');
+          if (first.tagline) setCurrentVentureTagline(first.tagline);
+          if (first.industry_sector) setCurrentVentureSector(first.industry_sector);
+          await AsyncStorage.setItem('activeVentureId', first.name);
+          await AsyncStorage.setItem('activeVentureName', first.venture_name || first.name);
+        }
+      }
+
+      const activeId = matchedVenture?.name || storedId;
+      if (activeId) {
+        try {
+          const details = await getVentureDetails(activeId);
+          if (details) {
+            if (details.venture_name) setCurrentVentureName(details.venture_name);
+            if (details.tagline) setCurrentVentureTagline(details.tagline);
+            if (details.industry_sector) setCurrentVentureSector(details.industry_sector);
+            if (details.stage) setCurrentVentureStage(details.stage);
+
+            if (Array.isArray(details.story_answers) && details.story_answers.length > 0) {
+              const loadedBlocks: Record<BmcBlockId, string[]> = {
+                cs: [], vp: [], ch: [], cr: [], rs: [], kr: [], ka: [], kp: [], co: []
+              };
+              const loadedChips: Record<BmcBlockId, string[]> = {
+                cs: [], vp: [], ch: [], cr: [], rs: [], kr: [], ka: [], kp: [], co: []
+              };
+
+              details.story_answers.forEach((ans: any) => {
+                const bId = mapBmcBlockNameToId(ans.mapped_bmc_block);
+                if (ans.student_answer) {
+                  const parts = ans.student_answer.split(',').map((s: string) => s.trim()).filter(Boolean);
+                  loadedBlocks[bId] = [...new Set([...(loadedBlocks[bId] || []), ...parts])];
+                }
+                if (ans.selected_chips) {
+                  const chips = parseChoiceChips(ans.selected_chips);
+                  loadedChips[bId] = [...new Set([...(loadedChips[bId] || []), ...chips])];
+                  loadedBlocks[bId] = [...new Set([...(loadedBlocks[bId] || []), ...chips])];
+                }
+              });
+
+              setBlocksData((prev) => {
+                const merged = { ...prev };
+                (Object.keys(loadedBlocks) as BmcBlockId[]).forEach((k) => {
+                  if (loadedBlocks[k].length > 0) merged[k] = loadedBlocks[k];
+                });
+                return merged;
+              });
+
+              setSelectedChipsByBlock((prev) => {
+                const merged = { ...prev };
+                (Object.keys(loadedChips) as BmcBlockId[]).forEach((k) => {
+                  if (loadedChips[k].length > 0) merged[k] = loadedChips[k];
+                });
+                return merged;
+              });
+            }
+          }
+        } catch (detailErr) {
+          console.log('Error fetching active venture details:', detailErr);
         }
       }
     } catch (err) {
       console.warn('Error loading venture info in Idea Discovery:', err);
     }
-  }, []);
+  }, [route?.params?.ventureId, route?.params?.ventureName]);
 
   // Fetch story chapters from backend API
   const loadStoryChapters = useCallback(async () => {
@@ -500,6 +629,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed.blocks) setBlocksData(parsed.blocks);
+        if (parsed.selectedChips) setSelectedChipsByBlock(parsed.selectedChips);
       }
     } catch (err) {
       console.warn('Error loading discovery data:', err);
@@ -508,17 +638,23 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
 
   // Save discovery data to storage
   const saveDiscoveryData = useCallback(
-    async (updatedBlocks: Record<BmcBlockId, string[]>) => {
+    async (
+      updatedBlocks: Record<BmcBlockId, string[]>,
+      updatedChips?: Record<BmcBlockId, string[]>
+    ) => {
       try {
         await AsyncStorage.setItem(
           storageKey,
-          JSON.stringify({ blocks: updatedBlocks })
+          JSON.stringify({
+            blocks: updatedBlocks,
+            selectedChips: updatedChips || selectedChipsByBlock,
+          })
         );
       } catch (err) {
         console.warn('Error saving discovery data:', err);
       }
     },
-    [storageKey]
+    [storageKey, selectedChipsByBlock]
   );
 
   useFocusEffect(
@@ -539,7 +675,9 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
     setShowVenturePicker(false);
     setCurrentVentureId(venture.name);
     setCurrentVentureName(venture.venture_name || venture.name);
-    setCurrentVentureStage(venture.stage || 'Discovery');
+    setCurrentVentureStage(venture.stage || 'Story');
+    if (venture.tagline) setCurrentVentureTagline(venture.tagline);
+    if (venture.industry_sector) setCurrentVentureSector(venture.industry_sector);
     await AsyncStorage.setItem('activeVentureId', venture.name);
     await AsyncStorage.setItem('activeVentureName', venture.venture_name || venture.name);
   };
@@ -611,25 +749,112 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
     setWizardOpen(true);
   };
 
-  const handleAddCanvasItem = (blockId: BmcBlockId, text: string) => {
+  // Helper to build story_answers payload matching user's exact specification
+  const buildStoryAnswers = (
+    blocks = blocksData,
+    chips = selectedChipsByBlock
+  ): StoryAnswerPayloadItem[] => {
+    const answers: StoryAnswerPayloadItem[] = [];
+
+    storyChapters.forEach((ch) => {
+      const blockId = mapBmcBlockNameToId(ch.mapped_bmc_block);
+      const items = blocks[blockId] || [];
+      const selChips = chips[blockId] || [];
+
+      if (items.length > 0 || selChips.length > 0) {
+        answers.push({
+          chapter_number: ch.chapter_number,
+          chapter_ref: ch.name,
+          question_key: (ch as any).question_key || mapBmcBlockToQuestionKey(ch.mapped_bmc_block),
+          mapped_bmc_block: ch.mapped_bmc_block,
+          student_answer: items.join(', '),
+          selected_chips: JSON.stringify(selChips),
+          synced_to_canvas: 1,
+        });
+      }
+    });
+
+    return answers;
+  };
+
+  // Save current step answer to backend via update_venture
+  const saveStepAnswerToBackend = async (
+    stepNum: number,
+    currentBlocks = blocksData,
+    currentChips = selectedChipsByBlock
+  ) => {
+    if (!currentVentureId) return;
+    try {
+      const answers = buildStoryAnswers(currentBlocks, currentChips);
+      if (answers.length === 0) return;
+
+      const progress = Math.min(
+        100,
+        Math.round((completedChaptersCount / totalChapters) * 100)
+      );
+
+      await updateVenture({
+        name: currentVentureId,
+        venture_name: currentVentureName,
+        tagline: currentVentureTagline || null,
+        stage: 'Story',
+        status: 'Active',
+        industry_sector: currentVentureSector || null,
+        overall_progress: progress,
+        active_canvas: '',
+        active_template: '',
+        story_answers: answers,
+      });
+    } catch (err) {
+      console.warn(`Error auto-saving step ${stepNum} answer:`, err);
+    }
+  };
+
+  const handleAddCanvasItem = (blockId: BmcBlockId, text: string, isChip = false) => {
     const trimmed = text.trim();
     if (!trimmed) return;
+
+    let nextBlocks = blocksData;
+    let nextChips = selectedChipsByBlock;
+
     setBlocksData((prev) => {
       const cur = prev[blockId] || [];
       if (cur.includes(trimmed)) return prev;
-      const next = { ...prev, [blockId]: [...cur, trimmed] };
-      saveDiscoveryData(next);
-      return next;
+      nextBlocks = { ...prev, [blockId]: [...cur, trimmed] };
+      return nextBlocks;
     });
+
+    if (isChip) {
+      setSelectedChipsByBlock((prev) => {
+        const cur = prev[blockId] || [];
+        if (cur.includes(trimmed)) return prev;
+        nextChips = { ...prev, [blockId]: [...cur, trimmed] };
+        return nextChips;
+      });
+    }
+
+    saveDiscoveryData(nextBlocks, nextChips);
     setItemDraft('');
   };
 
   const handleRemoveCanvasItem = (blockId: BmcBlockId, index: number) => {
     setBlocksData((prev) => {
       const cur = prev[blockId] || [];
+      const itemToRemove = cur[index];
       const nextList = cur.filter((_, idx) => idx !== index);
       const next = { ...prev, [blockId]: nextList };
-      saveDiscoveryData(next);
+
+      if (itemToRemove) {
+        setSelectedChipsByBlock((chipPrev) => {
+          const chipCur = chipPrev[blockId] || [];
+          const nextChips = chipCur.filter((c) => c !== itemToRemove);
+          const nextChipState = { ...chipPrev, [blockId]: nextChips };
+          saveDiscoveryData(next, nextChipState);
+          return nextChipState;
+        });
+      } else {
+        saveDiscoveryData(next, selectedChipsByBlock);
+      }
       return next;
     });
   };
@@ -640,13 +865,160 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
     Alert.alert('Example Loaded', 'Loaded DairyConnect example. Turn the page to review each block.');
   };
 
-  const handleBuildCanvas = () => {
-    setWizardOpen(false);
-    const parent = navigation.getParent();
-    if (parent) {
-      parent.navigate('ModuleTabs', { screen: 'Canvas' });
-    } else {
-      navigation.navigate('Canvas');
+  // Build canvas & finalize story answers via update_venture and create_bmc_canvas
+  const handleBuildCanvas = async () => {
+    if (!currentVentureId) {
+      Alert.alert('No Venture', 'Please select a venture before building canvas.');
+      return;
+    }
+
+    try {
+      setSubmittingCanvas(true);
+
+      // 1. Prepare all story answers
+      const allStoryAnswers = buildStoryAnswers();
+
+      // 2. Call update_venture with all story_answers on the last step
+      try {
+        await updateVenture({
+          name: currentVentureId,
+          venture_name: currentVentureName,
+          tagline: currentVentureTagline || null,
+          stage: 'Story',
+          status: 'Active',
+          industry_sector: currentVentureSector || null,
+          overall_progress: 100,
+          active_canvas: '',
+          active_template: '',
+          story_answers: allStoryAnswers,
+        });
+      } catch (updateErr) {
+        console.warn('Update venture story answers error:', updateErr);
+      }
+
+      // 3. Build canvas items for create_bmc_canvas
+      const canvasItems: CanvasPayloadItem[] = [];
+
+      let itemIndex = 0;
+      Object.entries(blocksData).forEach(([blockId, items]) => {
+        const fullBlockName = BLOCK_ID_TO_FULL_NAME[blockId as BmcBlockId] || blockId;
+        items.forEach((itemText) => {
+          if (itemText && itemText.trim()) {
+            canvasItems.push({
+              block_name: fullBlockName, // Matches Frappe Venture BMC Item doctype field
+              bmc_block: fullBlockName,  // Included for compatibility
+              item_text: itemText.trim(),
+              description: itemText.trim(),
+              is_assumption: 1,
+              source_type: 'Story_Builder',
+              order_index: itemIndex++,
+            });
+          }
+        });
+      });
+
+      // 4. Call create_bmc_canvas
+      const canvasPayload: CreateBmcCanvasPayload = {
+        venture: currentVentureId,
+        is_active: 1,
+        canvas_items: canvasItems,
+      };
+
+      const canvasRes = await createBmcCanvas(canvasPayload);
+      console.log('BMC Canvas response:', canvasRes);
+
+      // Extract canvas_name matching Frappe response structure
+      const newCanvasName =
+        canvasRes?.canvas_name ||
+        canvasRes?.data?.canvas_name ||
+        canvasRes?.message?.data?.canvas_name ||
+        canvasRes?.name ||
+        canvasRes?.data?.name ||
+        `BMC-${currentVentureId}-V1`;
+
+      if (newCanvasName) {
+        try {
+          await updateVenture({
+            name: currentVentureId,
+            active_canvas: newCanvasName,
+            stage: 'Canvas',
+          });
+          await AsyncStorage.setItem('activeCanvasName', newCanvasName);
+        } catch (linkErr) {
+          console.warn('Error linking canvas to venture:', linkErr);
+        }
+      }
+
+      // Persist canvas response in storage for BusinessModelCanvasScreen
+      try {
+        await AsyncStorage.setItem(
+          `@stridenex_active_canvas_${currentVentureId}`,
+          JSON.stringify(canvasRes)
+        );
+      } catch {}
+
+      Alert.alert(
+        'Canvas Created!',
+        `Your Business Model Canvas (${newCanvasName}) has been created successfully from your story answers.`,
+        [
+          {
+            text: 'View Canvas',
+            onPress: () => {
+              setWizardOpen(false);
+              const parent = navigation.getParent();
+              if (parent) {
+                parent.navigate('ModuleTabs', {
+                  screen: 'Canvas',
+                  params: {
+                    ventureId: currentVentureId,
+                    ventureName: currentVentureName,
+                    canvasName: newCanvasName,
+                    canvasData: canvasRes,
+                  },
+                });
+              } else {
+                navigation.navigate('Canvas', {
+                  ventureId: currentVentureId,
+                  ventureName: currentVentureName,
+                  canvasName: newCanvasName,
+                  canvasData: canvasRes,
+                });
+              }
+            },
+          },
+        ]
+      );
+    } catch (err: any) {
+      console.error('Error creating BMC canvas:', err);
+      Alert.alert(
+        'Notice',
+        'Story answers saved. Proceeding to Business Model Canvas.',
+        [
+          {
+            text: 'Continue',
+            onPress: () => {
+              setWizardOpen(false);
+              const parent = navigation.getParent();
+              if (parent) {
+                parent.navigate('ModuleTabs', {
+                  screen: 'Canvas',
+                  params: {
+                    ventureId: currentVentureId,
+                    ventureName: currentVentureName,
+                  },
+                });
+              } else {
+                navigation.navigate('Canvas', {
+                  ventureId: currentVentureId,
+                  ventureName: currentVentureName,
+                });
+              }
+            },
+          },
+        ]
+      );
+    } finally {
+      setSubmittingCanvas(false);
     }
   };
 
@@ -700,8 +1072,10 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
               <Text style={styles.venturePillName} numberOfLines={1}>
                 {currentVentureName}
               </Text>
-              <View style={styles.stageTag}>
-                <Text style={styles.stageTagText}>{currentVentureStage}</Text>
+              <View style={[styles.stageTag, { backgroundColor: getStageTagStyles(currentVentureStage).bg }]}>
+                <Text style={[styles.stageTagText, { color: getStageTagStyles(currentVentureStage).text }]}>
+                  {currentVentureStage}
+                </Text>
               </View>
               <ChevronDown size={14} color="#64748B" />
             </TouchableOpacity>
@@ -1396,7 +1770,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                                 isAdded && styles.suggestionChipAdded,
                               ]}
                               disabled={isAdded}
-                              onPress={() => handleAddCanvasItem(currentBlockId, s)}
+                              onPress={() => handleAddCanvasItem(currentBlockId, s, true)}
                             >
                               <Text
                                 style={[
@@ -1558,6 +1932,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                   ]}
                   disabled={!canAdvance}
                   onPress={() => {
+                    saveStepAnswerToBackend(wizardStep);
                     setWizardStep((prev) => Math.min(lastStep, prev + 1));
                     setItemDraft('');
                   }}
@@ -1569,11 +1944,18 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                 </TouchableOpacity>
               ) : (
                 <TouchableOpacity
-                  style={styles.wizardBuildBtn}
+                  style={[styles.wizardBuildBtn, submittingCanvas && { opacity: 0.7 }]}
+                  disabled={submittingCanvas}
                   onPress={handleBuildCanvas}
                 >
-                  <Grid3x3 size={16} color="#FFFFFF" />
-                  <Text style={styles.wizardBuildBtnText}>Build canvas</Text>
+                  {submittingCanvas ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <>
+                      <Grid3x3 size={16} color="#FFFFFF" />
+                      <Text style={styles.wizardBuildBtnText}>Build canvas</Text>
+                    </>
+                  )}
                 </TouchableOpacity>
               )}
             </View>

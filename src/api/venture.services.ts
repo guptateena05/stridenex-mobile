@@ -67,6 +67,16 @@ export interface CreateVenturePayload {
   student_owner?: string;
 }
 
+export interface StoryAnswerPayloadItem {
+  chapter_number: number;
+  chapter_ref?: string;
+  question_key?: string;
+  mapped_bmc_block: string;
+  student_answer: string;
+  selected_chips?: string;
+  synced_to_canvas?: number;
+}
+
 export interface UpdateVenturePayload {
   name: string;
   venture_name?: string;
@@ -76,6 +86,9 @@ export interface UpdateVenturePayload {
   status?: string;
   industry_sector?: string | null;
   overall_progress?: number;
+  active_canvas?: string | null;
+  active_template?: string | null;
+  story_answers?: StoryAnswerPayloadItem[];
 }
 
 /**
@@ -191,6 +204,21 @@ export const updateVenture = async (data: UpdateVenturePayload): Promise<any> =>
     }
     if (data.status !== undefined) {
       payload.status = data.status;
+    }
+    if (data.stage !== undefined) {
+      payload.stage = data.stage;
+    }
+    if (data.overall_progress !== undefined) {
+      payload.overall_progress = data.overall_progress;
+    }
+    if (data.active_canvas !== undefined) {
+      payload.active_canvas = data.active_canvas;
+    }
+    if (data.active_template !== undefined) {
+      payload.active_template = data.active_template;
+    }
+    if (data.story_answers !== undefined) {
+      payload.story_answers = data.story_answers;
     }
 
     const response = await api.put(
@@ -502,5 +530,72 @@ export const getStoryChapters = async (): Promise<ApiStoryChapter[]> => {
   } catch (error) {
     console.warn("Error fetching story chapters:", error);
     return [];
+  }
+};
+
+export interface CanvasPayloadItem {
+  block_name?: string;
+  bmc_block?: string;
+  item_text: string;
+  description?: string;
+  is_assumption?: number;
+  source_type?: string;
+  order_index?: number;
+}
+
+export interface CreateBmcCanvasPayload {
+  venture: string;
+  is_active?: number;
+  canvas_items: CanvasPayloadItem[];
+}
+
+export interface CreateBmcCanvasResponseData {
+  canvas_name: string;
+  venture: string;
+  version_number: number;
+  is_active: number;
+  total_items_count: number;
+  assumptions_count: number;
+  canvas_items: Array<{
+    name: string;
+    owner?: string;
+    creation?: string;
+    modified?: string;
+    modified_by?: string;
+    docstatus?: number;
+    idx?: number;
+    block_name: string;
+    item_text: string;
+    is_assumption: number;
+    source_type?: string;
+    order_index?: number;
+    parent?: string;
+    parentfield?: string;
+    parenttype?: string;
+    doctype?: string;
+  }>;
+}
+
+/**
+ * 8. Create BMC Canvas
+ * Endpoint: method/stridenex_app.entrepreneurship.doctype.venture_bmc_canvas.venture_bmc_canvas.create_bmc_canvas
+ */
+export const createBmcCanvas = async (payload: CreateBmcCanvasPayload): Promise<any> => {
+  try {
+    const response = await api.post(
+      "method/stridenex_app.entrepreneurship.doctype.venture_bmc_canvas.venture_bmc_canvas.create_bmc_canvas",
+      payload
+    );
+    const msg = response.data?.message;
+    if (msg?.data) {
+      return msg.data;
+    }
+    if (msg) {
+      return msg;
+    }
+    return response.data?.data ?? response.data;
+  } catch (error) {
+    console.error("Error creating BMC canvas:", error);
+    throw error;
   }
 };

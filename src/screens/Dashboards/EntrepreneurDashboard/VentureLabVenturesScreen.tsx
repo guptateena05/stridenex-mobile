@@ -48,7 +48,7 @@ interface VentureItem {
   id: string;
   name: string;
   sector: string;
-  stage: 'Discovery' | 'Ideation' | 'Validation' | 'Development' | 'Launch Ready';
+  stage: string;
   progress: number;
   updatedTime: string;
   description: string;
@@ -60,11 +60,19 @@ interface VentureItem {
 }
 
 const STAGE_BADGE_STYLE: Record<string, { bg: string; text: string; ring: string }> = {
-  Discovery: { bg: '#FEF3C7', text: '#B45309', ring: '#FDE68A' },
+  Discovery: { bg: '#F1F5F9', text: '#475569', ring: '#E2E8F0' },
+  Story: { bg: '#FEF3C7', text: '#B45309', ring: '#FDE68A' },
   Ideation: { bg: '#F3E8FF', text: '#6B21A8', ring: '#E9D5FF' },
   Validation: { bg: '#FEF3C7', text: '#92400E', ring: '#FDE68A' },
   Development: { bg: '#DBEAFE', text: '#1E40AF', ring: '#BFDBFE' },
+  Canvas: { bg: '#DBEAFE', text: '#1E40AF', ring: '#BFDBFE' },
+  Launch: { bg: '#DCFCE7', text: '#166534', ring: '#BBF7D0' },
   'Launch Ready': { bg: '#DCFCE7', text: '#166534', ring: '#BBF7D0' },
+};
+
+const getStageBadgeStyle = (stage?: string) => {
+  if (!stage) return { bg: '#F1F5F9', text: '#475569', ring: '#E2E8F0' };
+  return STAGE_BADGE_STYLE[stage] || { bg: '#F1F5F9', text: '#475569', ring: '#E2E8F0' };
 };
 
 // Seed / fallback ventures matching web mockData.ts
@@ -137,7 +145,7 @@ export const VentureLabVenturesScreen = () => {
   const navigation = useNavigation<any>();
 
   // Filter state
-  const [filter, setFilter] = useState<'All' | 'Discovery' | 'Ideation' | 'Validation' | 'Development' | 'Launch Ready'>('All');
+  const [filter, setFilter] = useState<string>('All');
   const [showArchived, setShowArchived] = useState(false);
 
   // Active venture ID
@@ -283,10 +291,6 @@ export const VentureLabVenturesScreen = () => {
 
   const mapApiVenture = (v: ApiVenture): VentureItem => {
     const rawStage = v.stage || 'Discovery';
-    let normalizedStage: VentureItem['stage'] = 'Discovery';
-    if (rawStage === 'Ideation' || rawStage === 'Validation' || rawStage === 'Development' || rawStage === 'Launch Ready') {
-      normalizedStage = rawStage;
-    }
 
     const teamInitials = v.student_owner
       ? [v.student_owner.split('@')[0].slice(0, 2).toUpperCase()]
@@ -296,7 +300,7 @@ export const VentureLabVenturesScreen = () => {
       id: v.name,
       name: v.venture_name || v.name,
       sector: v.industry_sector || 'Agriculture & Agro Products',
-      stage: normalizedStage,
+      stage: rawStage,
       progress: Math.round(Number(v.overall_progress || 0)),
       updatedTime: formatTimeAgo(v.modified || v.creation || v.created_on),
       description: v.tagline || `Startup venture in ${rawStage} stage.`,
@@ -339,9 +343,16 @@ export const VentureLabVenturesScreen = () => {
 
   // Filtering matching web: pool by archived, then filter by stage
   const pool = ventures.filter((v) => v.archived === showArchived);
-  const visible = pool.filter((v) => filter === 'All' || v.stage === filter);
-  const countFor = (f: 'All' | 'Discovery' | 'Ideation' | 'Validation' | 'Development' | 'Launch Ready') =>
-    pool.filter((v) => f === 'All' || v.stage === f).length;
+  const stagesFromVentures = Array.from(new Set(ventures.map((v) => v.stage))).filter(Boolean);
+  const defaultStages = ['Discovery', 'Story', 'Ideation', 'Validation', 'Development', 'Launch Ready'];
+  const allStages = Array.from(new Set([...defaultStages, ...stagesFromVentures]));
+  const filters = ['All', ...allStages];
+  const activeFilter = filters.includes(filter) ? filter : 'All';
+  const visible = pool.filter(
+    (v) => activeFilter === 'All' || v.stage?.toLowerCase() === activeFilter.toLowerCase()
+  );
+  const countFor = (f: string) =>
+    pool.filter((v) => f === 'All' || v.stage?.toLowerCase() === f.toLowerCase()).length;
   const archivedCount = ventures.filter((v) => v.archived).length;
 
   /**
@@ -370,6 +381,7 @@ export const VentureLabVenturesScreen = () => {
                 ...prev,
                 name: details.venture_name || details.name || prev.name,
                 sector: details.industry_sector || prev.sector,
+                stage: details.stage || prev.stage,
                 description: details.tagline || prev.description,
                 progress: Math.round(Number(details.overall_progress ?? prev.progress)),
                 studentOwner: details.student_owner || prev.studentOwner,
@@ -703,8 +715,8 @@ export const VentureLabVenturesScreen = () => {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.filterPillsContainer}
           >
-            {(['All', 'Discovery', 'Ideation', 'Validation', 'Development', 'Launch Ready'] as const).map((f) => {
-              const isSelected = filter === f;
+            {filters.map((f) => {
+              const isSelected = activeFilter === f;
               const count = countFor(f);
               return (
                 <TouchableOpacity
@@ -782,7 +794,7 @@ export const VentureLabVenturesScreen = () => {
             {visible.map((v) => {
               const isActive = v.id === activeVentureId;
               const isMenuOpen = activeMenuId === v.id;
-              const stageStyle = STAGE_BADGE_STYLE[v.stage] || STAGE_BADGE_STYLE.Discovery;
+              const stageStyle = getStageBadgeStyle(v.stage);
               const isProgressHigh = v.progress >= 70;
 
               return (
@@ -1341,25 +1353,23 @@ export const VentureLabVenturesScreen = () => {
                     <Text style={styles.sheetBadgeSectorText}>{detailsVenture.sector}</Text>
                   </View>
                 ) : null}
-                <View
-                  style={[
-                    styles.sheetBadgeStage,
-                    detailsVenture?.stage && STAGE_BADGE_STYLE[detailsVenture.stage]
-                      ? { backgroundColor: STAGE_BADGE_STYLE[detailsVenture.stage].bg }
-                      : null,
-                  ]}
-                >
-                  <Text
+                {detailsVenture?.stage ? (
+                  <View
                     style={[
-                      styles.sheetBadgeStageText,
-                      detailsVenture?.stage && STAGE_BADGE_STYLE[detailsVenture.stage]
-                        ? { color: STAGE_BADGE_STYLE[detailsVenture.stage].text }
-                        : null,
+                      styles.sheetBadgeStage,
+                      { backgroundColor: getStageBadgeStyle(detailsVenture.stage).bg },
                     ]}
                   >
-                    {detailsVenture?.stage}
-                  </Text>
-                </View>
+                    <Text
+                      style={[
+                        styles.sheetBadgeStageText,
+                        { color: getStageBadgeStyle(detailsVenture.stage).text },
+                      ]}
+                    >
+                      {detailsVenture.stage}
+                    </Text>
+                  </View>
+                ) : null}
               </View>
 
               {/* Description Section */}
