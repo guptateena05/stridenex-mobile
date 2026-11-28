@@ -4,6 +4,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import RootNavigator from '@/navigation/RootNavigator';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { IndustryProvider } from '@/context/IndustryContext';
+import { ToastProvider } from '@/context/ToastContext';
 import {
   initializePushNotifications,
   setupForegroundListener,
@@ -36,7 +37,9 @@ const App = () => {
     <SafeAreaProvider>
       <AuthProvider>
         <IndustryProvider>
-          <AppContent />
+          <ToastProvider>
+            <AppContent />
+          </ToastProvider>
         </IndustryProvider>
       </AuthProvider>
     </SafeAreaProvider>

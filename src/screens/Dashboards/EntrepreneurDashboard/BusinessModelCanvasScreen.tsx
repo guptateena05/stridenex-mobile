@@ -34,6 +34,7 @@ import {
   Check,
   Info
 } from 'lucide-react-native';
+import { useToast } from '../../../context/ToastContext';
 
 // Blocks in story order matching HTML
 interface BlockConfig {
@@ -165,6 +166,7 @@ const INITIAL_DAIRY_DATA: Record<string, string[]> = {
 export const BusinessModelCanvasScreen = () => {
   const insets = useSafeAreaInsets();
   const route = useRoute<any>();
+  const { showToast } = useToast();
 
   // Available ventures for selector
   const [ventures, setVentures] = useState(['DairyConnect', 'SkillBridge AI', 'EcoPack Solutions']);
@@ -189,9 +191,6 @@ export const BusinessModelCanvasScreen = () => {
 
   // Highlighted block for "Replay story" animation
   const [replayHighlightedId, setReplayHighlightedId] = useState<string | null>(null);
-
-  // Toast state
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const loadCanvasDataFromParamsOrStorage = useCallback(async () => {
     try {
@@ -257,13 +256,6 @@ export const BusinessModelCanvasScreen = () => {
       loadCanvasDataFromParamsOrStorage();
     }, [loadCanvasDataFromParamsOrStorage])
   );
-
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage(null);
-    }, 2500);
-  };
 
   // Canvas completeness % matching HTML: Math.round(B.reduce((a,b)=>a+Math.min(d[b.id].length,3)/3,0)/9*100)
   const completeness = useMemo(() => {
@@ -650,14 +642,6 @@ export const BusinessModelCanvasScreen = () => {
           </View>
         </View>
       </ScrollView>
-
-      {/* Floating Toast */}
-      {toastMessage && (
-        <View style={styles.toastContainer}>
-          <Check size={16} color="#FFFFFF" strokeWidth={2.5} style={{ marginRight: 6 }} />
-          <Text style={styles.toastText}>{toastMessage}</Text>
-        </View>
-      )}
 
       {/* Block Edit Panel (Slide-over Modal matching HTML) */}
       <Modal

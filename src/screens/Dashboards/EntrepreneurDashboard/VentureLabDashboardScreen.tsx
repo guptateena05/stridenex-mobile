@@ -43,6 +43,7 @@ import {
   MasterPagination,
   ApiVenture,
 } from '../../../api/venture.services';
+import { useToast } from '../../../context/ToastContext';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -98,6 +99,7 @@ const getStageBadgeColors = (stage?: string) => {
 export const VentureLabDashboardScreen = ({ route }: any) => {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
+  const { showToast } = useToast();
 
   // User state
   const [firstName, setFirstName] = useState<string>('Founder');
@@ -263,6 +265,11 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
     return ventures.find((v) => v.id === activeVentureId) || ventures[0] || null;
   }, [ventures, activeVentureId]);
 
+  // Ordered active ventures matching web: active venture first, then remaining
+  const orderedVentures = useMemo(() => {
+    return [...ventures].sort((a, b) => (a.id === activeVentureId ? -1 : b.id === activeVentureId ? 1 : 0));
+  }, [ventures, activeVentureId]);
+
   // Overall average progress across active ventures
   const avgProgress = useMemo(() => {
     if (ventures.length === 0) return 0;
@@ -270,28 +277,92 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
     return Math.round(total / ventures.length);
   }, [ventures]);
 
+  // Dynamic Startup Journey steps matching web utils.ts journeySteps()
+  const computedJourney = useMemo(() => {
+    if (!activeVenture) {
+      return {
+        completedCount: 0,
+        steps: [
+          { key: 'discover', title: '1. Discover Your Idea', desc: 'Capture the problem, audience and solution.', status: 'In Progress', screen: 'Discovery' },
+          { key: 'model', title: '2. Define Business Model', desc: 'Fill all 9 blocks of the canvas.', status: 'Upcoming', screen: 'Canvas' },
+          { key: 'execution', title: '3. Execution Roadmap', desc: 'Work through milestones and tasks.', status: 'Upcoming', screen: 'Execution' },
+          { key: 'team', title: '4. Team & Collaboration', desc: 'Bring co-founders and mentors on board.', status: 'Upcoming', screen: 'Team' },
+        ],
+      };
+    }
+
+    const st = activeVenture.stage || 'Discovery';
+    const p = activeVenture.progress || 0;
+
+    const discoveryDone = st !== 'Discovery' || p >= 20;
+    const canvasDone = ['Validation', 'Development', 'Canvas', 'Launch', 'Launch Ready'].includes(st) || p >= 50;
+    const roadmapDone = ['Launch', 'Launch Ready'].includes(st) || (completedMilestonesCount > 0 && p >= 80);
+    const teamDone = p >= 90;
+
+    const flags = [discoveryDone, canvasDone, roadmapDone, teamDone];
+    let blocked = false;
+
+    const base = [
+      { key: 'discover', title: '1. Discover Your Idea', desc: 'Capture the problem, audience and solution.', screen: 'Discovery' },
+      { key: 'model', title: '2. Define Business Model', desc: 'Fill all 9 blocks of the canvas.', screen: 'Canvas' },
+      { key: 'execution', title: '3. Execution Roadmap', desc: 'Work through milestones and tasks.', screen: 'Execution' },
+      { key: 'team', title: '4. Team & Collaboration', desc: 'Bring co-founders and mentors on board.', screen: 'Team' },
+    ];
+
+    let completedCount = 0;
+    const steps = base.map((item, i) => {
+      if (flags[i]) {
+        completedCount++;
+        return { ...item, status: 'Completed' };
+      }
+      if (!blocked) {
+        blocked = true;
+        return { ...item, status: 'In Progress' };
+      }
+      return { ...item, status: 'Upcoming' };
+    });
+
+    return { completedCount, steps };
+  }, [activeVenture, completedMilestonesCount]);
+
   // Switch active venture
   const handleSelectVenture = async (venture: VentureItem) => {
     setShowVenturePicker(false);
     setActiveVentureId(venture.id);
     await AsyncStorage.setItem('activeVentureId', venture.id);
     await AsyncStorage.setItem('activeVentureName', venture.name);
+    showToast(`Active venture: "${venture.name}"`, 'info');
   };
 
-  // Open venture: sets active and navigates to Idea Discovery
+  // Open venture: matches web openVenture - lands the founder on their journey step in progress
   const handleOpenVenture = async (venture: VentureItem) => {
     setActiveVentureId(venture.id);
     await AsyncStorage.setItem('activeVentureId', venture.id);
     await AsyncStorage.setItem('activeVentureName', venture.name);
+    showToast(`Active venture: "${venture.name}"`, 'info');
 
+    const st = venture.stage || 'Discovery';
+    const p = venture.progress || 0;
     const parent = navigation.getParent();
+
+    let targetScreen = 'Discovery';
+    if (st === 'Discovery' && p < 20) {
+      targetScreen = 'Discovery';
+    } else if (['Story', 'Ideation', 'Discovery'].includes(st) && p < 50) {
+      targetScreen = 'Canvas';
+    } else if (['Validation', 'Development'].includes(st) && p < 80) {
+      targetScreen = 'Execution';
+    } else {
+      targetScreen = 'Team';
+    }
+
     if (parent) {
       parent.navigate('ModuleTabs', {
-        screen: 'Discovery',
+        screen: targetScreen,
         params: { ventureId: venture.id, ventureName: venture.name },
       });
     } else {
-      navigation.navigate('Discovery', {
+      navigation.navigate(targetScreen, {
         ventureId: venture.id,
         ventureName: venture.name,
       });
@@ -345,7 +416,7 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
       setNewVentureSector('Agriculture & Agro Products');
       setNewVentureDesc('');
       setShowCreateModal(false);
-      Alert.alert('Venture Created', `${name} has been added to your active ventures.`);
+      showToast(`Venture "${name}" created successfully`, 'success');
       loadVentures();
 
       // Redirect user directly to Idea Discovery when newly created
@@ -363,7 +434,7 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
       }
     } catch (err) {
       console.error('Create venture error:', err);
-      Alert.alert('Error', 'Could not create venture. Please try again.');
+      showToast('Could not create venture. Please try again.', 'error');
     } finally {
       setSubmitting(false);
     }
@@ -551,95 +622,117 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
             </TouchableOpacity>
           </View>
 
-          {/* Venture Card(s) matching Web VentureCard.tsx */}
-          {activeVenture ? (
-            <View style={styles.ventureCard}>
-              <View style={styles.ventureCardHeader}>
-                {/* Initials Badge */}
-                <View style={styles.ventureInitialsBox}>
-                  <Text style={styles.ventureInitialsText}>
-                    {activeVenture.name.trim().charAt(0).toUpperCase()}
-                  </Text>
-                </View>
+          {/* Venture Card(s) matching Web OverviewView: lists all active ventures with active first */}
+          {orderedVentures.length > 0 ? (
+            <View style={{ gap: 14 }}>
+              {orderedVentures.map((v) => {
+                const isActive = v.id === activeVentureId;
+                const stageColors = getStageBadgeColors(v.stage);
+                const isProgressHigh = v.progress >= 70;
+                const ownerInitials = (v.studentOwner || firstName || 'ST').substring(0, 2).toUpperCase();
 
-                {/* Title & ACTIVE tag */}
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <View style={styles.ventureTitleRow}>
-                    <Text style={styles.ventureNameText} numberOfLines={1}>
-                      {activeVenture.name}
-                    </Text>
-                    <Text style={styles.activeLabel}>ACTIVE</Text>
-                  </View>
-
-                  {/* Sector & Stage Badges */}
-                  <View style={styles.tagRow}>
-                    {activeVenture.sector ? (
-                      <View style={styles.sectorBadge}>
-                        <Text style={styles.sectorBadgeText}>{activeVenture.sector}</Text>
+                return (
+                  <View
+                    key={v.id}
+                    style={[
+                      styles.ventureCard,
+                      isActive && { borderColor: '#0F0FBD', borderWidth: 1.5 },
+                    ]}
+                  >
+                    <View style={styles.ventureCardHeader}>
+                      {/* Initials Badge */}
+                      <View style={styles.ventureInitialsBox}>
+                        <Text style={styles.ventureInitialsText}>
+                          {v.name.trim().charAt(0).toUpperCase()}
+                        </Text>
                       </View>
-                    ) : null}
-                    <View style={[styles.stageBadge, { backgroundColor: getStageBadgeColors(activeVenture.stage).bg }]}>
-                      <Text style={[styles.stageBadgeText, { color: getStageBadgeColors(activeVenture.stage).text }]}>
-                        {activeVenture.stage}
+
+                      {/* Title & ACTIVE tag */}
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <View style={styles.ventureTitleRow}>
+                          <Text style={styles.ventureNameText} numberOfLines={1}>
+                            {v.name}
+                          </Text>
+                          {isActive && <Text style={styles.activeLabel}>ACTIVE</Text>}
+                        </View>
+
+                        {/* Sector & Stage Badges */}
+                        <View style={styles.tagRow}>
+                          {v.sector ? (
+                            <View style={styles.sectorBadge}>
+                              <Text style={styles.sectorBadgeText}>{v.sector}</Text>
+                            </View>
+                          ) : null}
+                          <View style={[styles.stageBadge, { backgroundColor: stageColors.bg }]}>
+                            <Text style={[styles.stageBadgeText, { color: stageColors.text }]}>
+                              {v.stage}
+                            </Text>
+                          </View>
+                        </View>
+                      </View>
+                    </View>
+
+                    {/* Tagline / Description */}
+                    <Text style={styles.ventureDescText} numberOfLines={2}>
+                      {v.description || 'No tagline yet — add one from Edit details.'}
+                    </Text>
+
+                    {/* Venture Progress Bar */}
+                    <View style={styles.progressContainer}>
+                      <View style={styles.progressHeaderRow}>
+                        <Text style={styles.progressLabelText}>Venture progress</Text>
+                        <Text style={styles.progressValueText}>{v.progress}%</Text>
+                      </View>
+                      <View style={styles.progressBarTrack}>
+                        <View
+                          style={[
+                            styles.progressBarFill,
+                            {
+                              width: `${Math.max(v.progress, 0)}%`,
+                              backgroundColor: isProgressHigh ? '#10B981' : '#0F0FBD',
+                            },
+                          ]}
+                        />
+                      </View>
+                    </View>
+
+                    {/* Next Milestone Box matching Web */}
+                    <View style={styles.nextMilestoneBox}>
+                      <Flag size={14} color="#EA580C" style={{ marginTop: 1 }} />
+                      <Text style={styles.nextMilestoneText} numberOfLines={1}>
+                        {v.progress >= 100 ? (
+                          'All milestones complete 🎉'
+                        ) : (
+                          <>Next: <Text style={{ fontWeight: '700' }}>{v.stage === 'Discovery' ? 'Problem & Audience' : v.stage === 'Story' ? 'Business Model Canvas' : 'Milestone Roadmap'}</Text> · Week 1</>
+                        )}
                       </Text>
                     </View>
+
+                    {/* Card Footer: Updated time + Owner initials circle + Open Venture button */}
+                    <View style={styles.ventureCardFooter}>
+                      <View style={styles.updatedTimeRow}>
+                        <Calendar size={13} color="#64748B" />
+                        <Text style={styles.updatedTimeText}>{v.updatedTime}</Text>
+                      </View>
+
+                      <View style={styles.footerRightRow}>
+                        <View style={styles.ownerAvatarCircle}>
+                          <Text style={styles.ownerAvatarText}>{ownerInitials}</Text>
+                        </View>
+
+                        <TouchableOpacity
+                          style={[styles.openVentureBtn, !isActive && { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#CBD5E1' }]}
+                          onPress={() => handleOpenVenture(v)}
+                          activeOpacity={0.85}
+                        >
+                          <Text style={[styles.openVentureBtnText, !isActive && { color: '#0F172A' }]}>Open Venture</Text>
+                          <ArrowRight size={14} color={isActive ? '#FFFFFF' : '#0F172A'} />
+                        </TouchableOpacity>
+                      </View>
+                    </View>
                   </View>
-                </View>
-              </View>
-
-              {/* Tagline / Description */}
-              <Text style={styles.ventureDescText} numberOfLines={2}>
-                {activeVenture.description || 'No tagline yet — add one from Edit details.'}
-              </Text>
-
-              {/* Venture Progress Bar */}
-              <View style={styles.progressContainer}>
-                <View style={styles.progressHeaderRow}>
-                  <Text style={styles.progressLabelText}>Venture progress</Text>
-                  <Text style={styles.progressValueText}>{activeVenture.progress}%</Text>
-                </View>
-                <View style={styles.progressBarTrack}>
-                  <View
-                    style={[
-                      styles.progressBarFill,
-                      { width: `${Math.max(activeVenture.progress, 0)}%` },
-                    ]}
-                  />
-                </View>
-              </View>
-
-              {/* Next Milestone Box matching Web */}
-              <View style={styles.nextMilestoneBox}>
-                <Flag size={14} color="#EA580C" style={{ marginTop: 1 }} />
-                <Text style={styles.nextMilestoneText} numberOfLines={1}>
-                  Next: <Text style={{ fontWeight: '700' }}>Assumption Mapping</Text> · Week 1
-                </Text>
-              </View>
-
-              {/* Card Footer: Updated time + Owner initials circle + Open Venture button */}
-              <View style={styles.ventureCardFooter}>
-                <View style={styles.updatedTimeRow}>
-                  <Calendar size={13} color="#64748B" />
-                  <Text style={styles.updatedTimeText}>{activeVenture.updatedTime}</Text>
-                </View>
-
-                <View style={styles.footerRightRow}>
-                  <View style={styles.ownerAvatarCircle}>
-                    <Text style={styles.ownerAvatarText}>
-                      {(activeVenture.studentOwner || firstName || 'ST').substring(0, 2).toUpperCase()}
-                    </Text>
-                  </View>
-
-                  <TouchableOpacity
-                    style={styles.openVentureBtn}
-                    onPress={() => handleOpenVenture(activeVenture)}
-                    activeOpacity={0.85}
-                  >
-                    <Text style={styles.openVentureBtnText}>Open Venture</Text>
-                    <ArrowRight size={14} color="#FFFFFF" />
-                  </TouchableOpacity>
-                </View>
-              </View>
+                );
+              })}
             </View>
           ) : (
             <View style={styles.emptyCard}>
@@ -656,126 +749,86 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
               <Text style={styles.journeySubtitle}>{activeVenture?.name || 'Venture'}</Text>
             </View>
             <View style={styles.journeyProgressBadge}>
-              <Text style={styles.journeyProgressBadgeText}>0/4</Text>
+              <Text style={styles.journeyProgressBadgeText}>{computedJourney.completedCount}/4</Text>
             </View>
           </View>
 
           {/* 4 Sequential Steps */}
           <View style={styles.journeyStepper}>
-            {/* Step 1: Discover Your Idea */}
-            <TouchableOpacity
-              style={styles.journeyStepRow}
-              onPress={() => {
-                const parent = navigation.getParent();
-                if (parent) parent.navigate('ModuleTabs', { screen: 'Discovery' });
-                else navigation.navigate('Discovery');
-              }}
-              activeOpacity={0.7}
-            >
-              <View style={styles.journeyTimelineCol}>
-                <View style={styles.journeyDotActive}>
-                  <Loader size={14} color="#FFFFFF" />
-                </View>
-                <View style={styles.journeyLine} />
-              </View>
-              <View style={styles.journeyStepContent}>
-                <View style={styles.journeyStepTextCol}>
-                  <Text style={styles.journeyStepTitle}>1. Discover Your Idea</Text>
-                  <Text style={styles.journeyStepDesc}>
-                    Capture the problem, audience and solution.
-                  </Text>
-                  <View style={styles.inProgressBadge}>
-                    <Text style={styles.inProgressBadgeText}>In Progress</Text>
-                  </View>
-                </View>
-                <ChevronRight size={16} color="#94A3B8" />
-              </View>
-            </TouchableOpacity>
+            {computedJourney.steps.map((step, idx) => {
+              const isLast = idx === computedJourney.steps.length - 1;
+              const isDone = step.status === 'Completed';
+              const isInProgress = step.status === 'In Progress';
 
-            {/* Step 2: Define Business Model */}
-            <TouchableOpacity
-              style={styles.journeyStepRow}
-              onPress={() => {
-                const parent = navigation.getParent();
-                if (parent) parent.navigate('ModuleTabs', { screen: 'Canvas' });
-                else navigation.navigate('Canvas');
-              }}
-              activeOpacity={0.7}
-            >
-              <View style={styles.journeyTimelineCol}>
-                <View style={styles.journeyDotUpcoming}>
-                  <Circle size={8} color="#94A3B8" />
-                </View>
-                <View style={styles.journeyLine} />
-              </View>
-              <View style={styles.journeyStepContent}>
-                <View style={styles.journeyStepTextCol}>
-                  <Text style={styles.journeyStepTitle}>2. Define Business Model</Text>
-                  <Text style={styles.journeyStepDesc}>Fill all 9 blocks of the canvas.</Text>
-                  <View style={styles.upcomingBadge}>
-                    <Text style={styles.upcomingBadgeText}>Upcoming</Text>
+              return (
+                <TouchableOpacity
+                  key={step.key}
+                  style={[styles.journeyStepRow, isLast && { paddingBottom: 0 }]}
+                  onPress={() => {
+                    const parent = navigation.getParent();
+                    if (parent) parent.navigate('ModuleTabs', { screen: step.screen });
+                    else navigation.navigate(step.screen);
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <View style={styles.journeyTimelineCol}>
+                    <View
+                      style={[
+                        isDone
+                          ? styles.journeyDotDone
+                          : isInProgress
+                          ? styles.journeyDotActive
+                          : styles.journeyDotUpcoming,
+                      ]}
+                    >
+                      {isDone ? (
+                        <Check size={14} color="#FFFFFF" strokeWidth={3} />
+                      ) : isInProgress ? (
+                        <Loader size={14} color="#FFFFFF" />
+                      ) : (
+                        <Circle size={8} color="#94A3B8" />
+                      )}
+                    </View>
+                    {!isLast && (
+                      <View
+                        style={[
+                          styles.journeyLine,
+                          isDone && { backgroundColor: '#10B981' },
+                        ]}
+                      />
+                    )}
                   </View>
-                </View>
-                <ChevronRight size={16} color="#94A3B8" />
-              </View>
-            </TouchableOpacity>
-
-            {/* Step 3: Execution Roadmap */}
-            <TouchableOpacity
-              style={styles.journeyStepRow}
-              onPress={() => {
-                const parent = navigation.getParent();
-                if (parent) parent.navigate('ModuleTabs', { screen: 'Execution' });
-                else navigation.navigate('Execution');
-              }}
-              activeOpacity={0.7}
-            >
-              <View style={styles.journeyTimelineCol}>
-                <View style={styles.journeyDotUpcoming}>
-                  <Circle size={8} color="#94A3B8" />
-                </View>
-                <View style={styles.journeyLine} />
-              </View>
-              <View style={styles.journeyStepContent}>
-                <View style={styles.journeyStepTextCol}>
-                  <Text style={styles.journeyStepTitle}>3. Execution Roadmap</Text>
-                  <Text style={styles.journeyStepDesc}>Work through milestones and tasks.</Text>
-                  <View style={styles.upcomingBadge}>
-                    <Text style={styles.upcomingBadgeText}>Upcoming</Text>
+                  <View style={styles.journeyStepContent}>
+                    <View style={styles.journeyStepTextCol}>
+                      <Text style={styles.journeyStepTitle}>{step.title}</Text>
+                      <Text style={styles.journeyStepDesc}>{step.desc}</Text>
+                      <View
+                        style={
+                          isDone
+                            ? styles.completedBadge
+                            : isInProgress
+                            ? styles.inProgressBadge
+                            : styles.upcomingBadge
+                        }
+                      >
+                        <Text
+                          style={
+                            isDone
+                              ? styles.completedBadgeText
+                              : isInProgress
+                              ? styles.inProgressBadgeText
+                              : styles.upcomingBadgeText
+                          }
+                        >
+                          {step.status}
+                        </Text>
+                      </View>
+                    </View>
+                    <ChevronRight size={16} color="#94A3B8" />
                   </View>
-                </View>
-                <ChevronRight size={16} color="#94A3B8" />
-              </View>
-            </TouchableOpacity>
-
-            {/* Step 4: Team & Collaboration */}
-            <TouchableOpacity
-              style={[styles.journeyStepRow, { paddingBottom: 0 }]}
-              onPress={() => {
-                const parent = navigation.getParent();
-                if (parent) parent.navigate('ModuleTabs', { screen: 'Team' });
-                else navigation.navigate('Team');
-              }}
-              activeOpacity={0.7}
-            >
-              <View style={styles.journeyTimelineCol}>
-                <View style={styles.journeyDotUpcoming}>
-                  <Circle size={8} color="#94A3B8" />
-                </View>
-              </View>
-              <View style={styles.journeyStepContent}>
-                <View style={styles.journeyStepTextCol}>
-                  <Text style={styles.journeyStepTitle}>4. Team & Collaboration</Text>
-                  <Text style={styles.journeyStepDesc}>
-                    Bring co-founders and mentors on board.
-                  </Text>
-                  <View style={styles.upcomingBadge}>
-                    <Text style={styles.upcomingBadgeText}>Upcoming</Text>
-                  </View>
-                </View>
-                <ChevronRight size={16} color="#94A3B8" />
-              </View>
-            </TouchableOpacity>
+                </TouchableOpacity>
+              );
+            })}
           </View>
         </View>
       </ScrollView>
@@ -1506,6 +1559,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  journeyDotDone: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#10B981',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   journeyDotUpcoming: {
     width: 28,
     height: 28,
@@ -1558,6 +1619,19 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     color: '#92400E',
+  },
+  completedBadge: {
+    backgroundColor: '#ECFDF5',
+    alignSelf: 'flex-start',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    marginTop: 4,
+  },
+  completedBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#047857',
   },
   upcomingBadge: {
     backgroundColor: '#F1F5F9',

@@ -252,6 +252,21 @@ export const StudentDrawerNavigator = () => {
         }}
       />
       <Drawer.Screen
+        name="Events"
+        component={StudentEventsScreen}
+        options={{
+          drawerIcon: ({ color, size }) => <Calendar color={color} size={size} />,
+        }}
+      />
+
+      <Drawer.Screen
+        name="Plans"
+        component={StudentPlansScreen}
+        options={{
+          drawerIcon: ({ color, size }) => <BookOpen color={color} size={size} />
+        }}
+      />
+      <Drawer.Screen
         name="VentureLab"
         component={EntrepreneurDrawerNavigator}
         options={{
@@ -265,21 +280,6 @@ export const StudentDrawerNavigator = () => {
         options={{
           headerShown: false,
           drawerItemStyle: { display: 'none' }
-        }}
-      />
-      <Drawer.Screen
-        name="Events"
-        component={StudentEventsScreen}
-        options={{
-          drawerIcon: ({ color, size }) => <Calendar color={color} size={size} />,
-        }}
-      />
-
-      <Drawer.Screen
-        name="Plans"
-        component={StudentPlansScreen}
-        options={{
-          drawerIcon: ({ color, size }) => <BookOpen color={color} size={size} />
         }}
       />
       <Drawer.Screen

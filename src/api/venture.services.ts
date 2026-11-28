@@ -517,16 +517,33 @@ export const getStoryChapters = async (): Promise<ApiStoryChapter[]> => {
       "method/stridenex_app.entrepreneurship.doctype.venture_story_chapter.venture_story_chapter.get_story_chapters"
     );
     const msg = response.data?.message;
+    let rawRows: ApiStoryChapter[] = [];
     if (msg?.data && Array.isArray(msg.data)) {
-      return msg.data;
+      rawRows = msg.data;
+    } else if (Array.isArray(msg)) {
+      rawRows = msg;
+    } else if (response.data?.data && Array.isArray(response.data.data)) {
+      rawRows = response.data.data;
     }
-    if (Array.isArray(msg)) {
-      return msg;
-    }
-    if (response.data?.data && Array.isArray(response.data.data)) {
-      return response.data.data;
-    }
-    return [];
+
+    const BMC_ORDER = [
+      'Customer Segments',
+      'Value Propositions',
+      'Channels',
+      'Customer Relationships',
+      'Revenue Streams',
+      'Key Resources',
+      'Key Activities',
+      'Key Partnerships',
+      'Cost Structure',
+    ];
+    const rank = (c: ApiStoryChapter) => {
+      const idx = BMC_ORDER.findIndex((o) =>
+        (c.mapped_bmc_block || '').toLowerCase().includes(o.toLowerCase())
+      );
+      return idx >= 0 ? idx : BMC_ORDER.length;
+    };
+    return [...rawRows].sort((a, b) => rank(a) - rank(b) || a.chapter_number - b.chapter_number);
   } catch (error) {
     console.warn("Error fetching story chapters:", error);
     return [];

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -48,6 +48,7 @@ import {
   CanvasPayloadItem,
   CreateBmcCanvasPayload,
 } from '../../../api/venture.services';
+import { useToast } from '../../../context/ToastContext';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -269,15 +270,50 @@ export const mapBmcBlockNameToId = (name: string): BmcBlockId => {
   return 'cs';
 };
 
+export interface ChapterDraft {
+  points: string[];
+  rowName?: string;
+}
+export type ChapterDrafts = Record<string, ChapterDraft>;
+
+export function parseChips(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const v = JSON.parse(raw);
+    if (Array.isArray(v)) return v.filter((x): x is string => typeof x === 'string');
+  } catch {
+    try {
+      const v = JSON.parse(raw.replace(/'/g, '"'));
+      if (Array.isArray(v)) return v.filter((x): x is string => typeof x === 'string');
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+export function pointsFrom(row: any): string[] {
+  if (!row) return [];
+  const items = parseChips(row.selected_chips).map((c) => c.trim()).filter(Boolean);
+  if (items.length) return items;
+  return (row.student_answer ?? '').split(/;|\n/).map((l: string) => l.trim()).filter(Boolean);
+}
+
+export function draftsFrom(chapters: ApiStoryChapter[], rows: any[]): ChapterDrafts {
+  const out: ChapterDrafts = {};
+  for (const ch of chapters) {
+    const row =
+      rows.find((r) => r.chapter_ref === ch.name) ??
+      rows.find((r) => r.chapter_number === ch.chapter_number);
+    out[ch.name] = row ? { points: pointsFrom(row), rowName: row.name } : { points: [] };
+  }
+  return out;
+}
+
 export const parseChoiceChips = (chips: string | string[]): string[] => {
   if (Array.isArray(chips)) return chips;
   if (typeof chips === 'string') {
-    try {
-      const parsed = JSON.parse(chips);
-      if (Array.isArray(parsed)) return parsed;
-    } catch {
-      return chips.split(',').map((s) => s.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
-    }
+    return parseChips(chips);
   }
   return [];
 };
@@ -479,6 +515,7 @@ const getStageTagStyles = (stage?: string) => {
 export const IdeaDiscoveryScreen = ({ route }: any) => {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
+  const { showToast } = useToast();
 
   // Active venture info
   const [ventureList, setVentureList] = useState<ApiVenture[]>([]);
@@ -491,47 +528,47 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
   const [submittingCanvas, setSubmittingCanvas] = useState<boolean>(false);
 
   // Story Chapters from API
-  const [storyChapters, setStoryChapters] = useState<ApiStoryChapter[]>(DEFAULT_STORY_CHAPTERS);
-  const [loadingChapters, setLoadingChapters] = useState<boolean>(false);
+  const [storyChapters, setStoryChapters] = useState<ApiStoryChapter[]>([]);
+  const [loadingChapters, setLoadingChapters] = useState<boolean>(true);
 
-  // Discovery State
-  const [blocksData, setBlocksData] = useState<Record<BmcBlockId, string[]>>({
-    cs: [],
-    vp: [],
-    ch: [],
-    cr: [],
-    rs: [],
-    kr: [],
-    ka: [],
-    kp: [],
-    co: [],
-  });
-
-  // Selected Choice Chips tracked per block
-  const [selectedChipsByBlock, setSelectedChipsByBlock] = useState<Record<BmcBlockId, string[]>>({
-    cs: [],
-    vp: [],
-    ch: [],
-    cr: [],
-    rs: [],
-    kr: [],
-    ka: [],
-    kp: [],
-    co: [],
-  });
+  // Chapter Drafts keyed by chapter name ("VSC-1", "VSC-2", etc.) matching web useDiscoveryStory.ts
+  const [chapterDrafts, setChapterDrafts] = useState<ChapterDrafts>({});
 
   // Wizard state (1-based: Step 1 .. totalChapters, totalChapters + 1 = Finish)
   const [wizardOpen, setWizardOpen] = useState(false);
   const [wizardStep, setWizardStep] = useState(1);
   const [itemDraft, setItemDraft] = useState('');
 
-  // Storage key based on venture id
-  const storageKey = useMemo(() => {
-    return currentVentureId ? `@stridenex_discovery_${currentVentureId}` : '';
-  }, [currentVentureId]);
+  // Derived blocksData for Canvas preview & Full Story matching web
+  const blocksData: Record<BmcBlockId, string[]> = useMemo(() => {
+    const res = createEmptyBlocks();
+    storyChapters.forEach((ch) => {
+      const bId = mapBmcBlockNameToId(ch.mapped_bmc_block);
+      const points = chapterDrafts[ch.name]?.points || [];
+      if (bId && points.length > 0) {
+        res[bId] = [...new Set([...res[bId], ...points])];
+      }
+    });
+    return res;
+  }, [storyChapters, chapterDrafts]);
 
-  // Load venture answers from backend and sync with local storage
-  const loadVentureAnswers = useCallback(async (activeId: string) => {
+  // Derived item counts per BMC block for LiveCanvasPreview matching web line 91
+  const itemCounts: Record<BmcBlockId, number> = useMemo(() => {
+    const res: Record<BmcBlockId, number> = { cs: 0, vp: 0, ch: 0, cr: 0, rs: 0, kr: 0, ka: 0, kp: 0, co: 0 };
+    storyChapters.forEach((ch) => {
+      const bId = mapBmcBlockNameToId(ch.mapped_bmc_block);
+      if (bId) {
+        res[bId] += (chapterDrafts[ch.name]?.points.length || 0);
+      }
+    });
+    return res;
+  }, [storyChapters, chapterDrafts]);
+
+  const storyChaptersRef = useRef<ApiStoryChapter[]>([]);
+  const isFetchingRef = useRef<boolean>(false);
+
+  // Load venture answers from backend matching web useDiscoveryStory.ts
+  const loadVentureAnswers = useCallback(async (activeId: string, chapters?: ApiStoryChapter[]) => {
     if (!activeId) return;
 
     try {
@@ -542,167 +579,76 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
         if (details.industry_sector) setCurrentVentureSector(details.industry_sector);
         if (details.stage) setCurrentVentureStage(details.stage);
 
-        if (Array.isArray(details.story_answers) && details.story_answers.length > 0) {
-          const loadedBlocks: Record<BmcBlockId, string[]> = createEmptyBlocks();
-          const loadedChips: Record<BmcBlockId, string[]> = createEmptyBlocks();
-
-          details.story_answers.forEach((ans: any) => {
-            const bId = mapBmcBlockNameToId(ans.mapped_bmc_block);
-            if (ans.student_answer) {
-              const parts = ans.student_answer.split(',').map((s: string) => s.trim()).filter(Boolean);
-              loadedBlocks[bId] = [...new Set([...(loadedBlocks[bId] || []), ...parts])];
-            }
-            if (ans.selected_chips) {
-              const chips = parseChoiceChips(ans.selected_chips);
-              loadedChips[bId] = [...new Set([...(loadedChips[bId] || []), ...chips])];
-              loadedBlocks[bId] = [...new Set([...(loadedBlocks[bId] || []), ...chips])];
-            }
-          });
-
-          setBlocksData(loadedBlocks);
-          setSelectedChipsByBlock(loadedChips);
-
-          // Update local cache for this specific venture
-          await AsyncStorage.setItem(
-            `@stridenex_discovery_${activeId}`,
-            JSON.stringify({ blocks: loadedBlocks, selectedChips: loadedChips })
-          );
-          return;
-        }
+        const rows = Array.isArray(details.story_answers) ? details.story_answers : [];
+        const chList =
+          chapters && chapters.length > 0
+            ? chapters
+            : storyChaptersRef.current.length > 0
+            ? storyChaptersRef.current
+            : DEFAULT_STORY_CHAPTERS;
+        const initialDrafts = draftsFrom(chList, rows);
+        setChapterDrafts(initialDrafts);
       }
     } catch (detailErr) {
       console.log('Error fetching active venture details:', detailErr);
+      setChapterDrafts({});
     }
-
-    // If backend has no answers for this venture (e.g. newly created venture):
-    // Check if there is local draft storage specifically for this venture
-    try {
-      const raw = await AsyncStorage.getItem(`@stridenex_discovery_${activeId}`);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed.blocks && Object.values(parsed.blocks).some((arr: any) => Array.isArray(arr) && arr.length > 0)) {
-          setBlocksData(parsed.blocks);
-          setSelectedChipsByBlock(parsed.selectedChips || createEmptyBlocks());
-          return;
-        }
-      }
-    } catch (err) {
-      // ignore
-    }
-
-    // Brand new venture with no answers -> Reset to completely empty!
-    setBlocksData(createEmptyBlocks());
-    setSelectedChipsByBlock(createEmptyBlocks());
   }, []);
 
-  // Load ventures and active venture
-  const loadActiveVenture = useCallback(async () => {
-    try {
-      const storedId = (route?.params?.ventureId) || (await AsyncStorage.getItem('activeVentureId'));
-      const storedName = (route?.params?.ventureName) || (await AsyncStorage.getItem('activeVentureName'));
-      if (storedId) setCurrentVentureId(storedId);
-      if (storedName) setCurrentVentureName(storedName);
+  const targetVentureId = route?.params?.ventureId;
+  const targetVentureName = route?.params?.ventureName;
 
-      const resp = await getVentures();
-      let matchedVenture: ApiVenture | undefined;
+  // Load active venture and story chapters in parallel
+  const loadActiveVentureAndChapters = useCallback(async () => {
+    if (isFetchingRef.current) return;
+    isFetchingRef.current = true;
+    try {
+      setLoadingChapters(true);
+      const [resp, chapters] = await Promise.all([
+        getVentures(),
+        getStoryChapters(),
+      ]);
+
+      const chList = (Array.isArray(chapters) && chapters.length > 0) ? chapters : DEFAULT_STORY_CHAPTERS;
+      storyChaptersRef.current = chList;
+      setStoryChapters(chList);
+
+      let targetId = targetVentureId || (await AsyncStorage.getItem('activeVentureId'));
+      let targetName = targetVentureName || (await AsyncStorage.getItem('activeVentureName'));
 
       if (Array.isArray(resp) && resp.length > 0) {
         setVentureList(resp);
-        matchedVenture = resp.find((v: ApiVenture) => v.name === storedId);
-        if (matchedVenture) {
-          setCurrentVentureName(matchedVenture.venture_name || matchedVenture.name);
-          setCurrentVentureStage(matchedVenture.stage || 'Story');
-          if (matchedVenture.tagline) setCurrentVentureTagline(matchedVenture.tagline);
-          if (matchedVenture.industry_sector) setCurrentVentureSector(matchedVenture.industry_sector);
-        } else {
-          const first = resp[0];
-          matchedVenture = first;
-          setCurrentVentureId(first.name);
-          setCurrentVentureName(first.venture_name || first.name);
-          setCurrentVentureStage(first.stage || 'Story');
-          if (first.tagline) setCurrentVentureTagline(first.tagline);
-          if (first.industry_sector) setCurrentVentureSector(first.industry_sector);
-          await AsyncStorage.setItem('activeVentureId', first.name);
-          await AsyncStorage.setItem('activeVentureName', first.venture_name || first.name);
-        }
+        const matched = resp.find((v: ApiVenture) => v.name === targetId) || resp[0];
+        targetId = matched.name;
+        targetName = matched.venture_name || matched.name;
+        setCurrentVentureId(targetId);
+        setCurrentVentureName(targetName);
+        setCurrentVentureStage(matched.stage || 'Story');
+        if (matched.tagline) setCurrentVentureTagline(matched.tagline);
+        if (matched.industry_sector) setCurrentVentureSector(matched.industry_sector);
+        await AsyncStorage.setItem('activeVentureId', targetId);
+        await AsyncStorage.setItem('activeVentureName', targetName);
+      } else if (targetId) {
+        setCurrentVentureId(targetId);
+        if (targetName) setCurrentVentureName(targetName);
       }
 
-      const activeId = matchedVenture?.name || storedId;
-      if (activeId) {
-        await loadVentureAnswers(activeId);
+      if (targetId) {
+        await loadVentureAnswers(targetId, chList);
       }
     } catch (err) {
-      console.warn('Error loading venture info in Idea Discovery:', err);
-    }
-  }, [route?.params?.ventureId, route?.params?.ventureName, loadVentureAnswers]);
-
-  // Fetch story chapters from backend API
-  const loadStoryChapters = useCallback(async () => {
-    try {
-      setLoadingChapters(true);
-      const chapters = await getStoryChapters();
-      if (Array.isArray(chapters) && chapters.length > 0) {
-        setStoryChapters(chapters);
-      }
-    } catch (err) {
-      console.warn('Error loading story chapters from API:', err);
+      console.warn('Error loading active venture and chapters:', err);
     } finally {
       setLoadingChapters(false);
+      isFetchingRef.current = false;
     }
-  }, []);
-
-  // Load saved discovery data for the current venture
-  const loadDiscoveryData = useCallback(async () => {
-    if (!storageKey) return;
-    try {
-      const raw = await AsyncStorage.getItem(storageKey);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed.blocks) setBlocksData(parsed.blocks);
-        if (parsed.selectedChips) setSelectedChipsByBlock(parsed.selectedChips);
-      } else {
-        setBlocksData(createEmptyBlocks());
-        setSelectedChipsByBlock(createEmptyBlocks());
-      }
-    } catch (err) {
-      console.warn('Error loading discovery data:', err);
-    }
-  }, [storageKey]);
-
-  // Save discovery data to storage
-  const saveDiscoveryData = useCallback(
-    async (
-      updatedBlocks: Record<BmcBlockId, string[]>,
-      updatedChips?: Record<BmcBlockId, string[]>
-    ) => {
-      if (!storageKey) return;
-      try {
-        await AsyncStorage.setItem(
-          storageKey,
-          JSON.stringify({
-            blocks: updatedBlocks,
-            selectedChips: updatedChips || selectedChipsByBlock,
-          })
-        );
-      } catch (err) {
-        console.warn('Error saving discovery data:', err);
-      }
-    },
-    [storageKey, selectedChipsByBlock]
-  );
+  }, [targetVentureId, targetVentureName, loadVentureAnswers]);
 
   useFocusEffect(
     useCallback(() => {
-      loadActiveVenture();
-      loadStoryChapters();
-    }, [loadActiveVenture, loadStoryChapters])
+      loadActiveVentureAndChapters();
+    }, [loadActiveVentureAndChapters])
   );
-
-  useEffect(() => {
-    if (storageKey) {
-      loadDiscoveryData();
-    }
-  }, [storageKey, loadDiscoveryData]);
 
   // Switch active venture
   const handleSelectVenture = async (venture: ApiVenture) => {
@@ -715,11 +661,11 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
     await AsyncStorage.setItem('activeVentureId', venture.name);
     await AsyncStorage.setItem('activeVentureName', venture.venture_name || venture.name);
 
-    // Immediately reset answers to clean slate, then load selected venture's data
-    setBlocksData(createEmptyBlocks());
-    setSelectedChipsByBlock(createEmptyBlocks());
+    // Immediately reset chapter answers to clean slate, then load selected venture's data
+    setChapterDrafts({});
     setWizardStep(1);
-    await loadVentureAnswers(venture.name);
+    showToast(`Active venture: "${venture.venture_name || venture.name}"`, 'info');
+    await loadVentureAnswers(venture.name, storyChapters);
   };
 
   // Steps total: 1..totalChapters = Story Chapters from API, lastStep = totalChapters + 1 = Finish · The Full Story
@@ -748,33 +694,27 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
     return ch ? ch.title : '';
   };
 
-  // Step completion logic (1-based)
+  // Step completion logic (1-based) matching web isAnswered(draftOf(ch))
   const isStepDone = (s: number): boolean => {
     if (s === lastStep) {
-      return storyChapters.every((ch) => {
-        const b = mapBmcBlockNameToId(ch.mapped_bmc_block);
-        return (blocksData[b]?.length || 0) > 0;
-      });
+      return totalChapters > 0 && storyChapters.every((ch) => (chapterDrafts[ch.name]?.points.length || 0) > 0);
     }
-    const block = getBmcBlockForStep(s);
-    return block ? (blocksData[block]?.length || 0) > 0 : false;
+    const ch = getChapterForStep(s);
+    return ch ? (chapterDrafts[ch.name]?.points.length || 0) > 0 : false;
   };
 
-  // Furthest step reachable (starts at 1)
+  // Furthest step reachable (starts at 1) matching web reachableStep(story)
   const reach = useMemo(() => {
     for (let s = 1; s <= totalChapters; s++) {
       if (!isStepDone(s)) return s;
     }
     return lastStep;
-  }, [blocksData, storyChapters, totalChapters, lastStep]);
+  }, [chapterDrafts, storyChapters, totalChapters, lastStep]);
 
   // Clarity percentage based on completed story chapters
   const completedChaptersCount = useMemo(() => {
-    return storyChapters.filter((ch) => {
-      const b = mapBmcBlockNameToId(ch.mapped_bmc_block);
-      return (blocksData[b]?.length || 0) > 0;
-    }).length;
-  }, [storyChapters, blocksData]);
+    return storyChapters.filter((ch) => (chapterDrafts[ch.name]?.points.length || 0) > 0).length;
+  }, [storyChapters, chapterDrafts]);
 
   const clarity = useMemo(() => {
     if (totalChapters === 0) return 0;
@@ -789,26 +729,21 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
     setWizardOpen(true);
   };
 
-  // Helper to build story_answers payload matching user's exact specification
-  const buildStoryAnswers = (
-    blocks = blocksData,
-    chips = selectedChipsByBlock
-  ): StoryAnswerPayloadItem[] => {
+  // Helper to build story_answers payload matching web and user's exact specification
+  const buildStoryAnswers = (): StoryAnswerPayloadItem[] => {
     const answers: StoryAnswerPayloadItem[] = [];
 
     storyChapters.forEach((ch) => {
-      const blockId = mapBmcBlockNameToId(ch.mapped_bmc_block);
-      const items = blocks[blockId] || [];
-      const selChips = chips[blockId] || [];
-
-      if (items.length > 0 || selChips.length > 0) {
+      const d = chapterDrafts[ch.name] || { points: [] };
+      if (d.points.length > 0 || d.rowName) {
         answers.push({
+          ...(d.rowName ? { name: d.rowName } : {}),
           chapter_number: ch.chapter_number,
           chapter_ref: ch.name,
           question_key: (ch as any).question_key || mapBmcBlockToQuestionKey(ch.mapped_bmc_block),
           mapped_bmc_block: ch.mapped_bmc_block,
-          student_answer: items.join(', '),
-          selected_chips: JSON.stringify(selChips),
+          student_answer: d.points.join('; '),
+          selected_chips: JSON.stringify(d.points),
           synced_to_canvas: 1,
         });
       }
@@ -817,23 +752,19 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
     return answers;
   };
 
-  // Save current step answer to backend via update_venture
-  const saveStepAnswerToBackend = async (
-    stepNum: number,
-    currentBlocks = blocksData,
-    currentChips = selectedChipsByBlock
-  ) => {
+  // Save current step answer to backend via update_venture matching web
+  const saveStepAnswerToBackend = async (stepNum?: number) => {
     if (!currentVentureId) return;
     try {
-      const answers = buildStoryAnswers(currentBlocks, currentChips);
+      const answers = buildStoryAnswers();
       if (answers.length === 0) return;
 
       const progress = Math.min(
         100,
-        Math.round((completedChaptersCount / totalChapters) * 100)
+        Math.round((completedChaptersCount / (totalChapters || 1)) * 100)
       );
 
-      await updateVenture({
+      const res = await updateVenture({
         name: currentVentureId,
         venture_name: currentVentureName,
         tagline: currentVentureTagline || null,
@@ -845,64 +776,72 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
         active_template: '',
         story_answers: answers,
       });
+
+      const updatedRows =
+        res?.data?.story_answers ||
+        res?.message?.data?.story_answers ||
+        res?.story_answers;
+      if (Array.isArray(updatedRows)) {
+        setChapterDrafts((prev) => {
+          const synced = draftsFrom(storyChapters, updatedRows);
+          const merged: ChapterDrafts = {};
+          storyChapters.forEach((ch) => {
+            merged[ch.name] = {
+              points: prev[ch.name]?.points ?? synced[ch.name]?.points ?? [],
+              rowName: synced[ch.name]?.rowName ?? prev[ch.name]?.rowName,
+            };
+          });
+          return merged;
+        });
+      }
+
+      if (stepNum) {
+        showToast(`Saved Step ${stepNum} answer`, 'success');
+      }
     } catch (err) {
-      console.warn(`Error auto-saving step ${stepNum} answer:`, err);
+      console.warn(`Error auto-saving step answer:`, err);
     }
   };
 
-  const handleAddCanvasItem = (blockId: BmcBlockId, text: string, isChip = false) => {
-    const trimmed = text.trim();
-    if (!trimmed) return;
+  const handleAddCanvasItem = (blockId: BmcBlockId, text: string, isChip: boolean = false) => {
+    const ch = getChapterForStep(wizardStep);
+    if (!ch) return;
+    const clean = text.trim();
+    if (!clean) return;
 
-    let nextBlocks = blocksData;
-    let nextChips = selectedChipsByBlock;
-
-    setBlocksData((prev) => {
-      const cur = prev[blockId] || [];
-      if (cur.includes(trimmed)) return prev;
-      nextBlocks = { ...prev, [blockId]: [...cur, trimmed] };
-      return nextBlocks;
+    setChapterDrafts((prev) => {
+      const cur = prev[ch.name]?.points || [];
+      if (cur.some((p) => p.toLowerCase() === clean.toLowerCase())) return prev;
+      return {
+        ...prev,
+        [ch.name]: {
+          ...(prev[ch.name] || {}),
+          points: [...cur, clean],
+        },
+      };
     });
-
-    if (isChip) {
-      setSelectedChipsByBlock((prev) => {
-        const cur = prev[blockId] || [];
-        if (cur.includes(trimmed)) return prev;
-        nextChips = { ...prev, [blockId]: [...cur, trimmed] };
-        return nextChips;
-      });
-    }
-
-    saveDiscoveryData(nextBlocks, nextChips);
     setItemDraft('');
   };
 
   const handleRemoveCanvasItem = (blockId: BmcBlockId, index: number) => {
-    setBlocksData((prev) => {
-      const cur = prev[blockId] || [];
-      const itemToRemove = cur[index];
-      const nextList = cur.filter((_, idx) => idx !== index);
-      const next = { ...prev, [blockId]: nextList };
+    const ch = getChapterForStep(wizardStep);
+    if (!ch) return;
 
-      if (itemToRemove) {
-        setSelectedChipsByBlock((chipPrev) => {
-          const chipCur = chipPrev[blockId] || [];
-          const nextChips = chipCur.filter((c) => c !== itemToRemove);
-          const nextChipState = { ...chipPrev, [blockId]: nextChips };
-          saveDiscoveryData(next, nextChipState);
-          return nextChipState;
-        });
-      } else {
-        saveDiscoveryData(next, selectedChipsByBlock);
-      }
-      return next;
+    setChapterDrafts((prev) => {
+      const cur = prev[ch.name]?.points || [];
+      return {
+        ...prev,
+        [ch.name]: {
+          ...(prev[ch.name] || {}),
+          points: cur.filter((_, i) => i !== index),
+        },
+      };
     });
   };
 
   const handleLoadExample = () => {
-    setBlocksData(DISCOVERY_EXAMPLE.blocks);
-    saveDiscoveryData(DISCOVERY_EXAMPLE.blocks);
-    Alert.alert('Example Loaded', 'Loaded DairyConnect example. Turn the page to review each block.');
+    // Optional local testing helper
+    Alert.alert('Info', 'Discovery data is loaded dynamically from your venture story chapters.');
   };
 
   // Build canvas & finalize story answers via update_venture and create_bmc_canvas
@@ -995,7 +934,9 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
           `@stridenex_active_canvas_${currentVentureId}`,
           JSON.stringify(canvasRes)
         );
-      } catch {}
+      } catch { }
+
+      showToast(`Canvas "${newCanvasName}" created successfully!`, 'success');
 
       Alert.alert(
         'Canvas Created!',
@@ -1062,13 +1003,13 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
     }
   };
 
-  // Active step info for the Wizard Modal
+  // Active step info for the Wizard Modal matching web useDiscoveryStory
   const currentChapter = getChapterForStep(wizardStep);
   const currentBlockId = getBmcBlockForStep(wizardStep);
   const currentBlockMeta = currentBlockId ? BMC_BLOCKS[currentBlockId] : null;
-  const currentBlockItems = currentBlockId ? blocksData[currentBlockId] || [] : [];
+  const currentBlockItems = currentChapter ? chapterDrafts[currentChapter.name]?.points || [] : [];
   const currentChoiceChips = currentChapter ? parseChoiceChips(currentChapter.default_choice_chips) : (currentBlockMeta?.suggestions || []);
-  const canAdvance = isStepDone(wizardStep);
+  const canAdvance = currentBlockItems.length > 0;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['bottom']}>
@@ -1143,8 +1084,16 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
           </TouchableOpacity>
         </View>
 
-        {/* 2 Main Cards: Stacked for Mobile */}
-        <View style={styles.cardsContainer}>
+        {/* 2 Main Cards: Stacked for Mobile matching Web */}
+        {loadingChapters && storyChapters.length === 0 ? (
+          <View style={{ paddingVertical: 48, alignItems: 'center', justifyContent: 'center' }}>
+            <ActivityIndicator size="small" color="#FF6B00" />
+            <Text style={{ marginTop: 12, fontSize: 14, color: '#64748B', fontWeight: '500' }}>
+              Loading your story…
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.cardsContainer}>
           {/* Card 1: Your guided path */}
           <View style={styles.card}>
             <View style={styles.cardHeaderRow}>
@@ -1162,11 +1111,11 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
             <View style={styles.stepsList}>
               {storyChapters.map((ch, idx) => {
                 const s = idx + 1;
-                const done = isStepDone(s);
+                const chapterPoints = chapterDrafts[ch.name]?.points || [];
+                const count = chapterPoints.length;
+                const done = count > 0;
                 const isCurrent = s === reach && !done;
                 const locked = s > reach;
-                const block = mapBmcBlockNameToId(ch.mapped_bmc_block);
-                const count = blocksData[block]?.length || 0;
 
                 return (
                   <TouchableOpacity
@@ -1182,8 +1131,8 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                         done
                           ? styles.stepCircleDone
                           : isCurrent
-                          ? styles.stepCircleCurrent
-                          : styles.stepCircleLocked,
+                            ? styles.stepCircleCurrent
+                            : styles.stepCircleLocked,
                       ]}
                     >
                       {done ? (
@@ -1209,7 +1158,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                       </Text>
                     </View>
 
-                    <Text style={styles.stepCountText}>{count}</Text>
+                    {count > 0 && <Text style={styles.stepCountText}>{count}</Text>}
                   </TouchableOpacity>
                 );
               })}
@@ -1235,8 +1184,8 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                         allDone
                           ? styles.stepCircleDone
                           : isCurrent
-                          ? styles.stepCircleCurrent
-                          : styles.stepCircleLocked,
+                            ? styles.stepCircleCurrent
+                            : styles.stepCircleLocked,
                       ]}
                     >
                       {allDone ? (
@@ -1641,6 +1590,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
             </View>
           </View>
         </View>
+        )}
       </ScrollView>
 
       {/* Discovery Wizard Modal matching Web */}
@@ -1676,10 +1626,10 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                           active
                             ? styles.wizardDotActive
                             : done
-                            ? styles.wizardDotDone
-                            : canJump
-                            ? styles.wizardDotCanJump
-                            : styles.wizardDotLocked,
+                              ? styles.wizardDotDone
+                              : canJump
+                                ? styles.wizardDotCanJump
+                                : styles.wizardDotLocked,
                         ]}
                       />
                     </TouchableOpacity>

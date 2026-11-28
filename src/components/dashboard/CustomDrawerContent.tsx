@@ -287,7 +287,14 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
                     } else if (route.name === 'Team & Collaboration') {
                       props.navigation.navigate('ModuleTabs', { screen: 'Team' });
                     } else {
-                      props.navigation.navigate(route.name);
+                      if (route.name === 'VentureLab') {
+                      props.navigation.navigate('VentureLab', {
+                        screen: 'ModuleTabs',
+                        params: { screen: 'Overview' },
+                      });
+                      return;
+                    }
+                    props.navigation.navigate(route.name);
                     }
                   }}
                 />
@@ -432,7 +439,14 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
                     if (isNepParent) {
                       setNepExpanded(!nepExpanded);
                     } else {
-                      props.navigation.navigate(route.name);
+                      if (route.name === 'VentureLab') {
+                      props.navigation.navigate('VentureLab', {
+                        screen: 'ModuleTabs',
+                        params: { screen: 'Overview' },
+                      });
+                      return;
+                    }
+                    props.navigation.navigate(route.name);
                     }
                   }}
                 />
@@ -557,6 +571,13 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
                     if (isRouteLocked) {
                       props.navigation.closeDrawer();
                       props.navigation.navigate("Plans");
+                      return;
+                    }
+                    if (route.name === 'VentureLab') {
+                      props.navigation.navigate('VentureLab', {
+                        screen: 'ModuleTabs',
+                        params: { screen: 'Overview' },
+                      });
                       return;
                     }
                     props.navigation.navigate(route.name);

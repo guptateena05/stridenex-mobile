@@ -11,7 +11,8 @@ import {
   Alert,
   RefreshControl,
   ActivityIndicator,
-  FlatList
+  FlatList,
+  Animated
 } from 'react-native';
 import { useSafeAreaInsets, SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
@@ -43,6 +44,7 @@ import {
   MasterPagination,
   ApiVenture
 } from '../../../api/venture.services';
+import { useToast } from '../../../context/ToastContext';
 
 interface VentureItem {
   id: string;
@@ -75,53 +77,81 @@ const getStageBadgeStyle = (stage?: string) => {
   return STAGE_BADGE_STYLE[stage] || { bg: '#F1F5F9', text: '#475569', ring: '#E2E8F0' };
 };
 
-// Seed / fallback ventures matching web mockData.ts
-const SEED_VENTURES: VentureItem[] = [
-  {
-    id: 'v_dairy',
-    name: 'DairyConnect',
-    sector: 'Agriculture & Agro Products',
-    stage: 'Validation',
-    progress: 80,
-    updatedTime: 'about 1 hour ago',
-    description: 'A simple mobile app that helps small dairy farmers track livestock, milk yield and...',
-    team: ['AK', 'SN', 'RR', 'MJ'],
-    archived: false,
-  },
-  {
-    id: 'v_meditrack',
-    name: 'MediTrack Lite',
-    sector: 'Healthcare & Pharma:',
-    stage: 'Development',
-    progress: 79,
-    updatedTime: '1 day ago',
-    description: 'Medicine reminders and refill tracking for elderly parents, with alerts for family.',
-    team: ['AK', 'ID'],
-    archived: false,
-  },
-  {
-    id: 'v_campuskart',
-    name: 'CampusKart',
-    sector: 'Retail & E-commerce',
-    stage: 'Ideation',
-    progress: 19,
-    updatedTime: '3 days ago',
-    description: 'Peer-to-peer marketplace for used textbooks and hostel essentials on campus.',
-    team: ['AK'],
-    archived: false,
-  },
-  {
-    id: 'v_ecopack',
-    name: 'EcoPack',
-    sector: 'Manufacturing',
-    stage: 'Ideation',
-    progress: 12,
-    updatedTime: '3 months ago',
-    description: 'Compostable food packaging made from agricultural waste for campus canteens.',
-    team: ['AK'],
-    archived: true,
-  },
-];
+// Skeleton Card for loading state
+const VentureCardSkeleton = () => {
+  const pulseAnim = React.useRef(new Animated.Value(0.4)).current;
+
+  React.useEffect(() => {
+    const pulse = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, {
+          toValue: 0.9,
+          duration: 750,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnim, {
+          toValue: 0.4,
+          duration: 750,
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    pulse.start();
+    return () => pulse.stop();
+  }, [pulseAnim]);
+
+  return (
+    <View style={styles.ventureCard}>
+      {/* Top Header Row */}
+      <View style={styles.cardHeader}>
+        {/* Left Icon box */}
+        <Animated.View style={[styles.skeletonBox, { width: 44, height: 44, borderRadius: 12, opacity: pulseAnim }]} />
+
+        {/* Middle Meta */}
+        <View style={[styles.cardHeaderMeta, { marginLeft: 12 }]}>
+          <Animated.View style={[styles.skeletonBox, { width: '55%', height: 16, borderRadius: 4, marginBottom: 8, opacity: pulseAnim }]} />
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <Animated.View style={[styles.skeletonBox, { width: 85, height: 18, borderRadius: 10, opacity: pulseAnim }]} />
+            <Animated.View style={[styles.skeletonBox, { width: 60, height: 18, borderRadius: 10, opacity: pulseAnim }]} />
+          </View>
+        </View>
+
+        {/* Right 3 dots placeholder */}
+        <Animated.View style={[styles.skeletonBox, { width: 24, height: 24, borderRadius: 12, opacity: pulseAnim }]} />
+      </View>
+
+      {/* Description lines */}
+      <View style={{ marginTop: 16 }}>
+        <Animated.View style={[styles.skeletonBox, { width: '92%', height: 13, borderRadius: 4, marginBottom: 6, opacity: pulseAnim }]} />
+        <Animated.View style={[styles.skeletonBox, { width: '70%', height: 13, borderRadius: 4, opacity: pulseAnim }]} />
+      </View>
+
+      {/* Progress Bar */}
+      <View style={{ marginTop: 18 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
+          <Animated.View style={[styles.skeletonBox, { width: 50, height: 11, borderRadius: 4, opacity: pulseAnim }]} />
+          <Animated.View style={[styles.skeletonBox, { width: 30, height: 11, borderRadius: 4, opacity: pulseAnim }]} />
+        </View>
+        <Animated.View style={[styles.skeletonBox, { width: '100%', height: 6, borderRadius: 3, opacity: pulseAnim }]} />
+      </View>
+
+      {/* Timestamp row placeholder */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 14, marginBottom: 14 }}>
+        <Animated.View style={[styles.skeletonBox, { width: 14, height: 14, borderRadius: 7, marginRight: 6, opacity: pulseAnim }]} />
+        <Animated.View style={[styles.skeletonBox, { width: 110, height: 11, borderRadius: 4, opacity: pulseAnim }]} />
+      </View>
+
+      {/* Footer */}
+      <View style={styles.cardFooter}>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Animated.View style={[styles.skeletonBox, { width: 26, height: 26, borderRadius: 13, opacity: pulseAnim }]} />
+          <Animated.View style={[styles.skeletonBox, { width: 26, height: 26, borderRadius: 13, marginLeft: -8, opacity: pulseAnim }]} />
+        </View>
+        <Animated.View style={[styles.skeletonBox, { width: 110, height: 32, borderRadius: 8, opacity: pulseAnim }]} />
+      </View>
+    </View>
+  );
+};
 
 const DEFAULT_SECTORS = [
   "HR & Recruitment",
@@ -149,7 +179,7 @@ export const VentureLabVenturesScreen = () => {
   const [showArchived, setShowArchived] = useState(false);
 
   // Active venture ID
-  const [activeVentureId, setActiveVentureId] = useState('v_dairy');
+  const [activeVentureId, setActiveVentureId] = useState('');
 
   // Active 3-dots menu
   const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
@@ -195,23 +225,16 @@ export const VentureLabVenturesScreen = () => {
   const [isDeleting, setIsDeleting] = useState(false);
 
   // Loading states
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const stagesList = ['Discovery', 'Ideation', 'Validation', 'Development', 'Launch Ready'] as const;
 
-  // Toast state
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  // Global Toast
+  const { showToast } = useToast();
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage(null);
-    }, 2500);
-  };
-
-  const [ventures, setVentures] = useState<VentureItem[]>(SEED_VENTURES);
+  const [ventures, setVentures] = useState<VentureItem[]>([]);
 
   const fetchSectors = async (page = 1, search = "") => {
     try {
@@ -320,11 +343,16 @@ export const VentureLabVenturesScreen = () => {
       else setLoading(true);
 
       const apiList = await getVentures();
-      if (Array.isArray(apiList) && apiList.length > 0) {
+      if (Array.isArray(apiList)) {
         const mapped = apiList.map(mapApiVenture);
         setVentures(mapped);
         if (mapped.length > 0) {
-          setActiveVentureId(mapped[0].id);
+          const storedId = await AsyncStorage.getItem('activeVentureId');
+          if (storedId && mapped.some((v) => v.id === storedId)) {
+            setActiveVentureId(storedId);
+          } else {
+            setActiveVentureId(mapped[0].id);
+          }
         }
       }
     } catch (err) {
@@ -370,6 +398,7 @@ export const VentureLabVenturesScreen = () => {
     // Open bottomsheet to display venture details (do NOT navigate to overview)
     setDetailsVenture(venture);
     setShowDetailsSheet(true);
+    showToast(`Opened "${venture.name}"`, 'info');
 
     try {
       setLoadingDetails(true);
@@ -438,7 +467,7 @@ export const VentureLabVenturesScreen = () => {
     );
     setShowEditModal(false);
     setEditingVenture(null);
-    showToast(`Updated ${newName}`);
+    showToast(`Venture "${newName}" updated successfully`, 'success');
 
     try {
       setSavingEdit(true);
@@ -451,7 +480,7 @@ export const VentureLabVenturesScreen = () => {
       loadVentures();
     } catch (err: any) {
       console.warn("Error updating venture on server:", err);
-      Alert.alert('Update Failed', err?.response?.data?.message || err?.message || 'Could not update venture on server.');
+      showToast(err?.response?.data?.message || err?.message || `Could not update "${newName}"`, 'error');
     } finally {
       setSavingEdit(false);
     }
@@ -472,7 +501,7 @@ export const VentureLabVenturesScreen = () => {
       archived: false,
     };
     setVentures((prev) => [duplicated, ...prev]);
-    showToast(`Duplicated ${venture.name}`);
+    showToast(`Venture "${copyName}" created as duplicate`, 'success');
 
     try {
       await createVenture({
@@ -484,6 +513,7 @@ export const VentureLabVenturesScreen = () => {
       loadVentures();
     } catch (err) {
       console.warn("Error duplicating venture on server:", err);
+      showToast(`Failed to duplicate "${venture.name}"`, 'error');
     }
   };
 
@@ -500,7 +530,10 @@ export const VentureLabVenturesScreen = () => {
     setVentures((prev) =>
       prev.map((v) => (v.id === venture.id ? { ...v, archived: willArchive } : v))
     );
-    showToast(willArchive ? `${venture.name} archived` : `${venture.name} restored`);
+    showToast(
+      willArchive ? `"${venture.name}" moved to archive` : `"${venture.name}" restored to active`,
+      'info'
+    );
 
     try {
       await updateVenture({
@@ -509,6 +542,7 @@ export const VentureLabVenturesScreen = () => {
       });
     } catch (err) {
       console.warn("Error updating venture archive status on server:", err);
+      showToast(`Failed to update archive status for "${venture.name}"`, 'error');
     }
   };
 
@@ -529,7 +563,7 @@ export const VentureLabVenturesScreen = () => {
 
     // Optimistic update
     setVentures((prev) => prev.filter((v) => v.id !== target.id));
-    showToast(`Deleted ${target.name}`);
+    showToast(`Venture "${target.name}" deleted successfully`, 'success');
 
     try {
       setIsDeleting(true);
@@ -537,6 +571,7 @@ export const VentureLabVenturesScreen = () => {
       loadVentures();
     } catch (err) {
       console.warn("Error deleting venture on server:", err);
+      showToast(`Failed to delete "${target.name}" on server`, 'error');
     } finally {
       setIsDeleting(false);
     }
@@ -590,7 +625,7 @@ export const VentureLabVenturesScreen = () => {
       setShowCreateModal(false);
       setFormName('');
       setFormDesc('');
-      showToast(`Created ${name}`);
+      showToast(`Venture "${name}" created successfully`, 'success');
 
       // Refresh in background to sync
       loadVentures();
@@ -630,7 +665,7 @@ export const VentureLabVenturesScreen = () => {
       setShowCreateModal(false);
       setFormName('');
       setFormDesc('');
-      showToast(`Created ${name}`);
+      showToast(`Venture "${name}" created successfully`, 'success');
 
       // Redirect user directly to Idea Discovery ONLY when newly created
       const parent = navigation.getParent();
@@ -760,15 +795,14 @@ export const VentureLabVenturesScreen = () => {
           </TouchableOpacity>
         </View>
 
-        {/* Loading Spinner */}
-        {loading && !refreshing && (
-          <View style={{ paddingVertical: 20, alignItems: 'center' }}>
-            <ActivityIndicator size="small" color="#FF6B00" />
+        {/* Loading Skeleton Cards */}
+        {loading && !refreshing ? (
+          <View style={styles.cardsGrid}>
+            <VentureCardSkeleton />
+            <VentureCardSkeleton />
+            <VentureCardSkeleton />
           </View>
-        )}
-
-        {/* Empty State */}
-        {!loading && visible.length === 0 ? (
+        ) : visible.length === 0 ? (
           <View style={styles.emptyContainer}>
             <View style={styles.emptyIconCircle}>
               <FolderSearch size={28} color="#64748B" />
@@ -956,14 +990,6 @@ export const VentureLabVenturesScreen = () => {
           </View>
         )}
       </ScrollView>
-
-      {/* Floating Toast */}
-      {toastMessage && (
-        <View style={styles.toastContainer}>
-          <Check size={16} color="#FFFFFF" strokeWidth={2.5} style={{ marginRight: 6 }} />
-          <Text style={styles.toastText}>{toastMessage}</Text>
-        </View>
-      )}
 
       {/* 1. CREATE NEW VENTURE MODAL */}
       <Modal visible={showCreateModal} transparent animationType="fade">
@@ -2451,5 +2477,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  skeletonBox: {
+    backgroundColor: '#E2E8F0',
   },
 });

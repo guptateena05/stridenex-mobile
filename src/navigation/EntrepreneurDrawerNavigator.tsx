@@ -32,7 +32,7 @@ const EntrepreneurTabs = () => {
     { name: "Execution", component: ExecutionHubScreen, icon: Sliders },
     { name: "Team", component: TeamCollaborationScreen, icon: Users },
   ];
-  return <SharedBottomTabs tabs={tabs} activeTintColor="#0F0FBD" initialRouteName="My Ventures" />;
+  return <SharedBottomTabs tabs={tabs} activeTintColor="#0F0FBD" initialRouteName="Overview" />;
 };
 
 export const EntrepreneurDrawerNavigator = () => {
