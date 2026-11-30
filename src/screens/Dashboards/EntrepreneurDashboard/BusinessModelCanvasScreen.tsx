@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -7,401 +7,779 @@ import {
   TouchableOpacity,
   TextInput,
   Modal,
-  Alert
+  ActivityIndicator,
+  Clipboard,
+  Dimensions,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets, SafeAreaView } from 'react-native-safe-area-context';
 import { typography } from '@/theme/typography';
-import { useRoute, useFocusEffect } from '@react-navigation/native';
+import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/native';
 import {
-  Folder,
-  ChevronDown,
   Sparkles,
-  Save,
-  Copy,
+  Camera,
+  Download,
+  Play,
   ArrowRight,
-  Users,
-  Lightbulb,
-  Heart,
-  Wallet,
-  CheckCircle2,
-  Layers,
-  Link,
-  BarChart2,
-  X,
-  Plus,
-  Edit2,
+  History,
+  ChevronDown,
   Check,
-  Info
+  StickyNote,
+  FlaskConical,
+  BadgeCheck,
+  Eye,
+  RotateCcw,
+  Plus,
+  Pencil,
+  Trash2,
+  X,
+  Users,
+  Gift,
+  Megaphone,
+  HeartHandshake,
+  IndianRupee,
+  Boxes,
+  Wrench,
+  Handshake,
+  Receipt,
+  Folder,
+  AlertTriangle,
 } from 'lucide-react-native';
 import { useToast } from '../../../context/ToastContext';
+import { getVentures, ApiVenture } from '../../../api/venture.services';
+import {
+  canvasService,
+  type CanvasNote,
+  type CanvasNoteBlocks,
+  type CanvasVersionSummary,
+  type ActiveCanvasData,
+} from '../../../api/canvas.services';
 
-// Blocks in story order matching HTML
-interface BlockConfig {
-  id: string;
-  n: string;
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+
+export type BmcBlockId = 'cs' | 'vp' | 'ch' | 'cr' | 'rs' | 'kr' | 'ka' | 'kp' | 'co';
+
+export interface BmcBlockMeta {
+  id: BmcBlockId;
+  number: number;
+  name: string;
+  shortName: string;
+  description: string;
+  placeholder: string;
   icon: any;
-  ph: string;
-  num: number;
-  ex: string;
-  q: string[];
-  ex2: string;
-  sg: string[];
+  accent: {
+    strip: string;
+    iconBg: string;
+    iconColor: string;
+    badgeBg: string;
+    badgeText: string;
+  };
 }
 
-const BLOCKS_CONFIG: BlockConfig[] = [
-  {
+export const BMC_BLOCKS: Record<BmcBlockId, BmcBlockMeta> = {
+  cs: {
     id: 'cs',
-    n: 'Customer Segments',
+    number: 1,
+    name: 'Customer Segments',
+    shortName: 'Customers',
+    description: 'The groups of people or organisations you aim to reach and serve.',
+    placeholder: 'e.g. Small dairy farmers with 5–20 cattle',
     icon: Users,
-    ph: 'Who & why',
-    num: 1,
-    ex: 'Who exactly has this problem — and who do you serve first?',
-    q: ['Who feels this problem most often or most painfully?', 'Can you split them into groups (e.g. small vs. large)?'],
-    ex2: 'The different groups of people or organisations you aim to serve.',
-    sg: ['Early adopters in my city', 'Small business owners', 'College students', 'Local cooperatives'],
+    accent: {
+      strip: '#059669',
+      iconBg: '#ECFDF5',
+      iconColor: '#047857',
+      badgeBg: '#D1FAE5',
+      badgeText: '#065F46',
+    },
   },
-  {
+  vp: {
     id: 'vp',
-    n: 'Value Propositions',
-    icon: Lightbulb,
-    ph: 'Who & why',
-    num: 2,
-    ex: 'What pain do you remove, or what gain do you create for them?',
-    q: ['What do they struggle with today?', 'Why would they switch from what they use now?'],
-    ex2: 'The bundle of products and services that creates value for a segment.',
-    sg: ['Saves time on manual work', 'Simple mobile-first experience', 'Lower cost than alternatives', 'Clearer visibility of operations'],
+    number: 2,
+    name: 'Value Propositions',
+    shortName: 'Value',
+    description: 'The bundle of products and services that create value for each segment.',
+    placeholder: 'e.g. Never miss a vaccination date again',
+    icon: Gift,
+    accent: {
+      strip: '#C2410C',
+      iconBg: '#FFF7ED',
+      iconColor: '#C2410C',
+      badgeBg: '#FFEDD5',
+      badgeText: '#9A3412',
+    },
   },
-  {
+  ch: {
     id: 'ch',
-    n: 'Channels',
-    icon: ArrowRight,
-    ph: 'Reach & relate',
-    num: 3,
-    ex: 'How will these customers discover you, try you and buy from you?',
-    q: ['Where do your customers already spend time?', 'Who do they trust for recommendations?'],
-    ex2: 'How you communicate with and reach customers to deliver your value.',
-    sg: ['Android mobile application', 'Community events', 'WhatsApp groups', 'Digital marketing'],
+    number: 3,
+    name: 'Channels',
+    shortName: 'Channels',
+    description: 'How you communicate with and reach your customers to deliver value.',
+    placeholder: 'e.g. Village dairy cooperative meetings',
+    icon: Megaphone,
+    accent: {
+      strip: '#059669',
+      iconBg: '#ECFDF5',
+      iconColor: '#047857',
+      badgeBg: '#D1FAE5',
+      badgeText: '#065F46',
+    },
   },
-  {
+  cr: {
     id: 'cr',
-    n: 'Customer Relationships',
-    icon: Heart,
-    ph: 'Reach & relate',
-    num: 4,
-    ex: 'How will you win, keep and grow these customers?',
-    q: ['Do they need hand-holding or self-service?', 'How will you handle support and feedback?'],
-    ex2: 'The type of relationship you set up with each segment.',
-    sg: ['In-app support', 'Onboarding sessions', 'WhatsApp assistance', 'Educational content'],
+    number: 4,
+    name: 'Customer Relationships',
+    shortName: 'Relationships',
+    description: 'The type of relationship you establish with each customer segment.',
+    placeholder: 'e.g. Weekly SMS reminders with a human helpline',
+    icon: HeartHandshake,
+    accent: {
+      strip: '#059669',
+      iconBg: '#ECFDF5',
+      iconColor: '#047857',
+      badgeBg: '#D1FAE5',
+      badgeText: '#065F46',
+    },
   },
-  {
+  rs: {
     id: 'rs',
-    n: 'Revenue Streams',
-    icon: Wallet,
-    ph: 'Earn',
-    num: 5,
-    ex: 'What will customers genuinely pay for — and how?',
-    q: ['What do they already spend money on today?', 'Subscription, one-time fee, commission or partnership?'],
-    ex2: 'The cash you generate from each customer segment.',
-    sg: ['Monthly subscription', 'Annual subscription', 'Premium analytics', 'Partnership fees'],
+    number: 5,
+    name: 'Revenue Streams',
+    shortName: 'Revenue',
+    description: 'The cash your venture generates from each customer segment.',
+    placeholder: 'e.g. ₹99/month per farm',
+    icon: IndianRupee,
+    accent: {
+      strip: '#0F0FBD',
+      iconBg: '#EEF2FF',
+      iconColor: '#0F0FBD',
+      badgeBg: '#E0E7FF',
+      badgeText: '#3730A3',
+    },
   },
-  {
-    id: 'ka',
-    n: 'Key Activities',
-    icon: CheckCircle2,
-    ph: 'Deliver',
-    num: 6,
-    ex: 'What must you do every day to deliver the promise?',
-    q: ['What are the 3–4 things that keep the value flowing?', 'Which would break the business if skipped?'],
-    ex2: 'The most important things you must do to make the model work.',
-    sg: ['Build and improve the product', 'Customer onboarding', 'Content creation', 'Data collection and reports'],
-  },
-  {
+  kr: {
     id: 'kr',
-    n: 'Key Resources',
-    icon: Layers,
-    ph: 'Deliver',
-    num: 7,
-    ex: 'What assets do you need to perform those activities?',
-    q: ['Which people, technology or data are essential?', 'What can you not do without?'],
-    ex2: 'The assets required to offer and deliver your value proposition.',
-    sg: ['Mobile application', 'Cloud infrastructure', 'Development team', 'Domain knowledge base'],
+    number: 6,
+    name: 'Key Resources',
+    shortName: 'Resources',
+    description: 'The most important assets required to make the business model work.',
+    placeholder: 'e.g. Offline-first Android app',
+    icon: Boxes,
+    accent: {
+      strip: '#4F46E5',
+      iconBg: '#EEF2FF',
+      iconColor: '#4338CA',
+      badgeBg: '#E0E7FF',
+      badgeText: '#3730A3',
+    },
   },
-  {
+  ka: {
+    id: 'ka',
+    number: 7,
+    name: 'Key Activities',
+    shortName: 'Activities',
+    description: 'The most important things your venture must do to deliver value.',
+    placeholder: 'e.g. Onboarding farmers in person',
+    icon: Wrench,
+    accent: {
+      strip: '#4F46E5',
+      iconBg: '#EEF2FF',
+      iconColor: '#4338CA',
+      badgeBg: '#E0E7FF',
+      badgeText: '#3730A3',
+    },
+  },
+  kp: {
     id: 'kp',
-    n: 'Key Partnerships',
-    icon: Link,
-    ph: 'Deliver',
-    num: 8,
-    ex: 'Who can help you deliver faster, cheaper or with more trust?',
-    q: ['Which activities should someone else do?', 'Who already has your customers’ trust?'],
-    ex2: 'The network of suppliers and partners that make the model work.',
-    sg: ['Local cooperatives', 'Service providers', 'Equipment suppliers', 'Colleges and incubators'],
+    number: 8,
+    name: 'Key Partners',
+    shortName: 'Partners',
+    description: 'The network of suppliers and partners that make the business model work.',
+    placeholder: 'e.g. District veterinary office',
+    icon: Handshake,
+    accent: {
+      strip: '#4F46E5',
+      iconBg: '#EEF2FF',
+      iconColor: '#4338CA',
+      badgeBg: '#E0E7FF',
+      badgeText: '#3730A3',
+    },
   },
-  {
+  co: {
     id: 'co',
-    n: 'Cost Structure',
-    icon: BarChart2,
-    ph: 'Sustain',
-    num: 9,
-    ex: 'What will it cost to run all of this?',
-    q: ['Which costs are fixed and which grow with customers?', 'What are the most expensive activities or resources?'],
-    ex2: 'All costs incurred to operate the business model.',
-    sg: ['Application development', 'Cloud hosting', 'Customer support', 'Marketing', 'Team salaries'],
+    number: 9,
+    name: 'Cost Structure',
+    shortName: 'Costs',
+    description: 'All the costs incurred to operate the business model.',
+    placeholder: 'e.g. ₹8,000/month cloud + SMS',
+    icon: Receipt,
+    accent: {
+      strip: '#475569',
+      iconBg: '#F1F5F9',
+      iconColor: '#334155',
+      badgeBg: '#E2E8F0',
+      badgeText: '#1E293B',
+    },
   },
+};
+
+/** Storytelling order used by discovery matching Web */
+export const BMC_STORY_ORDER: BmcBlockId[] = ['cs', 'vp', 'ch', 'cr', 'rs', 'kr', 'ka', 'kp', 'co'];
+
+/** Canvas sequence matching Web: Key Partners, Key Activities, Key Resources, Value Propositions, Customer Relationships, Channels, Customer Segments, Cost Structure, Revenue Streams */
+export const BMC_CANVAS_ORDER: BmcBlockId[] = [
+  'kp', // Key Partners
+  'ka', // Key Activities
+  'kr', // Key Resources
+  'vp', // Value Propositions
+  'cr', // Customer Relationships
+  'ch', // Channels
+  'cs', // Customer Segments
+  'co', // Cost Structure
+  'rs', // Revenue Streams
 ];
 
-const INITIAL_DAIRY_DATA: Record<string, string[]> = {
-  cs: ['Small dairy farmers', 'Medium-scale dairy farms', 'Dairy cooperatives', 'Livestock management service providers'],
-  vp: ['Simplified dairy farm management', 'Automated vaccination reminders', 'Better livestock record management', 'Milk production tracking', 'Improved operational visibility'],
-  ch: ['Android mobile application', 'Dairy cooperatives', 'Local agricultural events', 'Farmer communities', 'Digital marketing'],
-  cr: ['In-app support', 'Farmer onboarding', 'WhatsApp assistance', 'Educational content', 'Subscription-based support'],
-  rs: ['Monthly subscription', 'Annual subscription', 'Premium analytics', 'Cooperative partnerships'],
-  ka: ['Develop animal management software', 'Maintain farmer records', 'Provide vaccination reminders', 'Generate milk production reports'],
-  kr: ['Mobile application', 'Cloud infrastructure', 'Veterinary knowledge base', 'Development team', 'Farmer data'],
-  kp: ['Local dairy cooperatives', 'Veterinary clinics', 'Animal feed suppliers', 'Dairy equipment providers'],
-  co: ['Application development', 'Cloud hosting', 'Maintenance', 'Customer support', 'Marketing', 'Team salaries'],
+const BLOCK_IDS = Object.keys(BMC_BLOCKS) as BmcBlockId[];
+
+const BMC_NAME_ALIASES: Record<string, BmcBlockId> = {
+  'key partnerships': 'kp',
+  'key partners': 'kp',
+  'value proposition': 'vp',
+  'value propositions': 'vp',
+  'customer segment': 'cs',
+  'customer segments': 'cs',
+  'revenue stream': 'rs',
+  'revenue streams': 'rs',
+  'cost structures': 'co',
+  'cost structure': 'co',
+  'key activity': 'ka',
+  'key activities': 'ka',
+  'key resource': 'kr',
+  'key resources': 'kr',
+  'customer relationship': 'cr',
+  'customer relationships': 'cr',
+  'channel': 'ch',
+  'channels': 'ch',
+};
+
+export function bmcBlockIdByName(name: string | null | undefined): BmcBlockId | null {
+  const n = (name ?? '').trim().toLowerCase();
+  return (
+    BLOCK_IDS.find((id) => BMC_BLOCKS[id].name.toLowerCase() === n) ??
+    BMC_NAME_ALIASES[n] ??
+    null
+  );
+}
+
+const DEFAULT_BLOCK_NAME: Record<BmcBlockId, string> = {
+  cs: 'Customer Segments',
+  vp: 'Value Propositions',
+  ch: 'Channels',
+  cr: 'Customer Relationships',
+  rs: 'Revenue Streams',
+  kr: 'Key Resources',
+  ka: 'Key Activities',
+  kp: 'Key Partnerships',
+  co: 'Cost Structure',
+};
+
+export type NotesByBlock = Record<BmcBlockId, CanvasNote[]>;
+
+const emptyNotes = (): NotesByBlock =>
+  Object.fromEntries(BLOCK_IDS.map((id) => [id, []])) as unknown as NotesByBlock;
+
+function groupNotes(blocks: CanvasNoteBlocks): {
+  notes: NotesByBlock;
+  names: Partial<Record<BmcBlockId, string>>;
+} {
+  const notes = emptyNotes();
+  const names: Partial<Record<BmcBlockId, string>> = {};
+  for (const [name, rows] of Object.entries(blocks || {})) {
+    const id = bmcBlockIdByName(name);
+    if (!id) continue;
+    names[id] = name;
+    notes[id].push(...rows);
+  }
+  return { notes, names };
+}
+
+const vLabel = (v?: { version_label?: string; version_number?: number } | null) =>
+  `v${v?.version_label || v?.version_number || '1'}`;
+
+const safeDate = (iso?: string) => {
+  if (!iso) return '';
+  return iso.split(' ')[0] || '';
+};
+
+function validationCopy(pct: number, total: number) {
+  if (total === 0) return 'Add notes to start building your model';
+  if (pct === 0) return 'Everything is still a guess. Go talk to real users!';
+  if (pct < 40) return 'Nice start: keep testing your assumptions';
+  if (pct < 80) return 'Your model is getting real';
+  if (pct < 100) return 'Almost fully validated 🔥';
+  return 'Fully validated. Ship it! 🚀';
+}
+
+const getStageTagStyles = (stage?: string) => {
+  switch (stage) {
+    case 'Story':
+    case 'Validation':
+      return { bg: '#FEF3C7', text: '#B45309' };
+    case 'Ideation':
+      return { bg: '#F3E8FF', text: '#6B21A8' };
+    case 'Development':
+    case 'Canvas':
+      return { bg: '#DBEAFE', text: '#1E40AF' };
+    case 'Launch':
+    case 'Launch Ready':
+      return { bg: '#DCFCE7', text: '#166534' };
+    case 'Discovery':
+    default:
+      return { bg: '#F5F3FF', text: '#7C3AED' };
+  }
 };
 
 export const BusinessModelCanvasScreen = () => {
   const insets = useSafeAreaInsets();
+  const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const { showToast } = useToast();
 
-  // Available ventures for selector
-  const [ventures, setVentures] = useState(['DairyConnect', 'SkillBridge AI', 'EcoPack Solutions']);
-  const [selectedVenture, setSelectedVenture] = useState(route?.params?.ventureName || 'DairyConnect');
-  const [showVentureMenu, setShowVentureMenu] = useState(false);
+  // Ventures
+  const [ventures, setVentures] = useState<ApiVenture[]>([]);
+  const [activeVenture, setActiveVenture] = useState<ApiVenture | null>(null);
+  const [showVenturePicker, setShowVenturePicker] = useState(false);
 
-  // Canvas data per venture
-  const [canvasData, setCanvasData] = useState<Record<string, string[]>>(INITIAL_DAIRY_DATA);
+  // Active Canvas State
+  const [canvasData, setCanvasData] = useState<ActiveCanvasData | null>(null);
+  const [notes, setNotes] = useState<NotesByBlock>(emptyNotes());
+  const [backendBlockNames, setBackendBlockNames] = useState<Partial<Record<BmcBlockId, string>>>({});
+  const [versions, setVersions] = useState<CanvasVersionSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  // Version and dirty status matching HTML
-  const [versions, setVersions] = useState<[string, string, string][]>([
-    ['1.0', 'Today, 10:42 AM', 'Initial canvas'],
-  ]);
-  const [isDirty, setIsDirty] = useState(false);
-  const [savedStatus, setSavedStatus] = useState('Saved 2 hours ago');
+  // Historical Viewing State (Read-Only)
+  const [viewingVersion, setViewingVersion] = useState<CanvasVersionSummary | null>(null);
+  const [viewingNotes, setViewingNotes] = useState<NotesByBlock | null>(null);
+  const [viewLoading, setViewLoading] = useState(false);
+  const [showVersionDropdown, setShowVersionDropdown] = useState(false);
 
-  // Modals & panels
-  const [activePanelBlockId, setActivePanelBlockId] = useState<string | null>(null);
-  const [draftEntries, setDraftEntries] = useState<string[]>([]);
-  const [newEntryText, setNewEntryText] = useState('');
-  const [showExportModal, setShowExportModal] = useState(false);
+  // Modals
+  const [snapshotOpen, setSnapshotOpen] = useState(false);
+  const [snapshotNote, setSnapshotNote] = useState('');
+  const [restoreOpen, setRestoreOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  // Highlighted block for "Replay story" animation
-  const [replayHighlightedId, setReplayHighlightedId] = useState<string | null>(null);
+  // Delete Note Confirmation Modal
+  const [pendingDelete, setPendingDelete] = useState<{ block: BmcBlockId; note: CanvasNote } | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
-  const loadCanvasDataFromParamsOrStorage = useCallback(async () => {
+  // Inline Note Form per Block
+  const [addingBlockId, setAddingBlockId] = useState<BmcBlockId | null>(null);
+  const [draftText, setDraftText] = useState('');
+  const [draftIsAssumption, setDraftIsAssumption] = useState(true);
+  const [addingBusy, setAddingBusy] = useState(false);
+
+  // Inline Editing Note
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState('');
+  const [editingBusy, setEditingBusy] = useState(false);
+
+  // Replay Reveal Animation
+  const [revealCount, setRevealCount] = useState<number | null>(null);
+  const revealTimer = useRef<any>(null);
+
+  const isFetchingRef = useRef(false);
+
+  // Calculate shown notes (viewing historical or active live)
+  const shownNotes = viewingNotes ?? notes;
+
+  // Counts & Validation Meter
+  const counts = useMemo(() => {
+    const all = BLOCK_IDS.flatMap((id) => shownNotes[id] || []);
+    const assumptions = all.filter((n) => n.is_assumption).length;
+    const validated = all.length - assumptions;
+    const total = all.length;
+    const pct = total ? Math.round((validated / total) * 100) : 0;
+    return { total, assumptions, validated, pct };
+  }, [shownNotes]);
+
+  // Active version label
+  const activeVersion = versions.find((v) => v.is_active);
+  const activeLabel = activeVersion
+    ? vLabel(activeVersion)
+    : canvasData
+    ? vLabel({ version_label: canvasData.version_label, version_number: canvasData.version_number })
+    : 'v1';
+
+  // Load Canvas & Versions for Venture
+  const loadCanvasForVenture = useCallback(async (ventureId: string) => {
+    if (!ventureId) return;
     try {
-      const storedId = (route?.params?.ventureId) || (await AsyncStorage.getItem('activeVentureId'));
-      const storedName = (route?.params?.ventureName) || (await AsyncStorage.getItem('activeVentureName'));
-      if (storedName) setSelectedVenture(storedName);
+      setLoading(true);
+      setError(null);
+      const [canvasRes, versionsRes] = await Promise.all([
+        canvasService.getActiveCanvas(ventureId),
+        canvasService.getCanvasVersions(ventureId),
+      ]);
 
-      let rawCanvas = route?.params?.canvasData;
-      if (!rawCanvas && storedId) {
-        const cached = await AsyncStorage.getItem(`@stridenex_active_canvas_${storedId}`);
-        if (cached) {
-          rawCanvas = JSON.parse(cached);
-        }
-      }
-
-      if (rawCanvas) {
-        const items = rawCanvas.canvas_items || rawCanvas.data?.canvas_items;
-        if (Array.isArray(items) && items.length > 0) {
-          const newMap: Record<string, string[]> = {
-            cs: [], vp: [], ch: [], cr: [], rs: [], ka: [], kr: [], kp: [], co: []
-          };
-
-          items.forEach((item: any) => {
-            const blockName = (item.block_name || item.bmc_block || '').toLowerCase();
-            const text = item.item_text || item.description;
-            if (!text) return;
-
-            let bId: string | null = null;
-            if (blockName.includes('customer segment') || blockName.includes('customer')) bId = 'cs';
-            else if (blockName.includes('value proposition') || blockName.includes('value')) bId = 'vp';
-            else if (blockName.includes('channel')) bId = 'ch';
-            else if (blockName.includes('relationship')) bId = 'cr';
-            else if (blockName.includes('revenue')) bId = 'rs';
-            else if (blockName.includes('activit')) bId = 'ka';
-            else if (blockName.includes('resource')) bId = 'kr';
-            else if (blockName.includes('partner')) bId = 'kp';
-            else if (blockName.includes('cost')) bId = 'co';
-
-            if (bId) {
-              if (!newMap[bId].includes(text)) {
-                newMap[bId].push(text);
-              }
-            }
-          });
-
-          const totalItems = Object.values(newMap).reduce((acc, arr) => acc + arr.length, 0);
-          if (totalItems > 0) {
-            setCanvasData(newMap);
-            const canvasName = rawCanvas.canvas_name || rawCanvas.data?.canvas_name;
-            if (canvasName) {
-              setSavedStatus(`Synced from ${canvasName}`);
-            }
-          }
-        }
-      }
-    } catch (e) {
-      console.warn('Error loading canvas items into BusinessModelCanvasScreen:', e);
+      setCanvasData(canvasRes);
+      const { notes: groupedNotes, names } = groupNotes(canvasRes.blocks);
+      setNotes(groupedNotes);
+      setBackendBlockNames(names);
+      setVersions(versionsRes);
+      setViewingVersion(null);
+      setViewingNotes(null);
+    } catch (err: any) {
+      console.warn('Error fetching active canvas:', err);
+      setError(err?.message || 'Could not load active canvas');
+    } finally {
+      setLoading(false);
     }
-  }, [route?.params?.ventureId, route?.params?.ventureName, route?.params?.canvasData]);
+  }, []);
+
+  // Screen Initialization
+  const initialize = useCallback(async () => {
+    if (isFetchingRef.current) return;
+    isFetchingRef.current = true;
+    try {
+      const resp = await getVentures();
+      let targetId = route?.params?.ventureId || (await AsyncStorage.getItem('activeVentureId'));
+
+      if (Array.isArray(resp) && resp.length > 0) {
+        setVentures(resp);
+        const matched = resp.find((v: ApiVenture) => v.name === targetId) || resp[0];
+        targetId = matched.name;
+        setActiveVenture(matched);
+        await AsyncStorage.setItem('activeVentureId', matched.name);
+        await AsyncStorage.setItem('activeVentureName', matched.venture_name || matched.name);
+      }
+
+      if (targetId) {
+        await loadCanvasForVenture(targetId);
+      }
+    } catch (err) {
+      console.warn('Error initializing Canvas screen:', err);
+    } finally {
+      isFetchingRef.current = false;
+    }
+  }, [route?.params?.ventureId, loadCanvasForVenture]);
 
   useFocusEffect(
     useCallback(() => {
-      loadCanvasDataFromParamsOrStorage();
-    }, [loadCanvasDataFromParamsOrStorage])
+      initialize();
+    }, [initialize])
   );
 
-  // Canvas completeness % matching HTML: Math.round(B.reduce((a,b)=>a+Math.min(d[b.id].length,3)/3,0)/9*100)
-  const completeness = useMemo(() => {
-    const sum = BLOCKS_CONFIG.reduce((acc, b) => {
-      const items = canvasData[b.id] || [];
-      return acc + Math.min(items.length, 3) / 3;
-    }, 0);
-    return Math.round((sum / 9) * 100);
-  }, [canvasData]);
-
-  // Missing detail blocks
-  const missingDetail = useMemo(() => {
-    return BLOCKS_CONFIG.filter((b) => (canvasData[b.id] || []).length < 2);
-  }, [canvasData]);
-
-  // AI review summary text matching HTML logic
-  const reviewSummary = useMemo(() => {
-    const cs = canvasData.cs || [];
-    if (cs.length >= 3) {
-      return 'Your value proposition is clear, but your customer segment is still broad. Consider separating small operators from medium-scale ones and validating each with its own interviews.';
-    }
-    return 'Your canvas is taking shape. Add more detail to the thinnest blocks, then test your customer segment and value proposition with real people.';
-  }, [canvasData]);
-
-  // Assumptions dynamically generated from actual entries matching HTML
-  const assumptions = useMemo(() => {
-    const list: string[] = [];
-    const rs = canvasData.rs || [];
-    const cs = canvasData.cs || [];
-    const ch = canvasData.ch || [];
-    const vp = canvasData.vp || [];
-    const co = canvasData.co || [];
-
-    if (rs[0]) list.push(`Customers will pay for “${rs[0]}”.`);
-    if (cs[0] && ch[0]) list.push(`“${cs[0]}” can be reached through “${ch[0]}”.`);
-    if (vp[0]) list.push(`“${vp[0]}” solves a problem painful enough to switch.`);
-    if (co[0]) list.push(`Costs such as “${co[0]}” stay below revenue.`);
-
-    return list;
-  }, [canvasData]);
-
-  // Save Canvas Action matching HTML
-  const handleSaveCanvas = () => {
-    const currentVerNum = versions[0] ? parseFloat(versions[0][0]) : 1.0;
-    const nextVerNum = (currentVerNum + (isDirty ? 0.1 : 0)).toFixed(1);
-    const newVer: [string, string, string] = [
-      nextVerNum,
-      'Just now',
-      `Canvas saved · ${completeness}% complete`,
-    ];
-
-    setVersions([newVer, ...versions]);
-    setIsDirty(false);
-    setSavedStatus('Saved just now');
-    showToast('Canvas saved');
+  // Switch Venture
+  const handleSelectVenture = async (ven: ApiVenture) => {
+    setShowVenturePicker(false);
+    setActiveVenture(ven);
+    await AsyncStorage.setItem('activeVentureId', ven.name);
+    await AsyncStorage.setItem('activeVentureName', ven.venture_name || ven.name);
+    showToast(`Active venture: "${ven.venture_name || ven.name}"`, 'info');
+    await loadCanvasForVenture(ven.name);
   };
 
-  // AI Suggestions Button Action: Opens the block with fewest entries (< 3)
-  const handleAISuggestions = () => {
-    const sparseBlock = BLOCKS_CONFIG.find((b) => (canvasData[b.id] || []).length < 3);
-    if (sparseBlock) {
-      openBlockPanel(sparseBlock.id);
-      showToast(`Suggestions ready for ${sparseBlock.n}`);
-    } else {
-      showToast('All blocks look well filled — validate them with customers next');
-    }
-  };
+  /* ---------------- Note Actions matching Web ---------------- */
 
-  // Replay Story Action matching HTML: highlight blocks 1 to 9 in sequence
-  const handleReplayStory = () => {
-    showToast('Replaying story order 1 → 9');
-    let idx = 0;
-    const interval = setInterval(() => {
-      if (idx < BLOCKS_CONFIG.length) {
-        setReplayHighlightedId(BLOCKS_CONFIG[idx].id);
-        idx++;
+  // 1. Add Note (API 2)
+  const handleAddNote = async (block: BmcBlockId) => {
+    const clean = draftText.trim();
+    if (!activeVenture || !clean || addingBusy) return;
+
+    setAddingBusy(true);
+    try {
+      const note = await canvasService.addCanvasItem({
+        venture: activeVenture.name,
+        block_name: backendBlockNames[block] ?? DEFAULT_BLOCK_NAME[block],
+        item_text: clean,
+        is_assumption: draftIsAssumption ? 1 : 0,
+      });
+
+      if (note) {
+        setNotes((prev) => ({
+          ...prev,
+          [block]: [...prev[block], note],
+        }));
       } else {
-        clearInterval(interval);
-        setReplayHighlightedId(null);
+        await loadCanvasForVenture(activeVenture.name);
       }
-    }, 450);
+      setDraftText('');
+      showToast(`Note added to ${BMC_BLOCKS[block].name}`, 'success');
+    } catch (err: any) {
+      showToast(`Couldn’t add note: ${err?.message || 'Error'}`, 'error');
+    } finally {
+      setAddingBusy(false);
+    }
   };
 
-  // Open Block Edit Panel (Slide-over Modal)
-  const openBlockPanel = (blockId: string) => {
-    setActivePanelBlockId(blockId);
-    setDraftEntries([...(canvasData[blockId] || [])]);
-    setNewEntryText('');
+  // 2. Update Note Text (API 3)
+  const handleSaveNoteText = async (block: BmcBlockId, note: CanvasNote) => {
+    const clean = editingText.trim();
+    if (!activeVenture || !clean || clean === note.item_text) {
+      setEditingNoteId(null);
+      return;
+    }
+
+    setEditingBusy(true);
+    try {
+      // Optimistic update
+      setNotes((prev) => ({
+        ...prev,
+        [block]: prev[block].map((x) => (x.row_id === note.row_id ? { ...x, item_text: clean } : x)),
+      }));
+
+      await canvasService.updateCanvasItem({
+        venture: activeVenture.name,
+        row_id: note.row_id,
+        item_text: clean,
+      });
+      setEditingNoteId(null);
+      showToast('Note updated', 'success');
+    } catch (err: any) {
+      // Rollback
+      setNotes((prev) => ({
+        ...prev,
+        [block]: prev[block].map((x) => (x.row_id === note.row_id ? { ...x, item_text: note.item_text } : x)),
+      }));
+      showToast(`Couldn’t save note: ${err?.message || 'Error'}`, 'error');
+    } finally {
+      setEditingBusy(false);
+    }
   };
 
-  // Save Block Changes
-  const handleSaveBlockPanel = () => {
-    if (!activePanelBlockId) return;
-    const cleaned = draftEntries.map((x) => x.trim()).filter(Boolean);
-    setCanvasData((prev) => ({
+  // 3. Toggle Assumption (API 3)
+  const handleToggleAssumption = async (block: BmcBlockId, note: CanvasNote) => {
+    if (!activeVenture) return;
+    const nextAssumption = note.is_assumption ? 0 : 1;
+
+    // Optimistic update
+    setNotes((prev) => ({
       ...prev,
-      [activePanelBlockId]: cleaned,
+      [block]: prev[block].map((x) =>
+        x.row_id === note.row_id ? { ...x, is_assumption: nextAssumption } : x
+      ),
     }));
-    setActivePanelBlockId(null);
-    setIsDirty(true);
-    showToast('Block updated');
-  };
 
-  // Add Item inside Block Panel
-  const handleAddDraftItem = () => {
-    const text = newEntryText.trim();
-    if (!text) return;
-    if (!draftEntries.includes(text)) {
-      setDraftEntries([...draftEntries, text]);
-    }
-    setNewEntryText('');
-  };
-
-  // Delete Item inside Block Panel
-  const handleDeleteDraftItem = (index: number) => {
-    setDraftEntries(draftEntries.filter((_, i) => i !== index));
-  };
-
-  // Add AI Suggestion Chip
-  const handleAddSuggestion = (sug: string) => {
-    if (!draftEntries.includes(sug)) {
-      setDraftEntries([...draftEntries, sug]);
+    try {
+      await canvasService.updateCanvasItem({
+        venture: activeVenture.name,
+        row_id: note.row_id,
+        is_assumption: nextAssumption,
+      });
+      showToast(nextAssumption ? 'Marked as assumption' : 'Marked as validated', 'info');
+    } catch (err: any) {
+      // Rollback
+      setNotes((prev) => ({
+        ...prev,
+        [block]: prev[block].map((x) =>
+          x.row_id === note.row_id ? { ...x, is_assumption: note.is_assumption } : x
+        ),
+      }));
+      showToast(`Couldn’t update note: ${err?.message || 'Error'}`, 'error');
     }
   };
 
-  // Export full plain text canvas matching HTML exportTxt()
+  // 4. Delete Note (API 4)
+  const handleConfirmDelete = async () => {
+    if (!activeVenture || !pendingDelete) return;
+    const { block, note } = pendingDelete;
+    const index = notes[block].findIndex((x) => x.row_id === note.row_id);
+
+    setDeleting(true);
+    // Optimistic remove
+    setNotes((prev) => ({
+      ...prev,
+      [block]: prev[block].filter((x) => x.row_id !== note.row_id),
+    }));
+
+    try {
+      await canvasService.deleteCanvasItem(activeVenture.name, note.row_id);
+      setPendingDelete(null);
+      showToast('Note deleted', 'success');
+    } catch (err: any) {
+      // Rollback
+      setNotes((prev) => {
+        const list = [...prev[block]];
+        list.splice(index < 0 ? list.length : index, 0, note);
+        return { ...prev, [block]: list };
+      });
+      showToast(`Couldn’t delete note: ${err?.message || 'Error'}`, 'error');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  /* ---------------- Versions matching Web ---------------- */
+
+  // 5. Save Snapshot (API 5)
+  const handleSaveSnapshot = async () => {
+    if (!activeVenture) return;
+    setBusy(true);
+    try {
+      await canvasService.saveCanvasVersion(activeVenture.name, snapshotNote.trim() || undefined);
+      showToast('Snapshot saved', 'success');
+      setSnapshotOpen(false);
+      setSnapshotNote('');
+      await loadCanvasForVenture(activeVenture.name);
+    } catch (err: any) {
+      showToast(`Couldn’t save snapshot: ${err?.message || 'Error'}`, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // 6. View Historical Version (API 7)
+  const handleOpenVersion = async (v: CanvasVersionSummary) => {
+    setShowVersionDropdown(false);
+    if (v.is_active) {
+      setViewingVersion(null);
+      setViewingNotes(null);
+      return;
+    }
+
+    setViewLoading(true);
+    try {
+      const data = await canvasService.getCanvasVersion(v.name);
+      setViewingVersion(v);
+      setViewingNotes(groupNotes(data.blocks).notes);
+      showToast(`Viewing ${vLabel(v)} (Read-Only)`, 'info');
+    } catch (err: any) {
+      showToast(`Couldn’t open ${vLabel(v)}: ${err?.message || 'Error'}`, 'error');
+    } finally {
+      setViewLoading(false);
+    }
+  };
+
+  // 7. Restore Historical Version (API 8)
+  const handleRestoreVersion = async () => {
+    if (!activeVenture || !viewingVersion) return;
+    setBusy(true);
+    try {
+      await canvasService.restoreCanvasVersion(
+        viewingVersion.name,
+        `Restored from ${vLabel(viewingVersion)}`
+      );
+      showToast(`${vLabel(viewingVersion)} restored as active canvas`, 'success');
+      setRestoreOpen(false);
+      setViewingVersion(null);
+      setViewingNotes(null);
+      await loadCanvasForVenture(activeVenture.name);
+    } catch (err: any) {
+      showToast(`Couldn’t restore: ${err?.message || 'Error'}`, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /* ---------------- Replay Reveal Animation ---------------- */
+  const handleReplayReveal = () => {
+    if (revealTimer.current) clearInterval(revealTimer.current);
+    showToast('Replaying story reveal 1 → 9', 'info');
+    setRevealCount(0);
+    let n = 0;
+    revealTimer.current = setInterval(() => {
+      n += 1;
+      setRevealCount(n);
+      if (n >= BMC_STORY_ORDER.length) {
+        clearInterval(revealTimer.current);
+        setTimeout(() => setRevealCount(null), 450);
+      }
+    }, 280);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (revealTimer.current) clearInterval(revealTimer.current);
+    };
+  }, []);
+
+  // Export Plain Text
   const exportText = useMemo(() => {
-    let out = `${selectedVenture} — Business Model Canvas\n\n`;
-    BLOCKS_CONFIG.forEach((b) => {
-      out += `${b.num}. ${b.n}\n`;
-      const items = canvasData[b.id] || [];
-      if (items.length === 0) {
-        out += ' - (No entries yet)\n';
+    let out = `${activeVenture?.venture_name || 'Venture'} — Business Model Canvas\n`;
+    out += `Version: ${viewingVersion ? vLabel(viewingVersion) : activeLabel}\n\n`;
+    BMC_CANVAS_ORDER.forEach((id) => {
+      const meta = BMC_BLOCKS[id];
+      out += `${meta.name}\n`;
+      const blockNotes = shownNotes[id] || [];
+      if (blockNotes.length === 0) {
+        out += '  - (No items yet)\n';
       } else {
-        items.forEach((item) => {
-          out += ` - ${item}\n`;
+        blockNotes.forEach((n) => {
+          out += `  - ${n.item_text} [${n.is_assumption ? 'Assumption' : 'Validated'}]\n`;
         });
       }
       out += '\n';
     });
     return out;
-  }, [selectedVenture, canvasData]);
+  }, [activeVenture, viewingVersion, activeLabel, shownNotes]);
 
-  const activeBlockConfig = activePanelBlockId
-    ? BLOCKS_CONFIG.find((b) => b.id === activePanelBlockId)
-    : null;
+  const handleCopyExportText = () => {
+    Clipboard.setString(exportText);
+    showToast('Canvas text copied to clipboard', 'success');
+    setExportOpen(false);
+  };
+
+  const handleRefineInIdeaDiscovery = async () => {
+    if (activeVenture?.name) {
+      await AsyncStorage.setItem('activeVentureId', activeVenture.name);
+      if (activeVenture.venture_name) {
+        await AsyncStorage.setItem('activeVentureName', activeVenture.venture_name);
+      }
+    }
+    const params = {
+      ventureId: activeVenture?.name,
+      ventureName: activeVenture?.venture_name,
+    };
+    const parent = navigation.getParent();
+    if (parent) {
+      try {
+        parent.navigate('ModuleTabs', {
+          screen: 'Discovery',
+          params,
+        });
+        return;
+      } catch {
+        // fallback
+      }
+    }
+    try {
+      navigation.navigate('Discovery' as any, params);
+    } catch {
+      navigation.navigate('Idea Discovery' as any, params);
+    }
+  };
+
+  if (!activeVenture && loading) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.centerContainer}>
+          <ActivityIndicator size="small" color="#0F0FBD" />
+          <Text style={styles.loadingText}>Loading your canvas…</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (error && !canvasData) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.centerContainer}>
+          <AlertTriangle size={36} color="#DC2626" />
+          <Text style={styles.errorTitle}>Couldn’t load your canvas</Text>
+          <Text style={styles.errorBody}>{error}</Text>
+          <TouchableOpacity
+            style={styles.retryBtn}
+            onPress={() => activeVenture && loadCanvasForVenture(activeVenture.name)}
+          >
+            <Text style={styles.retryBtnText}>Try again</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['bottom']}>
@@ -409,398 +787,834 @@ export const BusinessModelCanvasScreen = () => {
         contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 100 }]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Header Section */}
-        <View style={styles.header}>
-          <Text style={styles.title}>Business Model Canvas</Text>
-          <Text style={styles.subtitle}>
-            Design and refine the business model behind your startup.
-          </Text>
+        {/* Top Hero Card matching Web */}
+        <View style={styles.heroCard}>
+          <View style={styles.heroTopRow}>
+            <View style={{ flex: 1 }}>
+              <View style={styles.bmcTagRow}>
+                <Sparkles size={13} color="#0F0FBD" />
+                <Text style={styles.bmcTagText}>BUSINESS MODEL CANVAS</Text>
+              </View>
 
-          {/* Top Controls Bar: Venture selector dropdown, Version tag, Save status */}
-          <View style={styles.topControlsRow}>
-            {/* Venture Dropdown */}
-            <TouchableOpacity
-              style={styles.ventureSelectorBtn}
-              onPress={() => setShowVentureMenu(!showVentureMenu)}
-              activeOpacity={0.7}
-            >
-              <Folder size={15} color="#0F0FBD" style={{ marginRight: 6 }} />
-              <Text style={styles.ventureSelectorText}>{selectedVenture}</Text>
-              <ChevronDown size={14} color="#64748B" style={{ marginLeft: 4 }} />
-            </TouchableOpacity>
+              {/* Venture Selector Trigger */}
+              <TouchableOpacity
+                style={styles.venturePickerBtn}
+                onPress={() => setShowVenturePicker(!showVenturePicker)}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.ventureTitle}>
+                  {activeVenture?.venture_name || activeVenture?.name || 'My Venture'}
+                </Text>
+                <ChevronDown size={18} color="#475569" style={{ marginLeft: 6 }} />
+              </TouchableOpacity>
 
-            <View style={styles.tag}>
-              <Text style={styles.tagText}>Version {versions[0] ? versions[0][0] : '1.0'}</Text>
+              {/* Stage and Status Badges */}
+              <View style={styles.badgeRow}>
+                <View style={[styles.stageBadge, { backgroundColor: getStageTagStyles(activeVenture?.stage).bg }]}>
+                  <Text style={[styles.stageBadgeText, { color: getStageTagStyles(activeVenture?.stage).text }]}>
+                    {activeVenture?.stage || 'Discovery'}
+                  </Text>
+                </View>
+                {activeVenture?.status === 'Archived' && (
+                  <View style={styles.archivedBadge}>
+                    <Text style={styles.archivedBadgeText}>Archived</Text>
+                  </View>
+                )}
+              </View>
+
+              {/* Venture Selection Dropdown — directly under the venture name */}
+              {showVenturePicker && (
+                <View style={styles.inlineVentureDropdown}>
+                  <View style={styles.pickerDropdownHeaderRow}>
+                    <Text style={styles.pickerDropdownHeader}>Switch Venture</Text>
+                    <TouchableOpacity
+                      onPress={() => setShowVenturePicker(false)}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <X size={15} color="#64748B" />
+                    </TouchableOpacity>
+                  </View>
+                  {ventures.map((v) => (
+                    <TouchableOpacity
+                      key={v.name}
+                      style={[
+                        styles.pickerItem,
+                        activeVenture?.name === v.name && styles.pickerItemSelected,
+                      ]}
+                      onPress={() => handleSelectVenture(v)}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text
+                          style={[
+                            styles.pickerItemText,
+                            activeVenture?.name === v.name && styles.pickerItemTextSelected,
+                          ]}
+                        >
+                          {v.venture_name || v.name}
+                        </Text>
+                        {v.tagline && (
+                          <Text style={styles.pickerItemSub} numberOfLines={1}>
+                            {v.tagline}
+                          </Text>
+                        )}
+                      </View>
+                      {activeVenture?.name === v.name && <Check size={16} color="#0F0FBD" />}
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+
+              {activeVenture?.tagline && (
+                <Text style={styles.ventureTagline} numberOfLines={2}>
+                  {activeVenture.tagline}
+                </Text>
+              )}
             </View>
-
-            <Text style={[styles.saveStatusText, isDirty && styles.saveStatusDirty]}>
-              {isDirty ? 'Unsaved changes' : savedStatus}
-            </Text>
           </View>
 
-          {/* Venture Selection Dropdown Menu */}
-          {showVentureMenu && (
-            <View style={styles.ventureDropdownMenu}>
-              {ventures.map((ven) => (
-                <TouchableOpacity
-                  key={ven}
-                  style={[
-                    styles.ventureDropdownItem,
-                    selectedVenture === ven && styles.ventureDropdownItemSelected,
-                  ]}
-                  onPress={() => {
-                    setSelectedVenture(ven);
-                    setShowVentureMenu(false);
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.ventureDropdownText,
-                      selectedVenture === ven && styles.ventureDropdownTextSelected,
-                    ]}
-                  >
-                    {ven}
-                  </Text>
-                  {selectedVenture === ven && <Check size={14} color="#0F0FBD" />}
-                </TouchableOpacity>
-              ))}
-            </View>
-          )}
-
-          {/* Action Buttons Bar: Save Canvas, Export, AI Suggestions, Replay story */}
+          {/* Action Buttons Bar matching Web */}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.actionButtonsRow}
           >
             <TouchableOpacity
-              style={styles.primaryActionBtn}
-              onPress={handleSaveCanvas}
+              style={[styles.outlineActionBtn, !!viewingVersion && { opacity: 0.5 }]}
+              disabled={!!viewingVersion}
+              onPress={() => setSnapshotOpen(true)}
+              activeOpacity={0.7}
+            >
+              <Camera size={14} color="#0F172A" style={{ marginRight: 6 }} />
+              <Text style={styles.outlineActionBtnText}>Snapshot</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.outlineActionBtn}
+              onPress={() => setExportOpen(true)}
+              activeOpacity={0.7}
+            >
+              <Download size={14} color="#0F172A" style={{ marginRight: 6 }} />
+              <Text style={styles.outlineActionBtnText}>Export</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.outlineActionBtn, revealCount !== null && { opacity: 0.5 }]}
+              disabled={revealCount !== null}
+              onPress={handleReplayReveal}
+              activeOpacity={0.7}
+            >
+              <Play size={14} color="#0F172A" style={{ marginRight: 6 }} />
+              <Text style={styles.outlineActionBtnText}>Replay</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.refineDiscoveryBtn}
+              onPress={handleRefineInIdeaDiscovery}
               activeOpacity={0.8}
             >
-              <Save size={15} color="#FFFFFF" strokeWidth={2.5} style={{ marginRight: 6 }} />
-              <Text style={styles.primaryActionBtnText}>Save Canvas</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.secondaryActionBtn}
-              onPress={() => setShowExportModal(true)}
-              activeOpacity={0.7}
-            >
-              <Copy size={14} color="#0F172A" style={{ marginRight: 6 }} />
-              <Text style={styles.secondaryActionBtnText}>Export</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.secondaryActionBtn}
-              onPress={handleAISuggestions}
-              activeOpacity={0.7}
-            >
-              <Sparkles size={14} color="#0F0FBD" style={{ marginRight: 6 }} />
-              <Text style={styles.secondaryActionBtnText}>AI Suggestions</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.secondaryActionBtn}
-              onPress={handleReplayStory}
-              activeOpacity={0.7}
-            >
-              <ArrowRight size={14} color="#0F172A" style={{ marginRight: 6 }} />
-              <Text style={styles.secondaryActionBtnText}>Replay story</Text>
+              <Text style={styles.refineDiscoveryBtnText}>Refine in Idea Discovery</Text>
+              <ArrowRight size={14} color="#FFFFFF" style={{ marginLeft: 6 }} />
             </TouchableOpacity>
           </ScrollView>
 
-          {/* Guidance Note matching HTML */}
-          <View style={styles.guidanceBox}>
-            <Info size={15} color="#64748B" style={{ marginRight: 8, marginTop: 2, flexShrink: 0 }} />
-            <Text style={styles.guidanceText}>
-              Numbers show the story order from Discovery: 1→2 who & why · 3→4 reach & relate · 5 earn · 6→8 deliver · 9 sustain. Tap a block to edit.
-            </Text>
+          {/* Versions Dropdown Trigger & KPIs Row */}
+          <View style={styles.metaRow}>
+            {/* Version Dropdown Button & Inline Popover Dropdown */}
+            <View style={styles.versionDropdownWrapper}>
+              <TouchableOpacity
+                style={styles.versionBtn}
+                onPress={() => setShowVersionDropdown(!showVersionDropdown)}
+                activeOpacity={0.7}
+              >
+                {viewLoading ? (
+                  <ActivityIndicator size="small" color="#0F0FBD" style={{ marginRight: 6 }} />
+                ) : (
+                  <History size={14} color="#475569" style={{ marginRight: 6 }} />
+                )}
+                <Text style={styles.versionBtnText}>
+                  {viewingVersion ? vLabel(viewingVersion) : activeLabel}
+                </Text>
+                <View
+                  style={[
+                    styles.versionStatePill,
+                    viewingVersion ? styles.versionStatePillViewing : styles.versionStatePillActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.versionStatePillText,
+                      viewingVersion ? styles.versionStatePillTextViewing : styles.versionStatePillTextActive,
+                    ]}
+                  >
+                    {viewingVersion ? 'Viewing' : 'Active'}
+                  </Text>
+                </View>
+                <ChevronDown
+                  size={14}
+                  color="#64748B"
+                  style={{
+                    marginLeft: 4,
+                    transform: [{ rotate: showVersionDropdown ? '180deg' : '0deg' }],
+                  }}
+                />
+              </TouchableOpacity>
+
+              {/* Version Selector Dropdown Menu - Directly underneath the version button */}
+              {showVersionDropdown && (
+                <View style={styles.inlineVersionDropdown}>
+                  <View style={styles.pickerDropdownHeaderRow}>
+                    <Text style={styles.pickerDropdownHeader}>Canvas Versions</Text>
+                    <TouchableOpacity
+                      onPress={() => setShowVersionDropdown(false)}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <X size={14} color="#64748B" />
+                    </TouchableOpacity>
+                  </View>
+                  <ScrollView style={{ maxHeight: 250 }} nestedScrollEnabled>
+                    {versions.length === 0 ? (
+                      <Text style={styles.emptyNotice}>No saved versions yet.</Text>
+                    ) : (
+                      versions.map((v) => {
+                        const isCurrentActive = v.is_active === 1;
+                        const isBeingViewed = viewingVersion?.name === v.name;
+                        const isSelected = viewingVersion ? isBeingViewed : isCurrentActive;
+                        return (
+                          <TouchableOpacity
+                            key={v.name}
+                            style={[
+                              styles.pickerItem,
+                              isSelected && styles.pickerItemSelected,
+                            ]}
+                            onPress={() => {
+                              setShowVersionDropdown(false);
+                              handleOpenVersion(v);
+                            }}
+                          >
+                            <View style={{ flex: 1 }}>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                <Text style={styles.versionItemTitle}>{vLabel(v)}</Text>
+                                {isCurrentActive && (
+                                  <View style={styles.activePillSmall}>
+                                    <Text style={styles.activePillSmallText}>Active</Text>
+                                  </View>
+                                )}
+                                {isBeingViewed && (
+                                  <View style={styles.viewingPillSmall}>
+                                    <Text style={styles.viewingPillSmallText}>Viewing</Text>
+                                  </View>
+                                )}
+                              </View>
+                              <Text style={styles.versionItemNote} numberOfLines={1}>
+                                {v.is_active ? (
+                                  <Text style={{ color: '#0F0FBD', fontWeight: '600' }}>Active · </Text>
+                                ) : null}
+                                {v.version_note || (isCurrentActive ? 'Current canvas' : 'Snapshot')}
+                              </Text>
+                              <Text style={styles.versionItemMeta}>
+                                {safeDate(v.creation)} · {v.total_items_count} notes
+                              </Text>
+                            </View>
+                            {isSelected ? (
+                              <Check size={16} color="#0F0FBD" />
+                            ) : (
+                              <Eye size={16} color="#94A3B8" />
+                            )}
+                          </TouchableOpacity>
+                        );
+                      })
+                    )}
+                  </ScrollView>
+                </View>
+              )}
+            </View>
+
+            {/* 3 Stat Tiles (KPIs) */}
+            <View style={styles.kpiTilesRow}>
+              <View style={[styles.kpiTile, styles.kpiTileTotal]}>
+                <StickyNote size={14} color="#475569" style={{ marginRight: 5 }} />
+                <View>
+                  <Text style={styles.kpiLabel}>TOTAL</Text>
+                  <Text style={styles.kpiValue}>{counts.total}</Text>
+                </View>
+              </View>
+
+              <View style={[styles.kpiTile, styles.kpiTileAssumptions]}>
+                <FlaskConical size={14} color="#B45309" style={{ marginRight: 5 }} />
+                <View>
+                  <Text style={[styles.kpiLabel, { color: '#B45309' }]}>ASSUMPTIONS</Text>
+                  <Text style={[styles.kpiValue, { color: '#78350F' }]}>{counts.assumptions}</Text>
+                </View>
+              </View>
+
+              <View style={[styles.kpiTile, styles.kpiTileValidated]}>
+                <BadgeCheck size={14} color="#047857" style={{ marginRight: 5 }} />
+                <View>
+                  <Text style={[styles.kpiLabel, { color: '#047857' }]}>VALIDATED</Text>
+                  <Text style={[styles.kpiValue, { color: '#065F46' }]}>{counts.validated}</Text>
+                </View>
+              </View>
+            </View>
+
+            {/* Validation Progress Meter */}
+            <View style={styles.validationMeterContainer}>
+              <View style={styles.validationMeterHeader}>
+                <Text style={styles.validationMeterCopy}>
+                  {validationCopy(counts.pct, counts.total)}
+                </Text>
+                <Text style={styles.validationMeterPct}>{counts.pct}%</Text>
+              </View>
+              <View style={styles.progressBarBg}>
+                <View style={[styles.progressBarFill, { width: `${counts.pct}%` }]} />
+              </View>
+            </View>
           </View>
         </View>
 
-        {/* 9 Canvas Blocks in Story Order */}
-        <View style={styles.blocksList}>
-          {BLOCKS_CONFIG.map((b) => {
-            const items = canvasData[b.id] || [];
-            const isHighlighted = replayHighlightedId === b.id;
-            const IconComponent = b.icon;
+        {/* Read-Only Historical Snapshot Banner */}
+        {viewingVersion && (
+          <View style={styles.historicalBanner}>
+            <View style={{ flex: 1, marginRight: 8 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Eye size={15} color="#0F0FBD" />
+                <Text style={styles.historicalBannerTitle}>
+                  Viewing snapshot <Text style={{ fontWeight: '800' }}>{vLabel(viewingVersion)}</Text> (Read-Only)
+                </Text>
+              </View>
+              {viewingVersion.version_note && (
+                <Text style={styles.historicalBannerSub} numberOfLines={1}>
+                  {viewingVersion.version_note}
+                </Text>
+              )}
+            </View>
+
+            <View style={styles.historicalBannerActions}>
+              <TouchableOpacity
+                style={styles.backActiveBtn}
+                onPress={() => {
+                  setViewingVersion(null);
+                  setViewingNotes(null);
+                }}
+              >
+                <Text style={styles.backActiveBtnText}>Active Canvas</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.restoreActionBtn}
+                onPress={() => setRestoreOpen(true)}
+              >
+                <RotateCcw size={13} color="#FFFFFF" style={{ marginRight: 4 }} />
+                <Text style={styles.restoreActionBtnText}>Restore</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
+        {/* 9 Blocks in Web Canvas Order: Key Partners, Key Activities, Key Resources, etc. */}
+        <View style={styles.blocksContainer}>
+          {BMC_CANVAS_ORDER.map((blockId, index) => {
+            const meta = BMC_BLOCKS[blockId];
+            const blockNotes = shownNotes[blockId] || [];
+            const validatedCount = blockNotes.filter((n) => !n.is_assumption).length;
+            const isAdding = addingBlockId === blockId;
+            const IconComponent = meta.icon;
+
+            const isRevealed =
+              revealCount === null ? true : index < revealCount;
 
             return (
-              <TouchableOpacity
-                key={b.id}
+              <View
+                key={blockId}
                 style={[
-                  styles.blockCard,
-                  items.length > 0 && styles.blockCardFilled,
-                  isHighlighted && styles.blockCardHighlighted,
+                  styles.blockCell,
+                  !isRevealed && styles.blockCellHidden,
+                  blockId === 'vp' && styles.blockCellVpHighlight,
                 ]}
-                onPress={() => openBlockPanel(b.id)}
-                activeOpacity={0.85}
               >
+                {/* Colored Top Family Strip matching Web */}
+                <View style={[styles.blockAccentStrip, { backgroundColor: meta.accent.strip }]} />
+
                 {/* Block Header */}
-                <View style={styles.blockCardHeader}>
-                  <View style={styles.blockHeaderLeft}>
-                    <View style={[styles.blockNumBadge, isHighlighted && styles.blockNumBadgeHighlight]}>
-                      <Text style={[styles.blockNumText, isHighlighted && styles.blockNumTextHighlight]}>
-                        {b.num}
-                      </Text>
-                    </View>
-                    <IconComponent size={16} color="#0F0FBD" style={{ marginRight: 6 }} />
-                    <Text style={styles.blockTitle}>{b.n}</Text>
+                <View style={styles.blockHeader}>
+                  <View style={[styles.blockIconContainer, { backgroundColor: meta.accent.iconBg }]}>
+                    <IconComponent size={18} color={meta.accent.iconColor} />
                   </View>
 
-                  <View style={styles.blockHeaderRight}>
-                    <View style={styles.countBadge}>
-                      <Text style={styles.countBadgeText}>{items.length}</Text>
-                    </View>
-                    <Edit2 size={13} color="#94A3B8" style={{ marginLeft: 6 }} />
+                  <View style={{ flex: 1, marginLeft: 10 }}>
+                    <Text style={styles.blockName}>{meta.name}</Text>
+                    <Text style={styles.blockCountText}>
+                      {blockNotes.length === 0 ? 'Empty' : `${blockNotes.length} note${blockNotes.length === 1 ? '' : 's'}`}
+                      {validatedCount > 0 && (
+                        <Text style={{ color: '#047857' }}> · {validatedCount} ✓</Text>
+                      )}
+                    </Text>
                   </View>
+
+                  {!viewingVersion && !isAdding && (
+                    <TouchableOpacity
+                      style={styles.addNoteIconBtn}
+                      onPress={() => {
+                        setAddingBlockId(blockId);
+                        setDraftText('');
+                        setDraftIsAssumption(true);
+                      }}
+                      activeOpacity={0.7}
+                    >
+                      <Plus size={18} color="#0F0FBD" />
+                    </TouchableOpacity>
+                  )}
                 </View>
 
-                {/* Subtitle / Definition */}
-                <Text style={styles.blockSubtitle}>{b.ex2}</Text>
+                {/* Block Description */}
+                <Text style={styles.blockDescription}>{meta.description}</Text>
 
-                {/* Entries List */}
-                <View style={styles.itemsContainer}>
-                  {items.map((item, idx) => (
-                    <View key={idx} style={styles.entryRow}>
-                      <Text style={styles.entryText}>{item}</Text>
+                {/* Notes List */}
+                {blockNotes.length === 0 && !isAdding ? (
+                  viewingVersion ? (
+                    <View style={styles.emptyDashedBox}>
+                      <Text style={styles.emptyDashedText}>Empty in this version</Text>
                     </View>
-                  ))}
-                </View>
+                  ) : (
+                    <TouchableOpacity
+                      style={styles.emptyDashedBox}
+                      onPress={() => {
+                        setAddingBlockId(blockId);
+                        setDraftText('');
+                        setDraftIsAssumption(true);
+                      }}
+                    >
+                      <Text style={styles.emptyDashedTitle}>No items added yet</Text>
+                      <Text style={styles.emptyDashedSub}>Tap to add your first idea</Text>
+                    </TouchableOpacity>
+                  )
+                ) : (
+                  <View style={styles.notesList}>
+                    {blockNotes.map((note) => {
+                      const isAssumption = !!note.is_assumption;
+                      const isEditing = editingNoteId === note.row_id;
 
-                {/* AI suggestion pill if items < 3 */}
-                {items.length < 3 && (
-                  <View style={styles.aiSuggestionBadge}>
-                    <Sparkles size={11} color="#C2410C" style={{ marginRight: 4 }} />
-                    <Text style={styles.aiSuggestionBadgeText}>AI suggestion available</Text>
+                      if (isEditing) {
+                        return (
+                          <View key={note.row_id} style={styles.editingNoteBox}>
+                            <TextInput
+                              style={styles.editingInput}
+                              value={editingText}
+                              onChangeText={setEditingText}
+                              autoFocus
+                              maxLength={200}
+                              onSubmitEditing={() => handleSaveNoteText(blockId, note)}
+                            />
+                            <View style={styles.editingActions}>
+                              <TouchableOpacity
+                                style={styles.noteIconBtn}
+                                disabled={editingBusy || !editingText.trim()}
+                                onPress={() => handleSaveNoteText(blockId, note)}
+                              >
+                                {editingBusy ? (
+                                  <ActivityIndicator size="small" color="#0F0FBD" />
+                                ) : (
+                                  <Check size={16} color="#0F0FBD" />
+                                )}
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                style={styles.noteIconBtn}
+                                onPress={() => setEditingNoteId(null)}
+                              >
+                                <X size={16} color="#64748B" />
+                              </TouchableOpacity>
+                            </View>
+                          </View>
+                        );
+                      }
+
+                      return (
+                        <View
+                          key={note.row_id}
+                          style={[
+                            styles.noteCard,
+                            isAssumption ? styles.noteCardAssumption : styles.noteCardValidated,
+                          ]}
+                        >
+                          {/* Colored left strip */}
+                          <View
+                            style={[
+                              styles.noteLeftStrip,
+                              isAssumption ? styles.noteLeftStripAssumption : styles.noteLeftStripValidated,
+                            ]}
+                          />
+
+                          <View style={{ flex: 1, paddingVertical: 8, paddingLeft: 12, paddingRight: 8 }}>
+                            {/* Note Text */}
+                            {viewingVersion ? (
+                              <Text style={styles.noteText}>{note.item_text}</Text>
+                            ) : (
+                              <TouchableOpacity
+                                onPress={() => {
+                                  setEditingNoteId(note.row_id);
+                                  setEditingText(note.item_text);
+                                }}
+                              >
+                                <Text style={styles.noteText}>{note.item_text}</Text>
+                              </TouchableOpacity>
+                            )}
+
+                            {/* Status Pill & Action Buttons */}
+                            <View style={styles.noteFooter}>
+                              {/* Status Pill matching Web */}
+                              <TouchableOpacity
+                                style={[
+                                  styles.statusPill,
+                                  isAssumption ? styles.statusPillAssumption : styles.statusPillValidated,
+                                ]}
+                                disabled={!!viewingVersion}
+                                onPress={() => handleToggleAssumption(blockId, note)}
+                                activeOpacity={0.7}
+                              >
+                                {isAssumption ? (
+                                  <FlaskConical size={12} color="#B45309" style={{ marginRight: 4 }} />
+                                ) : (
+                                  <BadgeCheck size={12} color="#047857" style={{ marginRight: 4 }} />
+                                )}
+                                <Text
+                                  style={[
+                                    styles.statusPillText,
+                                    isAssumption ? styles.statusPillTextAssumption : styles.statusPillTextValidated,
+                                  ]}
+                                >
+                                  {isAssumption ? 'Assumption' : 'Validated'}
+                                </Text>
+                                <Text
+                                  style={[
+                                    styles.statusPillHint,
+                                    isAssumption ? styles.statusPillHintAssumption : styles.statusPillHintValidated,
+                                  ]}
+                                >
+                                  {' '}· {isAssumption ? 'validate' : 'undo'}
+                                </Text>
+                              </TouchableOpacity>
+
+                              {!viewingVersion && (
+                                <View style={styles.noteIconsRow}>
+                                  <TouchableOpacity
+                                    style={styles.noteActionBtn}
+                                    onPress={() => {
+                                      setEditingNoteId(note.row_id);
+                                      setEditingText(note.item_text);
+                                    }}
+                                  >
+                                    <Pencil size={13} color="#64748B" />
+                                  </TouchableOpacity>
+
+                                  <TouchableOpacity
+                                    style={styles.noteActionBtn}
+                                    onPress={() => setPendingDelete({ block: blockId, note })}
+                                  >
+                                    <Trash2 size={13} color="#EF4444" />
+                                  </TouchableOpacity>
+                                </View>
+                              )}
+                            </View>
+                          </View>
+                        </View>
+                      );
+                    })}
                   </View>
                 )}
-              </TouchableOpacity>
+
+                {/* Inline Add Note Form matching Web */}
+                {!viewingVersion && isAdding && (
+                  <View style={styles.addNoteForm}>
+                    <TextInput
+                      style={styles.addNoteInput}
+                      placeholder={meta.placeholder}
+                      placeholderTextColor="#94A3B8"
+                      value={draftText}
+                      onChangeText={setDraftText}
+                      autoFocus
+                      maxLength={200}
+                      onSubmitEditing={() => handleAddNote(blockId)}
+                    />
+
+                    {/* Segmented radio toggle: Assumption vs Validated */}
+                    <View style={styles.segmentedToggle}>
+                      <TouchableOpacity
+                        style={[
+                          styles.segmentBtn,
+                          draftIsAssumption && styles.segmentBtnAssumptionActive,
+                        ]}
+                        onPress={() => setDraftIsAssumption(true)}
+                      >
+                        <FlaskConical
+                          size={12}
+                          color={draftIsAssumption ? '#B45309' : '#64748B'}
+                          style={{ marginRight: 4 }}
+                        />
+                        <Text
+                          style={[
+                            styles.segmentBtnText,
+                            draftIsAssumption && styles.segmentBtnTextAssumptionActive,
+                          ]}
+                        >
+                          Assumption
+                        </Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={[
+                          styles.segmentBtn,
+                          !draftIsAssumption && styles.segmentBtnValidatedActive,
+                        ]}
+                        onPress={() => setDraftIsAssumption(false)}
+                      >
+                        <BadgeCheck
+                          size={12}
+                          color={!draftIsAssumption ? '#047857' : '#64748B'}
+                          style={{ marginRight: 4 }}
+                        />
+                        <Text
+                          style={[
+                            styles.segmentBtnText,
+                            !draftIsAssumption && styles.segmentBtnTextValidatedActive,
+                          ]}
+                        >
+                          Validated
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    {/* Actions: Done & Add */}
+                    <View style={styles.addFormActions}>
+                      <TouchableOpacity
+                        style={styles.ghostBtn}
+                        onPress={() => setAddingBlockId(null)}
+                      >
+                        <Text style={styles.ghostBtnText}>Done</Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={[styles.addSubmitBtn, addingBusy && { opacity: 0.7 }]}
+                        disabled={addingBusy || !draftText.trim()}
+                        onPress={() => handleAddNote(blockId)}
+                      >
+                        {addingBusy ? (
+                          <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                          <>
+                            <Plus size={14} color="#FFFFFF" style={{ marginRight: 4 }} />
+                            <Text style={styles.addSubmitBtnText}>Add</Text>
+                          </>
+                        )}
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                )}
+              </View>
             );
           })}
         </View>
-
-        {/* Stats & Review Cards Section Below Canvas */}
-        <View style={styles.statsSection}>
-          {/* 1. Canvas Completeness */}
-          <View style={styles.statCard}>
-            <Text style={styles.statCardTitle}>Canvas completeness</Text>
-            <Text style={styles.statLargeNumber}>{completeness}%</Text>
-            <View style={styles.progressBarBg}>
-              <View style={[styles.progressBarFill, { width: `${completeness}%` }]} />
-            </View>
-            <Text style={styles.statSubtitle}>
-              {missingDetail.length
-                ? `Missing detail: ${missingDetail.map((b) => b.n).join(', ')}`
-                : 'All blocks have at least two entries.'}
-            </Text>
-          </View>
-
-          {/* 2. AI Review Summary */}
-          <View style={styles.statCard}>
-            <View style={styles.statCardTitleRow}>
-              <Sparkles size={16} color="#0F0FBD" style={{ marginRight: 6 }} />
-              <Text style={styles.statCardTitle}>AI review summary</Text>
-            </View>
-            <Text style={styles.statBodyText}>{reviewSummary}</Text>
-          </View>
-
-          {/* 3. Assumptions to Validate */}
-          <View style={styles.statCard}>
-            <Text style={styles.statCardTitle}>Assumptions to validate</Text>
-            <View style={styles.assumptionsList}>
-              {assumptions.map((ass, i) => (
-                <View key={i} style={styles.assumptionItem}>
-                  <Text style={styles.bulletDot}>•</Text>
-                  <Text style={styles.assumptionText}>{ass}</Text>
-                </View>
-              ))}
-            </View>
-          </View>
-
-          {/* 4. Version History */}
-          <View style={styles.statCard}>
-            <Text style={styles.statCardTitle}>Version history</Text>
-            <View style={styles.versionsList}>
-              {versions.map((ver, i) => (
-                <View
-                  key={i}
-                  style={[
-                    styles.versionRow,
-                    i === versions.length - 1 && { borderBottomWidth: 0 },
-                  ]}
-                >
-                  <View style={styles.versionTop}>
-                    <Text style={styles.versionBold}>v{ver[0]}</Text>
-                    <Text style={styles.versionTime}> · {ver[1]}</Text>
-                  </View>
-                  <Text style={styles.versionNote}>{ver[2]}</Text>
-                </View>
-              ))}
-            </View>
-          </View>
-        </View>
       </ScrollView>
 
-      {/* Block Edit Panel (Slide-over Modal matching HTML) */}
+      {/* Save Snapshot Modal matching Web */}
       <Modal
-        visible={!!activePanelBlockId}
-        animationType="slide"
+        visible={snapshotOpen}
+        animationType="fade"
         transparent
-        onRequestClose={() => setActivePanelBlockId(null)}
+        onRequestClose={() => !busy && setSnapshotOpen(false)}
       >
         <TouchableOpacity
-          style={styles.panelOverlay}
+          style={styles.modalOverlay}
           activeOpacity={1}
-          onPress={() => setActivePanelBlockId(null)}
+          onPress={() => !busy && setSnapshotOpen(false)}
         >
-          <View style={styles.panelCard} onStartShouldSetResponder={() => true}>
-            {activeBlockConfig && (
-              <>
-                {/* Panel Header */}
-                <View style={styles.panelHeader}>
-                  <View style={styles.panelHeaderBadge}>
-                    <Text style={styles.panelHeaderBadgeText}>
-                      Block {activeBlockConfig.num} of 9
-                    </Text>
-                  </View>
-                  <TouchableOpacity
-                    onPress={() => setActivePanelBlockId(null)}
-                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                  >
-                    <X size={20} color="#64748B" />
-                  </TouchableOpacity>
-                </View>
+          <View style={styles.modalCard} onStartShouldSetResponder={() => true}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Save a snapshot</Text>
+              <TouchableOpacity onPress={() => !busy && setSnapshotOpen(false)}>
+                <X size={20} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.modalDescription}>
+              Freeze the canvas as it is now so you can compare or come back to it later.
+            </Text>
 
-                <Text style={styles.panelTitle}>{activeBlockConfig.n}</Text>
-                <Text style={styles.panelSubtitle}>{activeBlockConfig.ex2}</Text>
+            <Text style={styles.inputLabel}>Note (optional)</Text>
+            <TextInput
+              style={styles.dialogInput}
+              placeholder="e.g. After customer discovery interviews"
+              placeholderTextColor="#94A3B8"
+              value={snapshotNote}
+              onChangeText={setSnapshotNote}
+              maxLength={140}
+              autoFocus
+            />
 
-                <ScrollView showsVerticalScrollIndicator={false} style={{ marginVertical: 12 }}>
-                  {/* Entries Section */}
-                  <Text style={styles.sectionHeading}>Entries</Text>
-                  {draftEntries.length === 0 ? (
-                    <Text style={styles.emptyEntriesText}>Nothing here yet.</Text>
-                  ) : (
-                    draftEntries.map((entry, idx) => (
-                      <View key={idx} style={styles.draftItemRow}>
-                        <TextInput
-                          style={styles.draftItemInput}
-                          value={entry}
-                          onChangeText={(val) => {
-                            const copy = [...draftEntries];
-                            copy[idx] = val;
-                            setDraftEntries(copy);
-                          }}
-                        />
-                        <TouchableOpacity
-                          style={styles.deleteDraftBtn}
-                          onPress={() => handleDeleteDraftItem(idx)}
-                        >
-                          <X size={16} color="#EF4444" />
-                        </TouchableOpacity>
-                      </View>
-                    ))
-                  )}
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={() => setSnapshotOpen(false)}
+                disabled={busy}
+              >
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
 
-                  {/* Add New Item Row */}
-                  <View style={styles.addEntryRow}>
-                    <TextInput
-                      style={styles.addEntryInput}
-                      placeholder="Add an item and press Enter"
-                      placeholderTextColor="#94A3B8"
-                      value={newEntryText}
-                      onChangeText={setNewEntryText}
-                      onSubmitEditing={handleAddDraftItem}
-                    />
-                    <TouchableOpacity
-                      style={styles.addEntryBtn}
-                      onPress={handleAddDraftItem}
-                      activeOpacity={0.8}
-                    >
-                      <Plus size={15} color="#FFFFFF" strokeWidth={2.5} style={{ marginRight: 4 }} />
-                      <Text style={styles.addEntryBtnText}>Add</Text>
-                    </TouchableOpacity>
-                  </View>
-
-                  {/* Questions to think about */}
-                  <Text style={[styles.sectionHeading, { marginTop: 16 }]}>
-                    Questions to think about
-                  </Text>
-                  <View style={styles.questionsContainer}>
-                    {activeBlockConfig.q.map((question, qi) => (
-                      <View key={qi} style={styles.questionRow}>
-                        <View style={styles.questionCircle}>
-                          <Text style={styles.questionCircleText}>?</Text>
-                        </View>
-                        <Text style={styles.questionText}>{question}</Text>
-                      </View>
-                    ))}
-                  </View>
-
-                  {/* AI Suggestions Chips */}
-                  <View style={[styles.sectionHeadingRow, { marginTop: 16 }]}>
-                    <Sparkles size={14} color="#0F0FBD" style={{ marginRight: 6 }} />
-                    <Text style={styles.sectionHeading}>AI suggestions</Text>
-                  </View>
-
-                  <View style={styles.chipsRow}>
-                    {activeBlockConfig.sg
-                      .filter((s) => !draftEntries.includes(s))
-                      .map((sug, si) => (
-                        <TouchableOpacity
-                          key={si}
-                          style={styles.suggestionChip}
-                          onPress={() => handleAddSuggestion(sug)}
-                          activeOpacity={0.7}
-                        >
-                          <Text style={styles.suggestionChipText}>+ {sug}</Text>
-                        </TouchableOpacity>
-                      ))}
-                    {activeBlockConfig.sg.filter((s) => !draftEntries.includes(s)).length === 0 && (
-                      <Text style={styles.allSuggestionsAddedText}>All suggestions added.</Text>
-                    )}
-                  </View>
-                </ScrollView>
-
-                {/* Panel Footer Actions */}
-                <View style={styles.panelActions}>
-                  <TouchableOpacity
-                    style={styles.panelSaveBtn}
-                    onPress={handleSaveBlockPanel}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={styles.panelSaveBtnText}>Save changes</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.panelCancelBtn}
-                    onPress={() => setActivePanelBlockId(null)}
-                  >
-                    <Text style={styles.panelCancelBtnText}>Cancel</Text>
-                  </TouchableOpacity>
-                </View>
-              </>
-            )}
+              <TouchableOpacity
+                style={[styles.confirmBtn, busy && { opacity: 0.7 }]}
+                disabled={busy}
+                onPress={handleSaveSnapshot}
+              >
+                {busy ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <>
+                    <Camera size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
+                    <Text style={styles.confirmBtnText}>Save snapshot</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
           </View>
         </TouchableOpacity>
       </Modal>
 
-      {/* Export Canvas Modal matching HTML */}
+      {/* Restore Snapshot Modal matching Web */}
       <Modal
-        visible={showExportModal}
+        visible={restoreOpen}
         animationType="fade"
         transparent
-        onRequestClose={() => setShowExportModal(false)}
+        onRequestClose={() => !busy && setRestoreOpen(false)}
       >
         <TouchableOpacity
-          style={styles.panelOverlay}
+          style={styles.modalOverlay}
           activeOpacity={1}
-          onPress={() => setShowExportModal(false)}
+          onPress={() => !busy && setRestoreOpen(false)}
+        >
+          <View style={styles.modalCard} onStartShouldSetResponder={() => true}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>
+                {viewingVersion ? `Restore ${vLabel(viewingVersion)}?` : 'Restore version?'}
+              </Text>
+              <TouchableOpacity onPress={() => !busy && setRestoreOpen(false)}>
+                <X size={20} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.modalDescription}>
+              This snapshot becomes your active canvas. Save a snapshot first if you want to keep the current one.
+            </Text>
+            <Text style={[styles.modalDescription, { marginTop: 4, color: '#334155' }]}>
+              You’ll be able to edit it again straight away.
+            </Text>
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={() => setRestoreOpen(false)}
+                disabled={busy}
+              >
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.restoreBtnBig, busy && { opacity: 0.7 }]}
+                disabled={busy}
+                onPress={handleRestoreVersion}
+              >
+                {busy ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <>
+                    <RotateCcw size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
+                    <Text style={styles.confirmBtnText}>Restore</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* Delete Note Confirmation Modal matching Web */}
+      <Modal
+        visible={!!pendingDelete}
+        animationType="fade"
+        transparent
+        onRequestClose={() => !deleting && setPendingDelete(null)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => !deleting && setPendingDelete(null)}
+        >
+          <View style={styles.modalCard} onStartShouldSetResponder={() => true}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Delete this note?</Text>
+              <TouchableOpacity onPress={() => !deleting && setPendingDelete(null)}>
+                <X size={20} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            {pendingDelete && (
+              <>
+                <Text style={styles.modalDescription}>
+                  It will be removed from {BMC_BLOCKS[pendingDelete.block].name}.
+                </Text>
+
+                <View
+                  style={[
+                    styles.deletePreviewBox,
+                    pendingDelete.note.is_assumption
+                      ? styles.deletePreviewBoxAssumption
+                      : styles.deletePreviewBoxValidated,
+                  ]}
+                >
+                  <Text style={styles.deletePreviewText}>“{pendingDelete.note.item_text}”</Text>
+                </View>
+              </>
+            )}
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={() => setPendingDelete(null)}
+                disabled={deleting}
+              >
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.deleteConfirmBtn, deleting && { opacity: 0.7 }]}
+                disabled={deleting}
+                onPress={handleConfirmDelete}
+              >
+                {deleting ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <>
+                    <Trash2 size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
+                    <Text style={styles.deleteConfirmBtnText}>Delete</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* Export Canvas Modal matching Web */}
+      <Modal
+        visible={exportOpen}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setExportOpen(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setExportOpen(false)}
         >
           <View style={styles.exportCard} onStartShouldSetResponder={() => true}>
-            <View style={styles.panelHeader}>
-              <Text style={styles.panelTitle}>Export Canvas</Text>
-              <TouchableOpacity onPress={() => setShowExportModal(false)}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Export Canvas</Text>
+              <TouchableOpacity onPress={() => setExportOpen(false)}>
                 <X size={20} color="#64748B" />
               </TouchableOpacity>
             </View>
@@ -813,22 +1627,19 @@ export const BusinessModelCanvasScreen = () => {
               textAlignVertical="top"
             />
 
-            <View style={[styles.panelActions, { marginTop: 16 }]}>
+            <View style={styles.modalActions}>
               <TouchableOpacity
-                style={styles.panelSaveBtn}
-                onPress={() => {
-                  setShowExportModal(false);
-                  showToast('Canvas text ready to share');
-                }}
-                activeOpacity={0.8}
+                style={styles.cancelBtn}
+                onPress={() => setExportOpen(false)}
               >
-                <Text style={styles.panelSaveBtnText}>Done</Text>
+                <Text style={styles.cancelBtnText}>Close</Text>
               </TouchableOpacity>
+
               <TouchableOpacity
-                style={styles.panelCancelBtn}
-                onPress={() => setShowExportModal(false)}
+                style={styles.confirmBtn}
+                onPress={handleCopyExportText}
               >
-                <Text style={styles.panelCancelBtnText}>Close</Text>
+                <Text style={styles.confirmBtnText}>Copy to Clipboard</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -841,88 +1652,329 @@ export const BusinessModelCanvasScreen = () => {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#F6F6F8', // var(--bg) from HTML
-  },
-  container: {
-    flex: 1,
-    backgroundColor: '#F6F6F8',
+    backgroundColor: '#F8FAFC',
   },
   scrollContent: {
     paddingHorizontal: 16,
-    paddingTop: 18,
+    paddingTop: 16,
   },
-  header: {
+  centerContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  loadingText: {
+    fontSize: 14,
+    color: '#64748B',
+    marginTop: 12,
+    fontWeight: '500',
+  },
+  errorTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#0F172A',
+    marginTop: 12,
+  },
+  errorBody: {
+    fontSize: 13,
+    color: '#64748B',
+    textAlign: 'center',
+    marginTop: 6,
+    marginBottom: 16,
+  },
+  retryBtn: {
+    backgroundColor: '#0F0FBD',
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 8,
+  },
+  retryBtnText: {
+    color: '#FFFFFF',
+    fontWeight: '600',
+    fontSize: 13,
+  },
+  heroCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 2,
     marginBottom: 14,
   },
-  title: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: '#0F172A', // var(--t)
-    fontFamily: typography.fontFamily.display,
-    letterSpacing: -0.5,
+  heroTopRow: {
+    padding: 16,
   },
-  subtitle: {
+  bmcTagRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginBottom: 4,
+  },
+  bmcTagText: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
+    color: '#0F0FBD',
+  },
+  venturePickerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 2,
+    alignSelf: 'flex-start',
+  },
+  ventureTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#0F172A',
+    fontFamily: typography.fontFamily.display,
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 6,
+  },
+  stageBadge: {
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: 99,
+  },
+  stageBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  archivedBadge: {
+    backgroundColor: '#1E293B',
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: 99,
+  },
+  archivedBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  ventureTagline: {
     fontSize: 13,
-    color: '#64748B', // var(--t2)
-    fontWeight: '500',
-    marginTop: 4,
+    color: '#475569',
+    marginTop: 6,
     lineHeight: 18,
   },
-  topControlsRow: {
+  actionButtonsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginTop: 12,
-    flexWrap: 'wrap',
+    paddingHorizontal: 16,
+    paddingBottom: 14,
   },
-  ventureSelectorBtn: {
+  outlineActionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 8,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: 10,
   },
-  ventureSelectorText: {
-    fontSize: 13,
+  outlineActionBtnText: {
+    fontSize: 12,
     fontWeight: '600',
     color: '#0F172A',
   },
-  tag: {
-    backgroundColor: '#EEF2FF', // var(--b) tag
-    paddingVertical: 4,
-    paddingHorizontal: 9,
-    borderRadius: 99,
+  refineDiscoveryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0F0FBD',
+    paddingVertical: 7,
+    paddingHorizontal: 14,
+    borderRadius: 10,
   },
-  tagText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#0F0FBD',
-  },
-  saveStatusText: {
+  refineDiscoveryBtnText: {
     fontSize: 12,
-    color: '#64748B',
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
-  saveStatusDirty: {
-    color: '#B45309', // amber for dirty
-    fontWeight: '600',
+  metaRow: {
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    backgroundColor: '#F8FAFC',
+    padding: 14,
+    gap: 12,
   },
-  ventureDropdownMenu: {
+  versionDropdownWrapper: {
+    width: '100%',
+    zIndex: 20,
+  },
+  inlineVersionDropdown: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 10,
+    borderColor: '#CBD5E1',
+    borderRadius: 12,
     marginTop: 6,
     paddingVertical: 4,
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.1,
     shadowRadius: 8,
+    elevation: 5,
+  },
+  inlineVentureDropdown: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 12,
+    marginTop: 8,
+    paddingVertical: 4,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 5,
+  },
+  pickerDropdownHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  versionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    alignSelf: 'flex-start',
+  },
+  versionBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+    marginRight: 6,
+  },
+  versionStatePill: {
+    paddingVertical: 2,
+    paddingHorizontal: 7,
+    borderRadius: 99,
+  },
+  versionStatePillActive: {
+    backgroundColor: '#D1FAE5',
+  },
+  versionStatePillViewing: {
+    backgroundColor: '#DBEAFE',
+  },
+  versionStatePillText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  versionStatePillTextActive: {
+    color: '#065F46',
+  },
+  versionStatePillTextViewing: {
+    color: '#1E40AF',
+  },
+  kpiTilesRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  kpiTile: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  kpiTileTotal: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#E2E8F0',
+  },
+  kpiTileAssumptions: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
+  },
+  kpiTileValidated: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
+  },
+  kpiLabel: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    color: '#64748B',
+    letterSpacing: 0.5,
+  },
+  kpiValue: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginTop: 1,
+  },
+  validationMeterContainer: {
+    marginTop: 2,
+  },
+  validationMeterHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  validationMeterCopy: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  validationMeterPct: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#047857',
+  },
+  progressBarBg: {
+    height: 7,
+    backgroundColor: '#E2E8F0',
+    borderRadius: 99,
+    overflow: 'hidden',
+  },
+  progressBarFill: {
+    height: '100%',
+    backgroundColor: '#10B981',
+    borderRadius: 99,
+  },
+  pickerDropdown: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    marginHorizontal: 14,
+    marginBottom: 12,
+    paddingVertical: 6,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
     elevation: 4,
   },
-  ventureDropdownItem: {
+  pickerDropdownHeader: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#94A3B8',
+    textTransform: 'uppercase',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+  },
+  pickerItem: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -931,513 +1983,540 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#F8FAFC',
   },
-  ventureDropdownItemSelected: {
+  pickerItemSelected: {
     backgroundColor: '#EEF2FF',
   },
-  ventureDropdownText: {
+  pickerItemText: {
     fontSize: 13,
-    color: '#334155',
-  },
-  ventureDropdownTextSelected: {
-    color: '#0F0FBD',
     fontWeight: '600',
-  },
-  actionButtonsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 12,
-    paddingBottom: 4,
-  },
-  primaryActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#0F0FBD', // var(--b)
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-    borderRadius: 8,
-  },
-  primaryActionBtnText: {
-    color: '#FFFFFF',
-    fontWeight: '600',
-    fontSize: 12,
-  },
-  secondaryActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-  },
-  secondaryActionBtnText: {
     color: '#0F172A',
-    fontWeight: '500',
-    fontSize: 12,
   },
-  guidanceBox: {
+  pickerItemTextSelected: {
+    color: '#0F0FBD',
+  },
+  pickerItemSub: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  versionItemTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  versionItemNote: {
+    fontSize: 11.5,
+    color: '#475569',
+    marginTop: 2,
+  },
+  versionItemMeta: {
+    fontSize: 10.5,
+    color: '#94A3B8',
+    marginTop: 1,
+  },
+  activePillSmall: {
+    backgroundColor: '#DCFCE7',
+    paddingVertical: 1,
+    paddingHorizontal: 6,
+    borderRadius: 99,
+  },
+  activePillSmallText: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: '#166534',
+  },
+  viewingPillSmall: {
+    backgroundColor: '#DBEAFE',
+    paddingVertical: 1,
+    paddingHorizontal: 6,
+    borderRadius: 99,
+  },
+  viewingPillSmallText: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: '#1E40AF',
+  },
+  emptyNotice: {
+    fontSize: 12,
+    color: '#94A3B8',
+    padding: 14,
+  },
+  historicalBanner: {
     flexDirection: 'row',
-    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#EFF6FF',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#BFDBFE',
     borderRadius: 12,
     padding: 12,
-    marginTop: 12,
+    marginBottom: 14,
   },
-  guidanceText: {
-    fontSize: 12,
-    color: '#64748B',
-    lineHeight: 18,
-    flex: 1,
+  historicalBannerTitle: {
+    fontSize: 12.5,
+    color: '#1E40AF',
   },
-  blocksList: {
-    gap: 12,
+  historicalBannerSub: {
+    fontSize: 11,
+    color: '#3B82F6',
+    marginTop: 2,
   },
-  blockCard: {
+  historicalBannerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  backActiveBtn: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
+    borderColor: '#BFDBFE',
+    paddingVertical: 6,
+    paddingHorizontal: 9,
+    borderRadius: 8,
+  },
+  backActiveBtnText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#1E40AF',
+  },
+  restoreActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0F0FBD',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+  },
+  restoreActionBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  blocksContainer: {
+    gap: 12,
+  },
+  blockCell: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
     borderColor: '#E2E8F0',
-    borderRadius: 14,
     padding: 14,
     position: 'relative',
+    overflow: 'hidden',
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.04,
     shadowRadius: 3,
     elevation: 1,
   },
-  blockCardFilled: {
-    backgroundColor: '#FAFAFF', // .cell.fill from HTML
+  blockCellHidden: {
+    opacity: 0.15,
+  },
+  blockCellVpHighlight: {
     borderColor: '#C7D2FE',
   },
-  blockCardHighlighted: {
-    borderColor: '#FF6B00',
-    borderWidth: 2,
-    shadowColor: '#FF6B00',
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 3,
+  blockAccentStrip: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 4,
   },
-  blockCardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  blockHeaderLeft: {
+  blockHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    flex: 1,
+    marginTop: 4,
   },
-  blockNumBadge: {
-    width: 20,
-    height: 20,
+  blockIconContainer: {
+    width: 36,
+    height: 36,
     borderRadius: 10,
-    backgroundColor: '#2E2ED9', // var(--b2)
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 8,
   },
-  blockNumBadgeHighlight: {
-    backgroundColor: '#FF6B00',
-  },
-  blockNumText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  blockNumTextHighlight: {
-    color: '#FFFFFF',
-  },
-  blockTitle: {
+  blockName: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '800',
     color: '#0F172A',
   },
-  blockHeaderRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  countBadge: {
-    backgroundColor: '#F1F5F9',
-    borderRadius: 99,
-    paddingVertical: 1,
-    paddingHorizontal: 7,
-  },
-  countBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#475569',
-  },
-  blockSubtitle: {
-    fontSize: 11,
-    color: '#64748B',
-    marginTop: 4,
-    marginBottom: 8,
-  },
-  itemsContainer: {
-    marginTop: 4,
-    gap: 5,
-  },
-  entryRow: {
-    backgroundColor: '#F8FAFC',
-    borderLeftWidth: 3,
-    borderLeftColor: '#2E2ED9', // var(--b2) left border from HTML
-    borderRadius: 7,
-    paddingVertical: 6,
-    paddingHorizontal: 9,
-  },
-  entryText: {
-    fontSize: 12.5,
-    color: '#0F172A',
-    lineHeight: 18,
-  },
-  aiSuggestionBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    backgroundColor: '#FFF7ED', // .spk from HTML
-    borderRadius: 99,
-    paddingVertical: 3,
-    paddingHorizontal: 8,
-    marginTop: 8,
-  },
-  aiSuggestionBadgeText: {
-    fontSize: 10.5,
-    fontWeight: '600',
-    color: '#C2410C',
-  },
-  statsSection: {
-    marginTop: 20,
-    gap: 14,
-  },
-  statCard: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 16,
-    padding: 16,
-  },
-  statCardTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  statCardTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#0F172A',
-    marginBottom: 6,
-  },
-  statLargeNumber: {
-    fontSize: 30,
-    fontWeight: '700',
-    color: '#0F172A',
-    marginVertical: 4,
-  },
-  progressBarBg: {
-    height: 7,
-    backgroundColor: '#F1F5F9',
-    borderRadius: 99,
-    overflow: 'hidden',
-    marginVertical: 6,
-  },
-  progressBarFill: {
-    height: '100%',
-    backgroundColor: '#FF6B00',
-    borderRadius: 99,
-  },
-  statSubtitle: {
-    fontSize: 12,
-    color: '#64748B',
-    marginTop: 2,
-  },
-  statBodyText: {
-    fontSize: 13,
-    color: '#475569',
-    lineHeight: 19,
-  },
-  assumptionsList: {
-    gap: 6,
-    marginTop: 4,
-  },
-  assumptionItem: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-  },
-  bulletDot: {
-    fontSize: 14,
-    color: '#64748B',
-    marginRight: 6,
-    lineHeight: 19,
-  },
-  assumptionText: {
-    fontSize: 12.5,
-    color: '#475569',
-    lineHeight: 19,
-    flex: 1,
-  },
-  versionsList: {
-    marginTop: 4,
-  },
-  versionRow: {
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-  },
-  versionTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  versionBold: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  versionTime: {
-    fontSize: 12,
-    color: '#64748B',
-  },
-  versionNote: {
-    fontSize: 12,
-    color: '#475569',
-    marginTop: 2,
-  },
-  toastContainer: {
-    position: 'absolute',
-    bottom: 24,
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#0F172A',
-    paddingVertical: 10,
-    paddingHorizontal: 18,
-    borderRadius: 12,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    elevation: 8,
-    zIndex: 100,
-  },
-  toastText: {
-    color: '#FFFFFF',
-    fontWeight: '600',
-    fontSize: 13,
-  },
-  panelOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.45)',
-    justifyContent: 'flex-end',
-  },
-  panelCard: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 20,
-    maxHeight: '85%',
-  },
-  exportCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    margin: 16,
-    padding: 20,
-    maxHeight: '80%',
-    alignSelf: 'center',
-    width: '92%',
-  },
-  panelHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  panelHeaderBadge: {
-    backgroundColor: '#FFF7ED',
-    paddingVertical: 3,
-    paddingHorizontal: 8,
-    borderRadius: 99,
-  },
-  panelHeaderBadgeText: {
+  blockCountText: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#C2410C',
-  },
-  panelTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  panelSubtitle: {
-    fontSize: 12,
     color: '#64748B',
-    marginTop: 2,
+    marginTop: 1,
   },
-  sectionHeading: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#0F172A',
-    marginBottom: 6,
-  },
-  sectionHeadingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  emptyEntriesText: {
-    fontSize: 13,
-    color: '#94A3B8',
-    marginVertical: 4,
-  },
-  draftItemRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  draftItemInput: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    fontSize: 13,
-    color: '#0F172A',
-    backgroundColor: '#FFFFFF',
-  },
-  deleteDraftBtn: {
-    padding: 8,
-    marginLeft: 4,
-  },
-  addEntryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 6,
-  },
-  addEntryInput: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    fontSize: 13,
-    color: '#0F172A',
-    backgroundColor: '#FFFFFF',
-  },
-  addEntryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#0F0FBD',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-  },
-  addEntryBtnText: {
-    color: '#FFFFFF',
-    fontWeight: '600',
-    fontSize: 12,
-  },
-  questionsContainer: {
-    gap: 6,
-  },
-  questionRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-  },
-  questionCircle: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
+  addNoteIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: '#EEF2FF',
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 6,
-    marginTop: 2,
   },
-  questionCircleText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#0F0FBD',
+  blockDescription: {
+    fontSize: 11.5,
+    color: '#64748B',
+    marginTop: 6,
+    marginBottom: 8,
   },
-  questionText: {
-    fontSize: 12,
-    color: '#475569',
-    flex: 1,
-    lineHeight: 18,
-  },
-  chipsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
+  emptyDashedBox: {
+    borderWidth: 1.5,
+    borderColor: '#E2E8F0',
+    borderStyle: 'dashed',
+    borderRadius: 12,
+    paddingVertical: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
     marginTop: 4,
   },
-  suggestionChip: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#FDBA74',
-    borderStyle: 'dashed',
-    borderRadius: 99,
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-  },
-  suggestionChipText: {
-    fontSize: 11.5,
-    fontWeight: '500',
-    color: '#C2410C',
-  },
-  allSuggestionsAddedText: {
+  emptyDashedTitle: {
     fontSize: 12,
+    fontWeight: '700',
     color: '#64748B',
   },
-  panelActions: {
+  emptyDashedSub: {
+    fontSize: 11,
+    color: '#94A3B8',
+    marginTop: 2,
+  },
+  emptyDashedText: {
+    fontSize: 12,
+    color: '#94A3B8',
+    fontStyle: 'italic',
+  },
+  notesList: {
+    gap: 8,
+    marginTop: 4,
+  },
+  noteCard: {
     flexDirection: 'row',
-    gap: 10,
-    marginTop: 14,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
+    borderRadius: 10,
+    borderWidth: 1,
+    overflow: 'hidden',
   },
-  panelSaveBtn: {
-    flex: 1,
-    backgroundColor: '#0F0FBD',
-    paddingVertical: 10,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
+  noteCardAssumption: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
   },
-  panelSaveBtnText: {
-    color: '#FFFFFF',
-    fontWeight: '600',
+  noteCardValidated: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
+  },
+  noteLeftStrip: {
+    width: 4,
+  },
+  noteLeftStripAssumption: {
+    backgroundColor: '#F59E0B',
+  },
+  noteLeftStripValidated: {
+    backgroundColor: '#10B981',
+  },
+  noteText: {
     fontSize: 13,
+    fontWeight: '500',
+    color: '#1E293B',
+    lineHeight: 18,
   },
-  panelCancelBtn: {
-    paddingVertical: 10,
-    paddingHorizontal: 18,
-    borderRadius: 9,
+  noteFooter: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 6,
+  },
+  statusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: 99,
+    borderWidth: 1,
+  },
+  statusPillAssumption: {
+    backgroundColor: '#FEF3C7',
+    borderColor: '#FDE68A',
+  },
+  statusPillValidated: {
+    backgroundColor: '#D1FAE5',
+    borderColor: '#A7F3D0',
+  },
+  statusPillText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  statusPillTextAssumption: {
+    color: '#92400E',
+  },
+  statusPillTextValidated: {
+    color: '#065F46',
+  },
+  statusPillHint: {
+    fontSize: 10,
+    fontWeight: '600',
+    opacity: 0.8,
+  },
+  statusPillHintAssumption: {
+    color: '#B45309',
+  },
+  statusPillHintValidated: {
+    color: '#047857',
+  },
+  noteIconsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  noteActionBtn: {
+    padding: 5,
+    borderRadius: 6,
+  },
+  editingNoteBox: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#0F0FBD',
+    borderRadius: 10,
+    padding: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  editingInput: {
+    flex: 1,
+    fontSize: 13,
+    color: '#0F172A',
+    padding: 4,
+  },
+  editingActions: {
+    flexDirection: 'row',
+    gap: 4,
+  },
+  noteIconBtn: {
+    padding: 6,
+  },
+  addNoteForm: {
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: '#E2E8F0',
+    borderRadius: 12,
+    padding: 10,
+    marginTop: 8,
+  },
+  addNoteInput: {
     backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 13,
+    color: '#0F172A',
+  },
+  segmentedToggle: {
+    flexDirection: 'row',
+    backgroundColor: '#E2E8F0',
+    borderRadius: 8,
+    padding: 2,
+    marginTop: 8,
+    gap: 4,
+  },
+  segmentBtn: {
+    flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    paddingVertical: 6,
+    borderRadius: 6,
   },
-  panelCancelBtnText: {
-    color: '#475569',
+  segmentBtnAssumptionActive: {
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#000',
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  segmentBtnValidatedActive: {
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#000',
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  segmentBtnText: {
+    fontSize: 11,
     fontWeight: '600',
+    color: '#64748B',
+  },
+  segmentBtnTextAssumptionActive: {
+    color: '#92400E',
+    fontWeight: '700',
+  },
+  segmentBtnTextValidatedActive: {
+    color: '#065F46',
+    fontWeight: '700',
+  },
+  addFormActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 10,
+  },
+  ghostBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+  },
+  ghostBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  addSubmitBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0F0FBD',
+    paddingVertical: 6,
+    paddingHorizontal: 14,
+    borderRadius: 8,
+  },
+  addSubmitBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 20,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 10,
+    elevation: 8,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  modalDescription: {
     fontSize: 13,
+    color: '#64748B',
+    lineHeight: 18,
+  },
+  inputLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0F172A',
+    marginTop: 14,
+    marginBottom: 4,
+  },
+  dialogInput: {
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 13,
+    color: '#0F172A',
+  },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+    marginTop: 18,
+  },
+  cancelBtn: {
+    paddingVertical: 9,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  cancelBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  confirmBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0F0FBD',
+    paddingVertical: 9,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+  },
+  confirmBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  restoreBtnBig: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0F0FBD',
+    paddingVertical: 9,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+  },
+  deletePreviewBox: {
+    borderRadius: 8,
+    padding: 10,
+    marginVertical: 12,
+    borderWidth: 1,
+  },
+  deletePreviewBoxAssumption: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
+  },
+  deletePreviewBoxValidated: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
+  },
+  deletePreviewText: {
+    fontSize: 13,
+    fontStyle: 'italic',
+    color: '#334155',
+  },
+  deleteConfirmBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#DC2626',
+    paddingVertical: 9,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+  },
+  deleteConfirmBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  exportCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 20,
+    maxHeight: '85%',
   },
   exportTextArea: {
     borderWidth: 1,
     borderColor: '#E2E8F0',
     borderRadius: 10,
     padding: 12,
-    fontSize: 12,
+    fontSize: 11.5,
     fontFamily: 'Courier',
     color: '#0F172A',
     backgroundColor: '#F8FAFC',
-    minHeight: 240,
-    marginVertical: 12,
+    minHeight: 280,
+    marginVertical: 14,
   },
 });

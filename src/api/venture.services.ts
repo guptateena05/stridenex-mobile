@@ -593,6 +593,52 @@ export interface CreateBmcCanvasResponseData {
   }>;
 }
 
+export interface CanvasItem {
+  name: string; // row_id
+  owner?: string;
+  creation?: string;
+  modified?: string;
+  modified_by?: string;
+  docstatus?: number;
+  idx?: number;
+  block_name: string;
+  item_text: string;
+  is_assumption: number;
+  source_type?: string;
+  order_index?: number;
+  parent?: string;
+  parentfield?: string;
+  parenttype?: string;
+  doctype?: string;
+}
+
+export interface BmcCanvasData {
+  name?: string;
+  canvas_name?: string;
+  venture: string;
+  version_number?: number;
+  is_active?: number;
+  total_items_count?: number;
+  assumptions_count?: number;
+  version_note?: string;
+  canvas_items?: CanvasItem[];
+  creation?: string;
+  modified?: string;
+}
+
+export interface CanvasVersionSummary {
+  name: string; // e.g. "BMC-VEN-2026-00008-V4"
+  canvas_name?: string;
+  venture: string;
+  version_number: number;
+  is_active: number;
+  version_note?: string;
+  total_items_count?: number;
+  assumptions_count?: number;
+  creation?: string;
+  modified?: string;
+}
+
 /**
  * 8. Create BMC Canvas
  * Endpoint: method/stridenex_app.entrepreneurship.doctype.venture_bmc_canvas.venture_bmc_canvas.create_bmc_canvas
@@ -613,6 +659,212 @@ export const createBmcCanvas = async (payload: CreateBmcCanvasPayload): Promise<
     return response.data?.data ?? response.data;
   } catch (error) {
     console.error("Error creating BMC canvas:", error);
+    throw error;
+  }
+};
+
+/**
+ * 1. Get Active Canvas
+ * Endpoint: method/stridenex_app.entrepreneurship.doctype.venture_bmc_canvas.venture_bmc_canvas.get_active_canvas
+ * HTTP Method: GET
+ */
+export const getActiveCanvas = async (venture: string): Promise<BmcCanvasData | null> => {
+  try {
+    const response = await api.get(
+      "method/stridenex_app.entrepreneurship.doctype.venture_bmc_canvas.venture_bmc_canvas.get_active_canvas",
+      { params: { venture } }
+    );
+    const msg = response.data?.message;
+    return msg?.data ?? msg ?? response.data?.data ?? null;
+  } catch (error) {
+    console.error("Error fetching active canvas:", error);
+    throw error;
+  }
+};
+
+/**
+ * 2. Add Canvas Item
+ * Endpoint: method/stridenex_app.entrepreneurship.doctype.venture_bmc_canvas.venture_bmc_canvas.add_canvas_item
+ * HTTP Method: POST
+ */
+export interface AddCanvasItemPayload {
+  venture: string;
+  block_name: string;
+  item_text: string;
+  is_assumption: number;
+  source_type?: string;
+  story_answer_ref?: string | null;
+}
+
+export const addCanvasItem = async (payload: AddCanvasItemPayload): Promise<any> => {
+  try {
+    const response = await api.post(
+      "method/stridenex_app.entrepreneurship.doctype.venture_bmc_canvas.venture_bmc_canvas.add_canvas_item",
+      payload
+    );
+    const msg = response.data?.message;
+    return msg?.data ?? msg ?? response.data?.data ?? response.data;
+  } catch (error) {
+    console.error("Error adding canvas item:", error);
+    throw error;
+  }
+};
+
+/**
+ * 3. Update Canvas Item
+ * Endpoint: method/stridenex_app.entrepreneurship.doctype.venture_bmc_canvas.venture_bmc_canvas.update_canvas_item
+ * HTTP Method: PUT
+ */
+export interface UpdateCanvasItemPayload {
+  venture: string;
+  row_id: string;
+  block_name: string;
+  item_text: string;
+  is_assumption: number;
+  source_type?: string;
+  story_answer_ref?: string | null;
+}
+
+export const updateCanvasItem = async (payload: UpdateCanvasItemPayload): Promise<any> => {
+  try {
+    let response;
+    try {
+      response = await api.put(
+        "method/stridenex_app.entrepreneurship.doctype.venture_bmc_canvas.venture_bmc_canvas.update_canvas_item",
+        payload
+      );
+    } catch (putErr) {
+      response = await api.post(
+        "method/stridenex_app.entrepreneurship.doctype.venture_bmc_canvas.venture_bmc_canvas.update_canvas_item",
+        payload
+      );
+    }
+    const msg = response.data?.message;
+    return msg?.data ?? msg ?? response.data?.data ?? response.data;
+  } catch (error) {
+    console.error("Error updating canvas item:", error);
+    throw error;
+  }
+};
+
+/**
+ * 4. Delete Canvas Item
+ * Endpoint: method/stridenex_app.entrepreneurship.doctype.venture_bmc_canvas.venture_bmc_canvas.delete_canvas_item
+ * HTTP Method: DELETE
+ */
+export interface DeleteCanvasItemParams {
+  venture: string;
+  row_id: string;
+}
+
+export const deleteCanvasItem = async (params: DeleteCanvasItemParams): Promise<any> => {
+  try {
+    let response;
+    try {
+      response = await api.delete(
+        "method/stridenex_app.entrepreneurship.doctype.venture_bmc_canvas.venture_bmc_canvas.delete_canvas_item",
+        {
+          params: { venture: params.venture, row_id: params.row_id },
+          data: { venture: params.venture, row_id: params.row_id },
+        }
+      );
+    } catch (delErr) {
+      response = await api.post(
+        "method/stridenex_app.entrepreneurship.doctype.venture_bmc_canvas.venture_bmc_canvas.delete_canvas_item",
+        params
+      );
+    }
+    const msg = response.data?.message;
+    return msg?.data ?? msg ?? response.data?.data ?? response.data;
+  } catch (error) {
+    console.error("Error deleting canvas item:", error);
+    throw error;
+  }
+};
+
+/**
+ * 5. Save Canvas Version
+ * Endpoint: method/stridenex_app.entrepreneurship.doctype.venture_bmc_canvas.venture_bmc_canvas.save_canvas_version
+ * HTTP Method: POST
+ */
+export interface SaveCanvasVersionPayload {
+  venture: string;
+  version_note?: string;
+}
+
+export const saveCanvasVersion = async (payload: SaveCanvasVersionPayload): Promise<any> => {
+  try {
+    const response = await api.post(
+      "method/stridenex_app.entrepreneurship.doctype.venture_bmc_canvas.venture_bmc_canvas.save_canvas_version",
+      payload
+    );
+    const msg = response.data?.message;
+    return msg?.data ?? msg ?? response.data?.data ?? response.data;
+  } catch (error) {
+    console.error("Error saving canvas version:", error);
+    throw error;
+  }
+};
+
+/**
+ * 6. Get Canvas Versions
+ * Endpoint: method/stridenex_app.entrepreneurship.doctype.venture_bmc_canvas.venture_bmc_canvas.get_canvas_versions
+ * HTTP Method: GET
+ */
+export const getCanvasVersions = async (venture: string): Promise<CanvasVersionSummary[]> => {
+  try {
+    const response = await api.get(
+      "method/stridenex_app.entrepreneurship.doctype.venture_bmc_canvas.venture_bmc_canvas.get_canvas_versions",
+      { params: { venture } }
+    );
+    const msg = response.data?.message;
+    const raw = msg?.data?.versions ?? msg?.data ?? msg?.versions ?? msg ?? response.data?.data ?? [];
+    return Array.isArray(raw) ? raw : [];
+  } catch (error) {
+    console.error("Error fetching canvas versions:", error);
+    return [];
+  }
+};
+
+/**
+ * 7. Get Canvas Version
+ * Endpoint: method/stridenex_app.entrepreneurship.doctype.venture_bmc_canvas.venture_bmc_canvas.get_canvas_version
+ * HTTP Method: GET
+ */
+export const getCanvasVersion = async (name: string): Promise<BmcCanvasData | null> => {
+  try {
+    const response = await api.get(
+      "method/stridenex_app.entrepreneurship.doctype.venture_bmc_canvas.venture_bmc_canvas.get_canvas_version",
+      { params: { name } }
+    );
+    const msg = response.data?.message;
+    return msg?.data?.canvas ?? msg?.data ?? msg ?? response.data?.data ?? null;
+  } catch (error) {
+    console.error("Error fetching canvas version:", error);
+    throw error;
+  }
+};
+
+/**
+ * 8. Restore Canvas Version
+ * Endpoint: method/stridenex_app.entrepreneurship.doctype.venture_bmc_canvas.venture_bmc_canvas.restore_canvas_version
+ * HTTP Method: POST
+ */
+export interface RestoreCanvasVersionPayload {
+  name: string;
+  version_note?: string;
+}
+
+export const restoreCanvasVersion = async (payload: RestoreCanvasVersionPayload): Promise<any> => {
+  try {
+    const response = await api.post(
+      "method/stridenex_app.entrepreneurship.doctype.venture_bmc_canvas.venture_bmc_canvas.restore_canvas_version",
+      payload
+    );
+    const msg = response.data?.message;
+    return msg?.data ?? msg ?? response.data?.data ?? response.data;
+  } catch (error) {
+    console.error("Error restoring canvas version:", error);
     throw error;
   }
 };
