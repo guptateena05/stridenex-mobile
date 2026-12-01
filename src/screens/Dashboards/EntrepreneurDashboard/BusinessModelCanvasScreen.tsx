@@ -10,9 +10,13 @@ import {
   ActivityIndicator,
   Clipboard,
   Dimensions,
+  Share,
+  Platform,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets, SafeAreaView } from 'react-native-safe-area-context';
+import { WebView } from 'react-native-webview';
+import { Dirs, FileSystem } from 'react-native-file-access';
 import { typography } from '@/theme/typography';
 import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/native';
 import {
@@ -44,6 +48,10 @@ import {
   Receipt,
   Folder,
   AlertTriangle,
+  FileText,
+  Printer,
+  Copy,
+  Share2,
 } from 'lucide-react-native';
 import { useToast } from '../../../context/ToastContext';
 import { getVentures, ApiVenture } from '../../../api/venture.services';
@@ -54,6 +62,7 @@ import {
   type CanvasVersionSummary,
   type ActiveCanvasData,
 } from '../../../api/canvas.services';
+import { generateBmcPdfBase64 } from '../../../utils/bmcPdfGenerator';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -369,6 +378,8 @@ export const BusinessModelCanvasScreen = () => {
   const [snapshotNote, setSnapshotNote] = useState('');
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState<'text' | 'pdf'>('text');
+  const [exportingFile, setExportingFile] = useState(false);
   const [busy, setBusy] = useState(false);
 
   // Delete Note Confirmation Modal
@@ -696,30 +707,150 @@ export const BusinessModelCanvasScreen = () => {
     };
   }, []);
 
-  // Export Plain Text
+  const exportVentureName = activeVenture?.venture_name || 'Venture';
+  const exportVersionLabel = viewingVersion ? vLabel(viewingVersion) : activeLabel;
+  const exportFileBase = `${exportVentureName.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-bmc-${exportVersionLabel}`;
+
+  // Export Plain Text matching Web canvasToText
   const exportText = useMemo(() => {
-    let out = `${activeVenture?.venture_name || 'Venture'} — Business Model Canvas\n`;
-    out += `Version: ${viewingVersion ? vLabel(viewingVersion) : activeLabel}\n\n`;
+    const lines = [
+      `${exportVentureName} (${exportVersionLabel}) — Business Model Canvas`,
+      ''.padEnd(40, '='),
+      '',
+    ];
     BMC_CANVAS_ORDER.forEach((id) => {
       const meta = BMC_BLOCKS[id];
-      out += `${meta.name}\n`;
+      lines.push(meta.name);
       const blockNotes = shownNotes[id] || [];
       if (blockNotes.length === 0) {
-        out += '  - (No items yet)\n';
+        lines.push('  (empty)');
       } else {
         blockNotes.forEach((n) => {
-          out += `  - ${n.item_text} [${n.is_assumption ? 'Assumption' : 'Validated'}]\n`;
+          lines.push(`  • ${n.item_text}${n.is_assumption ? '  [assumption]' : ''}`);
         });
       }
-      out += '\n';
+      lines.push('');
     });
-    return out;
-  }, [activeVenture, viewingVersion, activeLabel, shownNotes]);
+    return lines.join('\n');
+  }, [exportVentureName, exportVersionLabel, shownNotes]);
+
+  // Printable A4 HTML canvas matching Web ExportCanvasModal.tsx
+  const exportPrintableHtml = useMemo(() => {
+    const escapeHtml = (s: string) =>
+      s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+
+    const cell = (id: BmcBlockId) => {
+      const meta = BMC_BLOCKS[id];
+      const itemsHtml = (shownNotes[id] || [])
+        .map((n) => `<li>${escapeHtml(n.item_text)}${n.is_assumption ? ' <em>(assumption)</em>' : ''}</li>`)
+        .join('');
+      return `
+        <section style="grid-area:${id}">
+          <h3><span>${meta.number}</span>${escapeHtml(meta.name)}</h3>
+          <ul>${itemsHtml}</ul>
+        </section>`;
+    };
+
+    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=960, initial-scale=0.36, maximum-scale=2.0, user-scalable=yes"><title>${escapeHtml(exportVentureName)} — Business Model Canvas</title>
+    <style>
+      @page { size: A4 landscape; margin: 10mm; }
+      * { box-sizing: border-box; }
+      body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 12px; background: #fff; }
+      header { display:flex; justify-content:space-between; align-items:baseline; border-bottom: 3px solid #0f0fbd; padding-bottom: 6px; margin-bottom: 8px; }
+      header h1 { font-size: 18px; margin: 0; } header p { margin: 0; font-size: 11px; color: #475569; }
+      .grid { display:grid; gap:6px; grid-template-columns: repeat(10, 1fr); grid-template-rows: minmax(175px, auto) minmax(175px, auto) minmax(125px, auto);
+        grid-template-areas: "kp kp ka ka vp vp cr cr cs cs" "kp kp kr kr vp vp ch ch cs cs" "co co co co co rs rs rs rs rs"; }
+      section { border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 8px; overflow: hidden; background: #fff; }
+      h3 { font-size: 11px; margin: 0 0 4px; display:flex; gap:6px; align-items:center; }
+      h3 span { background:#0f0fbd; color:#fff; border-radius: 4px; padding: 0 5px; font-size: 10px; }
+      ul { margin: 0; padding-left: 14px; font-size: 10px; line-height: 1.35; }
+      em { color: #b45309; font-style: italic; }
+      footer { margin-top: 6px; font-size: 9px; color:#64748b; text-align:right; }
+    </style></head><body>
+    <header><h1>${escapeHtml(exportVentureName)} — Business Model Canvas</h1><p>${escapeHtml(exportVersionLabel)} · ${new Date().toLocaleDateString()}</p></header>
+    <div class="grid">${BMC_CANVAS_ORDER.map(cell).join('')}</div>
+    <footer>Generated with StrideNex VentureLab</footer>
+    </body></html>`;
+  }, [exportVentureName, exportVersionLabel, shownNotes]);
 
   const handleCopyExportText = () => {
     Clipboard.setString(exportText);
-    showToast('Canvas text copied to clipboard', 'success');
-    setExportOpen(false);
+    showToast('Canvas copied to clipboard', 'success');
+  };
+
+  const handleShareCanvas = async () => {
+    try {
+      await Share.share({
+        title: `${exportVentureName} — Business Model Canvas`,
+        message: exportText,
+      });
+    } catch {
+      showToast('Couldn’t share canvas', 'error');
+    }
+  };
+
+  const handleDownloadFile = async (ext: 'txt' | 'pdf') => {
+    if (exportingFile) return;
+    setExportingFile(true);
+    try {
+      const fileName = `${exportFileBase}.${ext}`;
+      const localPath = `${Dirs.CacheDir}/${fileName}`;
+
+      if (ext === 'pdf') {
+        const pdfBlocks = Object.fromEntries(
+          BMC_CANVAS_ORDER.map((id) => [
+            id,
+            (shownNotes[id] || []).map((n) => ({
+              text: n.item_text,
+              isAssumption: !!n.is_assumption,
+            })),
+          ])
+        ) as Record<BmcBlockId, { text: string; isAssumption: boolean }[]>;
+
+        const pdfMeta = Object.fromEntries(
+          BMC_CANVAS_ORDER.map((id) => [
+            id,
+            { id, number: BMC_BLOCKS[id].number, name: BMC_BLOCKS[id].name },
+          ])
+        ) as Record<BmcBlockId, { id: BmcBlockId; number: number; name: string }>;
+
+        const base64Pdf = generateBmcPdfBase64({
+          ventureName: exportVentureName,
+          versionLabel: exportVersionLabel,
+          blocks: pdfBlocks,
+          blockMeta: pdfMeta,
+        });
+        await FileSystem.writeFile(localPath, base64Pdf, 'base64');
+      } else {
+        await FileSystem.writeFile(localPath, exportText, 'utf8');
+      }
+
+      if (Platform.OS === 'android') {
+        try {
+          await FileSystem.cpExternal(localPath, fileName, 'downloads');
+          showToast(`Saved ${fileName} to Downloads`, 'success');
+          return;
+        } catch {
+          // Fallback to native Share sheet if external storage copy fails
+        }
+      }
+
+      if (Platform.OS === 'ios') {
+        await Share.share({
+          title: fileName,
+          url: `file://${localPath}`,
+        });
+      } else {
+        await Share.share({
+          title: fileName,
+          message: exportText,
+        });
+      }
+    } catch {
+      showToast(`Couldn’t download .${ext} file`, 'error');
+    } finally {
+      setExportingFile(false);
+    }
   };
 
   const handleRefineInIdeaDiscovery = async () => {
@@ -1606,44 +1737,173 @@ export const BusinessModelCanvasScreen = () => {
         transparent
         onRequestClose={() => setExportOpen(false)}
       >
-        <TouchableOpacity
-          style={styles.modalOverlay}
-          activeOpacity={1}
-          onPress={() => setExportOpen(false)}
-        >
-          <View style={styles.exportCard} onStartShouldSetResponder={() => true}>
+        <View style={styles.modalOverlay}>
+          <TouchableOpacity
+            style={StyleSheet.absoluteFill}
+            activeOpacity={1}
+            onPress={() => setExportOpen(false)}
+          />
+          <View style={styles.exportCard}>
+            {/* Header */}
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Export Canvas</Text>
-              <TouchableOpacity onPress={() => setExportOpen(false)}>
+              <View style={{ flex: 1, marginRight: 10 }}>
+                <Text style={styles.modalTitle}>Export canvas</Text>
+                <Text style={styles.exportSubtitle} numberOfLines={1}>
+                  {exportVentureName} · {exportVersionLabel}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setExportOpen(false)}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
                 <X size={20} color="#64748B" />
               </TouchableOpacity>
             </View>
 
-            <TextInput
-              style={styles.exportTextArea}
-              multiline
-              editable={false}
-              value={exportText}
-              textAlignVertical="top"
-            />
-
-            <View style={styles.modalActions}>
+            {/* Format Selector Cards matching Web */}
+            <View style={styles.exportFormatRow}>
               <TouchableOpacity
-                style={styles.cancelBtn}
-                onPress={() => setExportOpen(false)}
+                style={[
+                  styles.exportFormatCard,
+                  exportFormat === 'text' && styles.exportFormatCardActive,
+                ]}
+                onPress={() => setExportFormat('text')}
+                activeOpacity={0.75}
               >
-                <Text style={styles.cancelBtnText}>Close</Text>
+                <FileText
+                  size={18}
+                  color={exportFormat === 'text' ? '#0F0FBD' : '#64748B'}
+                  style={{ marginTop: 1 }}
+                />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.exportFormatTitle}>Plain text</Text>
+                  <Text style={styles.exportFormatHint} numberOfLines={2}>
+                    Paste into docs, email or WhatsApp.
+                  </Text>
+                </View>
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={styles.confirmBtn}
-                onPress={handleCopyExportText}
+                style={[
+                  styles.exportFormatCard,
+                  exportFormat === 'pdf' && styles.exportFormatCardActive,
+                ]}
+                onPress={() => setExportFormat('pdf')}
+                activeOpacity={0.75}
               >
-                <Text style={styles.confirmBtnText}>Copy to Clipboard</Text>
+                <Printer
+                  size={18}
+                  color={exportFormat === 'pdf' ? '#0F0FBD' : '#64748B'}
+                  style={{ marginTop: 1 }}
+                />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.exportFormatTitle}>PDF</Text>
+                  <Text style={styles.exportFormatHint} numberOfLines={2}>
+                    Download A4 landscape PDF canvas.
+                  </Text>
+                </View>
               </TouchableOpacity>
             </View>
+
+            {/* Body Preview */}
+            {exportFormat === 'text' ? (
+              <View style={styles.exportPreviewBox}>
+                <ScrollView
+                  style={styles.exportPreviewScroll}
+                  contentContainerStyle={styles.exportPreviewScrollContent}
+                  showsVerticalScrollIndicator
+                  nestedScrollEnabled
+                >
+                  <Text selectable style={styles.exportPreviewText}>
+                    {exportText}
+                  </Text>
+                </ScrollView>
+              </View>
+            ) : (
+              <View>
+                <View style={styles.exportWebViewBox}>
+                  <WebView
+                    originWhitelist={['*']}
+                    source={{ html: exportPrintableHtml }}
+                    style={{ flex: 1, backgroundColor: '#FFFFFF' }}
+                    scalesPageToFit
+                    nestedScrollEnabled
+                  />
+                </View>
+                <View style={styles.exportPdfInfoBox}>
+                  <Text style={styles.exportPdfInfoText}>
+                    Tap <Text style={{ fontWeight: '700', color: '#0F172A' }}>Download PDF</Text> to save a ready-to-share A4 landscape PDF to your device. Assumptions are marked so reviewers know what still needs testing.
+                  </Text>
+                </View>
+              </View>
+            )}
+
+            {/* Footer Actions cleanly contained inside card */}
+            {exportFormat === 'text' ? (
+              <View style={styles.exportFooterRow}>
+                <TouchableOpacity
+                  style={styles.exportShareIconBtn}
+                  onPress={handleShareCanvas}
+                  activeOpacity={0.75}
+                >
+                  <Share2 size={16} color="#0F172A" />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.exportOutlineBtn}
+                  onPress={handleCopyExportText}
+                  activeOpacity={0.75}
+                >
+                  <Copy size={14} color="#0F172A" style={{ marginRight: 6 }} />
+                  <Text style={styles.exportOutlineBtnText}>Copy text</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.exportPrimaryBtn, exportingFile && { opacity: 0.7 }]}
+                  onPress={() => handleDownloadFile('txt')}
+                  disabled={exportingFile}
+                  activeOpacity={0.8}
+                >
+                  {exportingFile ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <>
+                      <Download size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
+                      <Text style={styles.exportPrimaryBtnText}>Download .txt</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View style={styles.exportFooterRow}>
+                <TouchableOpacity
+                  style={styles.exportOutlineBtn}
+                  onPress={handleShareCanvas}
+                  activeOpacity={0.75}
+                >
+                  <Share2 size={14} color="#0F172A" style={{ marginRight: 6 }} />
+                  <Text style={styles.exportOutlineBtnText}>Share text</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.exportPrimaryBtn, { flex: 1.35 }, exportingFile && { opacity: 0.7 }]}
+                  onPress={() => handleDownloadFile('pdf')}
+                  disabled={exportingFile}
+                  activeOpacity={0.8}
+                >
+                  {exportingFile ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <>
+                      <Download size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
+                      <Text style={styles.exportPrimaryBtnText}>Download PDF</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
     </SafeAreaView>
   );
@@ -2502,21 +2762,142 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   exportCard: {
+    width: '100%',
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
-    padding: 20,
-    maxHeight: '85%',
+    padding: 18,
+    maxHeight: '88%',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.16,
+    shadowRadius: 12,
+    elevation: 10,
   },
-  exportTextArea: {
+  exportSubtitle: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#64748B',
+    marginTop: 2,
+  },
+  exportFormatRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 12,
+    marginBottom: 12,
+  },
+  exportFormatCard: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    padding: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF',
+  },
+  exportFormatCardActive: {
+    borderColor: '#0F0FBD',
+    backgroundColor: '#EFF6FF',
+  },
+  exportFormatTitle: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  exportFormatHint: {
+    fontSize: 10.5,
+    color: '#64748B',
+    marginTop: 2,
+    lineHeight: 14,
+  },
+  exportPreviewBox: {
+    height: 250,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    backgroundColor: '#F8FAFC',
+    overflow: 'hidden',
+  },
+  exportPreviewScroll: {
+    flex: 1,
+  },
+  exportPreviewScrollContent: {
+    padding: 12,
+  },
+  exportPreviewText: {
+    fontSize: 11.5,
+    lineHeight: 17,
+    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+    color: '#1E293B',
+  },
+  exportWebViewBox: {
+    height: 185,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    overflow: 'hidden',
+  },
+  exportPdfInfoBox: {
+    marginTop: 10,
     borderWidth: 1,
     borderColor: '#E2E8F0',
     borderRadius: 10,
-    padding: 12,
-    fontSize: 11.5,
-    fontFamily: 'Courier',
-    color: '#0F172A',
     backgroundColor: '#F8FAFC',
-    minHeight: 280,
-    marginVertical: 14,
+    padding: 10,
+  },
+  exportPdfInfoText: {
+    fontSize: 11.5,
+    lineHeight: 17,
+    color: '#475569',
+  },
+  exportFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 14,
+  },
+  exportShareIconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  exportOutlineBtn: {
+    flex: 1,
+    height: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 10,
+  },
+  exportOutlineBtnText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  exportPrimaryBtn: {
+    flex: 1.15,
+    height: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+    backgroundColor: '#0F0FBD',
+    paddingHorizontal: 12,
+  },
+  exportPrimaryBtnText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });
