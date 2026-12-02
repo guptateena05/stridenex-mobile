@@ -11,7 +11,8 @@ import {
   Pressable,
   Dimensions,
   RefreshControl,
-  Linking
+  Linking,
+  AppState,
 } from 'react-native';
 import {
   LogOut,
@@ -40,7 +41,8 @@ import {
   getNotifications,
   markNotificationAsRead,
   markAllNotificationsAsRead,
-  type Notification
+  type Notification,
+  type NotificationScope,
 } from '@/api/notification.services';
 import Animated, { FadeIn, FadeInRight } from 'react-native-reanimated';
 
@@ -55,6 +57,10 @@ const isHtmlContent = (content?: string | null): boolean => {
 const preprocessHtml = (rawHtml: string): string => {
   if (!rawHtml) return "";
   let processed = rawHtml;
+
+  // Basic sanitization: strip <script> tags and inline on* handlers
+  processed = processed.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+  processed = processed.replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
 
   // Replace relative image URLs with absolute URLs
   processed = processed.replace(
@@ -109,7 +115,7 @@ const NotificationHtmlView = ({
   html: string;
   onLinkPress?: (url: string) => void;
 }) => {
-  const [webViewHeight, setWebViewHeight] = useState(380);
+  const [webViewHeight, setWebViewHeight] = useState(56);
 
   const wrappedHtml = `
     <!DOCTYPE html>
@@ -159,6 +165,7 @@ const NotificationHtmlView = ({
             margin: 0 auto;
           }
           a {
+            color: #0f0fbd;
             text-decoration: none;
           }
           .btn, button, a[style*="background"] {
@@ -223,7 +230,7 @@ const NotificationHtmlView = ({
           try {
             const data = JSON.parse(event.nativeEvent.data);
             if (data?.type === 'HEIGHT' && typeof data.height === 'number') {
-              const newH = Math.max(140, Math.ceil(data.height) + 16);
+              const newH = Math.max(28, Math.ceil(data.height) + 8);
               setWebViewHeight(newH);
             } else if (data?.type === 'LINK_PRESS' && typeof data.url === 'string') {
               if (onLinkPress) {
@@ -279,36 +286,40 @@ export const DashboardHeader = ({
   title?: string;
   showMenu?: boolean;
 }) => {
-  const { logout, role, userName } = useAuth();
+  const { logout, role, isAuthenticated } = useAuth();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
 
-  const [effectiveEmail, setEffectiveEmail] = useState<string>(userName || '');
+  const scope: NotificationScope =
+    role === 'Entrepreneur' || title === 'VentureLab' ? 'venturelab' : 'main';
+
   const [showNotifications, setShowNotifications] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const unreadOnly: 0 | 1 = 0;
   const [unreadCount, setUnreadCount] = useState(0);
 
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
 
-  // Resolve user email from userName or stored userEmail in AsyncStorage
-  useEffect(() => {
-    let isMounted = true;
-    if (userName) {
-      setEffectiveEmail(userName);
-    } else {
-      AsyncStorage.getItem('userEmail')
-        .then((stored) => {
-          if (isMounted && stored) setEffectiveEmail(stored);
-        })
-        .catch(() => {});
-    }
-    return () => {
-      isMounted = false;
-    };
-  }, [userName]);
+  const scopeRef = useRef<NotificationScope>(scope);
+  const pageRef = useRef<number>(1);
+  const totalRef = useRef<number>(0);
+  const loadingMoreRef = useRef<boolean>(false);
+  const notificationsRef = useRef<Notification[]>([]);
+  const unreadOnlyRef = useRef<0 | 1>(0);
+  const showNotificationsRef = useRef<boolean>(false);
+
+  scopeRef.current = scope;
+  pageRef.current = page;
+  totalRef.current = total;
+  notificationsRef.current = notifications;
+  unreadOnlyRef.current = unreadOnly;
+  showNotificationsRef.current = showNotifications;
 
   const cleanNotificationMessage = (content?: string | null) => {
     if (!content) return "";
@@ -353,101 +364,208 @@ export const DashboardHeader = ({
     return <Info size={16} color="#3B82F6" />;
   };
 
-  const fetchNotifications = useCallback(async (isPullRefresh = false) => {
-    if (!effectiveEmail || role === 'Entrepreneur' || effectiveEmail.includes('entrepreneur')) return;
-    if (isPullRefresh) {
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-    }
-    try {
-      const response = await getNotifications(effectiveEmail, 20, 0);
-      const notificationsData = response?.message?.data || [];
-      setNotifications(notificationsData);
-      setUnreadCount(
-        response?.message?.unread_count ??
-        notificationsData.filter((n: any) => n.read === 0).length
-      );
-    } catch (error) {
-      console.warn('Failed to fetch notifications:', error);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [effectiveEmail, role]);
-
+  // Bell badge polling (?page=1&limit=1 -> read message.unread_count)
   const fetchNotificationCount = useCallback(async () => {
-    if (!effectiveEmail || role === 'Entrepreneur' || effectiveEmail.includes('entrepreneur')) return;
+    if (!isAuthenticated) return;
+    const reqScope = scope;
     try {
-      const response = await getNotifications(effectiveEmail, 20, 0);
-      const notificationsData = response?.message?.data || [];
-      setUnreadCount(
-        response?.message?.unread_count ??
-        notificationsData.filter((n: any) => n.read === 0).length
-      );
+      const response = await getNotifications({
+        scope: reqScope,
+        page: 1,
+        limit: 1,
+        unreadOnly: 0,
+      });
+      if (scopeRef.current !== reqScope) return;
+      const msg = response?.message;
+      const count =
+        msg?.unread_count ??
+        msg?.pagination?.unread_count ??
+        0;
+      setUnreadCount(count);
     } catch (error) {
-      console.warn('Failed to fetch notification count:', error);
+      console.warn(`[${reqScope}] Failed to fetch notification count:`, error);
     }
-  }, [effectiveEmail, role]);
+  }, [isAuthenticated, scope]);
 
-  // Initial count fetch on mount
+  // Open Bell / Initial Page 1 load (?page=1&limit=20)
+  const fetchNotifications = useCallback(
+    async (isPullRefresh = false, filterUnread?: 0 | 1) => {
+      if (!isAuthenticated) return;
+      const reqScope = scope;
+      const targetUnread = filterUnread !== undefined ? filterUnread : unreadOnlyRef.current;
+
+      if (isPullRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      try {
+        const response = await getNotifications({
+          scope: reqScope,
+          page: 1,
+          limit: 20,
+          unreadOnly: targetUnread,
+        });
+        if (scopeRef.current !== reqScope) return;
+
+        const msg = response?.message;
+        const notificationsData = msg?.data || [];
+        const nextTotal =
+          msg?.total ??
+          msg?.pagination?.total ??
+          notificationsData.length;
+        const nextUnread =
+          msg?.unread_count ??
+          msg?.pagination?.unread_count ??
+          notificationsData.filter((n) => n.read === 0).length;
+
+        setNotifications(notificationsData);
+        setPage(1);
+        setTotal(nextTotal);
+        setUnreadCount(nextUnread);
+      } catch (error) {
+        console.warn(`[${reqScope}] Failed to fetch notifications:`, error);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [isAuthenticated, scope]
+  );
+
+  // Infinite scroll / Load More (Page > 1)
+  const handleLoadMore = useCallback(async () => {
+    if (!isAuthenticated || loading || refreshing || loadingMoreRef.current) return;
+    if (notificationsRef.current.length >= totalRef.current) return;
+
+    const reqScope = scope;
+    const targetUnread = unreadOnlyRef.current;
+    const nextPage = pageRef.current + 1;
+
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    try {
+      const response = await getNotifications({
+        scope: reqScope,
+        page: nextPage,
+        limit: 20,
+        unreadOnly: targetUnread,
+      });
+      if (scopeRef.current !== reqScope) return;
+
+      const msg = response?.message;
+      const nextRows = msg?.data || [];
+      const nextTotal =
+        msg?.total ??
+        msg?.pagination?.total ??
+        totalRef.current;
+
+      if (nextRows.length === 0) {
+        // Backend has no further items; cap total at current list length to hide Load More
+        setTotal(notificationsRef.current.length);
+      } else {
+        setNotifications((prev) => {
+          const seen = new Set(prev.map((n) => n.name));
+          const uniqueNew = nextRows.filter((n) => !seen.has(n.name));
+          return [...prev, ...uniqueNew];
+        });
+        setPage(nextPage);
+        setTotal(nextTotal);
+      }
+
+      const nextUnread = msg?.unread_count ?? msg?.pagination?.unread_count;
+      if (typeof nextUnread === 'number') {
+        setUnreadCount(nextUnread);
+      }
+    } catch (error) {
+      console.warn(`[${reqScope}] Failed to load more notifications:`, error);
+    } finally {
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+    }
+  }, [isAuthenticated, scope, loading, refreshing]);
+
+  // Reset isolated bell state if scope changes on the same header instance
   useEffect(() => {
-    if (effectiveEmail) {
+    setNotifications([]);
+    setPage(1);
+    setTotal(0);
+    setUnreadCount(0);
+    if (isAuthenticated) {
       fetchNotificationCount();
     }
-  }, [effectiveEmail, fetchNotificationCount]);
+  }, [scope, isAuthenticated, fetchNotificationCount]);
 
-  // Fetch full notifications whenever popover opens
+  // Fetch page 1 whenever popover opens
   useEffect(() => {
-    if (showNotifications && effectiveEmail) {
-      fetchNotifications();
+    if (showNotifications && isAuthenticated) {
+      fetchNotifications(false, unreadOnlyRef.current);
     }
-  }, [showNotifications, effectiveEmail, fetchNotifications]);
+  }, [showNotifications, isAuthenticated, fetchNotifications]);
 
-  // Periodic polling every 30s (matches web behavior)
+  // Periodic polling every 30s + App foreground refresh on mobile
   useEffect(() => {
-    if (!effectiveEmail) return;
-    const interval = setInterval(() => {
-      if (showNotifications) {
-        fetchNotifications();
+    if (!isAuthenticated) return;
+
+    const refreshActiveScope = () => {
+      if (showNotificationsRef.current) {
+        if (pageRef.current === 1) {
+          fetchNotifications(false, unreadOnlyRef.current);
+        } else {
+          fetchNotificationCount();
+        }
       } else {
         fetchNotificationCount();
       }
-    }, 30000);
+    };
 
-    return () => clearInterval(interval);
-  }, [showNotifications, effectiveEmail, fetchNotifications, fetchNotificationCount]);
+    const interval = setInterval(refreshActiveScope, 30000);
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        refreshActiveScope();
+      }
+    });
+
+    return () => {
+      clearInterval(interval);
+      appStateSub.remove();
+    };
+  }, [isAuthenticated, fetchNotifications, fetchNotificationCount]);
 
   const toggleNotifications = () => {
-    if (!showNotifications) {
-      fetchNotifications();
-    }
-    setShowNotifications(!showNotifications);
+    setShowNotifications((prev) => !prev);
   };
 
   const handleMarkAsRead = async (notificationId: string) => {
-    if (!effectiveEmail) return;
+    if (!isAuthenticated) return;
+    const targetItem = notificationsRef.current.find((n) => n.name === notificationId);
+    const wasUnread = targetItem ? targetItem.read === 0 : true;
+
     try {
       // Optimistic update
       setNotifications((prev) =>
         prev.map((n) => (n.name === notificationId ? { ...n, read: 1 } : n))
       );
-      setUnreadCount((prev) => Math.max(0, prev - 1));
-      await markNotificationAsRead(notificationId, effectiveEmail);
+      if (wasUnread) {
+        setUnreadCount((prev) => Math.max(0, prev - 1));
+      }
+      await markNotificationAsRead(notificationId, scope);
     } catch (error) {
-      console.error('Failed to mark notification as read:', error);
+      console.error(`[${scope}] Failed to mark notification as read:`, error);
+      fetchNotificationCount();
     }
   };
 
   const handleMarkAllAsRead = async () => {
-    if (!effectiveEmail) return;
+    if (!isAuthenticated) return;
     try {
       // Optimistic update
       setNotifications((prev) => prev.map((n) => ({ ...n, read: 1 })));
       setUnreadCount(0);
-      await markAllNotificationsAsRead(effectiveEmail);
+      await markAllNotificationsAsRead(scope);
     } catch (error) {
-      console.error('Failed to mark all notifications as read:', error);
+      console.error(`[${scope}] Failed to mark all notifications as read:`, error);
+      fetchNotificationCount();
     }
   };
 
@@ -469,220 +587,272 @@ export const DashboardHeader = ({
     navigation.dispatch(DrawerActions.openDrawer());
   };
 
-  const handleNotificationLinkPress = (rawUrl: string, item: Notification) => {
-    // 1. Close the notification modal
-    setShowNotifications(false);
+  const navigateFromNotification = useCallback(
+    async (rawUrl: string, item: Notification) => {
+      if (!rawUrl) return;
 
-    // 2. Mark as read
+      let path = rawUrl;
+      if (rawUrl.startsWith('http://') || rawUrl.startsWith('https://')) {
+        const match = rawUrl.match(/^https?:\/\/[^/?#]+([^?#]*)/i);
+        path = match ? match[1] || '/' : rawUrl;
+      }
+
+      const lowerPath = path.toLowerCase();
+      const lowerSubject = (item.subject || '').toLowerCase();
+      const docType = (item.document_type || '').toLowerCase();
+      const currentRole = ((role as string) || '').toLowerCase();
+
+      // VentureLab deep-linking (works both inside VentureLab and from Student Portal)
+      if (lowerPath.includes('/venturelab') || docType === 'venture' || docType.includes('bmc')) {
+        let targetTab = 'Overview';
+        if (lowerPath.includes('/discovery')) targetTab = 'Discovery';
+        else if (lowerPath.includes('/canvas')) targetTab = 'Canvas';
+        else if (lowerPath.includes('/ventures')) targetTab = 'My Ventures';
+        else if (lowerPath.includes('/execution')) targetTab = 'Execution';
+        else if (lowerPath.includes('/team')) targetTab = 'Team';
+
+        const params: Record<string, any> = {};
+        if (item.document_type === 'Venture' && item.document_name) {
+          params.ventureId = item.document_name;
+          await AsyncStorage.setItem('activeVentureId', item.document_name).catch(() => {});
+        }
+
+        if (scope === 'venturelab') {
+          try {
+            navigation.navigate('ModuleTabs', { screen: targetTab, params });
+          } catch {
+            navigation.navigate(targetTab, params);
+          }
+        } else {
+          navigation.navigate('VentureLab', {
+            screen: 'ModuleTabs',
+            params: { screen: targetTab, params },
+          });
+        }
+        return;
+      }
+
+      // Check if it's an LMS course link
+      if (lowerPath.includes('/lms') || lowerPath.includes('/courses') || docType === 'course') {
+        navigation.navigate('WebLms', {
+          url: rawUrl || 'https://testwebstridenex.quantcloud.in/lms/courses?source=mobile',
+        });
+        return;
+      }
+
+      // STUDENT ROLE
+      if (currentRole === 'student') {
+        if (
+          lowerPath.includes('campus-drive') ||
+          lowerPath.includes('drives') ||
+          docType.includes('drive') ||
+          lowerSubject.includes('placement drive') ||
+          lowerSubject.includes('campus placement')
+        ) {
+          navigation.navigate('Campus Drives');
+          return;
+        }
+        if (lowerPath.includes('internship') || docType.includes('internship') || lowerSubject.includes('internship')) {
+          navigation.navigate('ModuleTabs', { screen: 'Internships' });
+          return;
+        }
+        if (lowerPath.includes('job') || docType.includes('job') || lowerSubject.includes('job')) {
+          navigation.navigate('ModuleTabs', { screen: 'Jobs' });
+          return;
+        }
+        if (lowerPath.includes('skill') || lowerPath.includes('ledger')) {
+          navigation.navigate('ModuleTabs', { screen: 'Skill Ledger' });
+          return;
+        }
+        if (lowerPath.includes('path')) {
+          navigation.navigate('Skill Path');
+          return;
+        }
+        if (lowerPath.includes('project') || docType.includes('project')) {
+          navigation.navigate('ModuleTabs', { screen: 'Projects' });
+          return;
+        }
+        if (lowerPath.includes('habit') || docType.includes('habit') || lowerSubject.includes('habit')) {
+          navigation.navigate('ModuleTabs', { screen: 'Habits' });
+          return;
+        }
+        if (lowerPath.includes('mentor')) {
+          navigation.navigate('Mentors');
+          return;
+        }
+        if (lowerPath.includes('community')) {
+          navigation.navigate('Community');
+          return;
+        }
+        if (lowerPath.includes('event')) {
+          navigation.navigate('Events');
+          return;
+        }
+        if (lowerPath.includes('short')) {
+          navigation.navigate('Shorts');
+          return;
+        }
+        if (lowerPath.includes('plan')) {
+          navigation.navigate('Plans');
+          return;
+        }
+        if (lowerPath.includes('resume')) {
+          navigation.navigate('Resume');
+          return;
+        }
+        if (lowerPath.includes('overview') || lowerPath.includes('dashboard')) {
+          navigation.navigate('ModuleTabs', { screen: 'Overview' });
+          return;
+        }
+      }
+
+      // COLLEGE ROLE
+      if (currentRole === 'college') {
+        if (
+          lowerPath.includes('campus-drive') ||
+          lowerPath.includes('drive') ||
+          docType.includes('drive') ||
+          lowerSubject.includes('drive')
+        ) {
+          let tabParam: 'drives' | 'tracker' | 'eligibility' | 'stats' = 'drives';
+          if (lowerPath.includes('tracker')) tabParam = 'tracker';
+          else if (lowerPath.includes('eligibility')) tabParam = 'eligibility';
+          else if (lowerPath.includes('stats')) tabParam = 'stats';
+          navigation.navigate('ModuleTabs', { screen: 'Campus Drives', params: { tab: tabParam } });
+          return;
+        }
+        if (lowerPath.includes('student') || lowerPath.includes('analytics')) {
+          navigation.navigate('ModuleTabs', { screen: 'Student Analytics' });
+          return;
+        }
+        if (lowerPath.includes('intervention')) {
+          navigation.navigate('ModuleTabs', { screen: 'Interventions' });
+          return;
+        }
+        if (lowerPath.includes('notice')) {
+          navigation.navigate('ModuleTabs', { screen: 'Notice Board' });
+          return;
+        }
+        if (lowerPath.includes('community')) {
+          navigation.navigate('Community');
+          return;
+        }
+        if (lowerPath.includes('plan')) {
+          navigation.navigate('Plans');
+          return;
+        }
+        if (lowerPath.includes('overview') || lowerPath.includes('dashboard')) {
+          navigation.navigate('ModuleTabs', { screen: 'Overview' });
+          return;
+        }
+      }
+
+      // INDUSTRY ROLE
+      if (currentRole === 'industry') {
+        if (lowerPath.includes('pipeline')) {
+          navigation.navigate('ModuleTabs', { screen: 'Pipeline' });
+          return;
+        }
+        if (lowerPath.includes('project')) {
+          navigation.navigate('ModuleTabs', { screen: 'Projects' });
+          return;
+        }
+        if (lowerPath.includes('internship')) {
+          navigation.navigate('ModuleTabs', { screen: 'Internships' });
+          return;
+        }
+        if (lowerPath.includes('job')) {
+          navigation.navigate('ModuleTabs', { screen: 'Job Profiles' });
+          return;
+        }
+        if (lowerPath.includes('company') || lowerPath.includes('profile')) {
+          navigation.navigate('Company Profile');
+          return;
+        }
+        if (lowerPath.includes('community')) {
+          navigation.navigate('Community');
+          return;
+        }
+        if (lowerPath.includes('settings')) {
+          navigation.navigate('Settings');
+          return;
+        }
+        if (lowerPath.includes('plan')) {
+          navigation.navigate('Plans');
+          return;
+        }
+        if (lowerPath.includes('overview') || lowerPath.includes('dashboard')) {
+          navigation.navigate('ModuleTabs', { screen: 'Overview' });
+          return;
+        }
+      }
+
+      // MENTOR ROLE
+      if (currentRole === 'mentor') {
+        if (lowerPath.includes('schedule')) {
+          navigation.navigate('ModuleTabs', { screen: 'Schedule' });
+          return;
+        }
+        if (lowerPath.includes('offering')) {
+          navigation.navigate('ModuleTabs', { screen: 'Offerings' });
+          return;
+        }
+        if (lowerPath.includes('request')) {
+          navigation.navigate('ModuleTabs', { screen: 'Requests' });
+          return;
+        }
+        if (lowerPath.includes('history') || lowerPath.includes('session')) {
+          navigation.navigate('ModuleTabs', { screen: 'Session History' });
+          return;
+        }
+        if (lowerPath.includes('payout')) {
+          navigation.navigate('Payouts & Commission');
+          return;
+        }
+        if (lowerPath.includes('community')) {
+          navigation.navigate('Community');
+          return;
+        }
+        if (lowerPath.includes('overview') || lowerPath.includes('dashboard')) {
+          navigation.navigate('ModuleTabs', { screen: 'Overview' });
+          return;
+        }
+      }
+
+      // Fallback: If external URL outside StrideNex domain
+      if (
+        (rawUrl.startsWith('http://') || rawUrl.startsWith('https://')) &&
+        !rawUrl.includes('quantcloud.in') &&
+        !rawUrl.includes('stridenex')
+      ) {
+        Linking.openURL(rawUrl).catch((err) => {
+          console.error('Error opening external notification link:', err);
+        });
+      }
+    },
+    [navigation, role, scope]
+  );
+
+  // Tapping an <a> inside raw HTML email_content
+  const handleHtmlLinkPress = (rawUrl: string, item: Notification) => {
+    setShowNotifications(false);
     if (item.read === 0) {
       handleMarkAsRead(item.name);
     }
+    navigateFromNotification(rawUrl, item);
+  };
 
-    let path = rawUrl || '';
-    try {
-      if (rawUrl.startsWith('http://') || rawUrl.startsWith('https://')) {
-        const parsed = new URL(rawUrl);
-        path = parsed.pathname;
-      }
-    } catch {
-      path = rawUrl || '';
+  // Card Click / Tap per spec:
+  // If unread -> mark_as_seen + decrement unread_count.
+  // If item.href is non-empty -> navigate. If "" -> just mark as read.
+  const handleNotificationCardPress = (item: Notification) => {
+    if (item.read === 0) {
+      handleMarkAsRead(item.name);
     }
-
-    const lowerPath = path.toLowerCase();
-    const lowerSubject = (item.subject || '').toLowerCase();
-    const docType = (item.document_type || '').toLowerCase();
-    const currentRole = (role as string || '').toLowerCase();
-
-    // Check if it's an LMS course link
-    if (lowerPath.includes('/lms') || lowerPath.includes('/courses') || docType === 'course') {
-      navigation.navigate('WebLms', { url: rawUrl || 'https://testwebstridenex.quantcloud.in/lms/courses?source=mobile' });
-      return;
-    }
-
-    // STUDENT ROLE
-    if (currentRole === 'student') {
-      if (
-        lowerPath.includes('campus-drive') ||
-        lowerPath.includes('drives') ||
-        docType.includes('drive') ||
-        lowerSubject.includes('placement drive') ||
-        lowerSubject.includes('campus placement')
-      ) {
-        navigation.navigate('Campus Drives');
-        return;
-      }
-      if (lowerPath.includes('internship') || docType.includes('internship') || lowerSubject.includes('internship')) {
-        navigation.navigate('ModuleTabs', { screen: 'Internships' });
-        return;
-      }
-      if (lowerPath.includes('job') || docType.includes('job') || lowerSubject.includes('job')) {
-        navigation.navigate('ModuleTabs', { screen: 'Jobs' });
-        return;
-      }
-      if (lowerPath.includes('skill') || lowerPath.includes('ledger')) {
-        navigation.navigate('ModuleTabs', { screen: 'Skill Ledger' });
-        return;
-      }
-      if (lowerPath.includes('path')) {
-        navigation.navigate('Skill Path');
-        return;
-      }
-      if (lowerPath.includes('project') || docType.includes('project')) {
-        navigation.navigate('ModuleTabs', { screen: 'Projects' });
-        return;
-      }
-      if (lowerPath.includes('habit') || docType.includes('habit') || lowerSubject.includes('habit')) {
-        navigation.navigate('ModuleTabs', { screen: 'Habits' });
-        return;
-      }
-      if (lowerPath.includes('mentor')) {
-        navigation.navigate('Mentors');
-        return;
-      }
-      if (lowerPath.includes('community')) {
-        navigation.navigate('Community');
-        return;
-      }
-      if (lowerPath.includes('event')) {
-        navigation.navigate('Events');
-        return;
-      }
-      if (lowerPath.includes('short')) {
-        navigation.navigate('Shorts');
-        return;
-      }
-      if (lowerPath.includes('plan')) {
-        navigation.navigate('Plans');
-        return;
-      }
-      if (lowerPath.includes('resume')) {
-        navigation.navigate('Resume');
-        return;
-      }
-      if (lowerPath.includes('overview') || lowerPath.includes('dashboard')) {
-        navigation.navigate('ModuleTabs', { screen: 'Overview' });
-        return;
-      }
-    }
-
-    // COLLEGE ROLE
-    if (currentRole === 'college') {
-      if (
-        lowerPath.includes('campus-drive') ||
-        lowerPath.includes('drive') ||
-        docType.includes('drive') ||
-        lowerSubject.includes('drive')
-      ) {
-        let tabParam: 'drives' | 'tracker' | 'eligibility' | 'stats' = 'drives';
-        if (lowerPath.includes('tracker')) tabParam = 'tracker';
-        else if (lowerPath.includes('eligibility')) tabParam = 'eligibility';
-        else if (lowerPath.includes('stats')) tabParam = 'stats';
-        navigation.navigate('ModuleTabs', { screen: 'Campus Drives', params: { tab: tabParam } });
-        return;
-      }
-      if (lowerPath.includes('student') || lowerPath.includes('analytics')) {
-        navigation.navigate('ModuleTabs', { screen: 'Student Analytics' });
-        return;
-      }
-      if (lowerPath.includes('intervention')) {
-        navigation.navigate('ModuleTabs', { screen: 'Interventions' });
-        return;
-      }
-      if (lowerPath.includes('notice')) {
-        navigation.navigate('ModuleTabs', { screen: 'Notice Board' });
-        return;
-      }
-      if (lowerPath.includes('community')) {
-        navigation.navigate('Community');
-        return;
-      }
-      if (lowerPath.includes('plan')) {
-        navigation.navigate('Plans');
-        return;
-      }
-      if (lowerPath.includes('overview') || lowerPath.includes('dashboard')) {
-        navigation.navigate('ModuleTabs', { screen: 'Overview' });
-        return;
-      }
-    }
-
-    // INDUSTRY ROLE
-    if (currentRole === 'industry') {
-      if (lowerPath.includes('pipeline')) {
-        navigation.navigate('ModuleTabs', { screen: 'Pipeline' });
-        return;
-      }
-      if (lowerPath.includes('project')) {
-        navigation.navigate('ModuleTabs', { screen: 'Projects' });
-        return;
-      }
-      if (lowerPath.includes('internship')) {
-        navigation.navigate('ModuleTabs', { screen: 'Internships' });
-        return;
-      }
-      if (lowerPath.includes('job')) {
-        navigation.navigate('ModuleTabs', { screen: 'Job Profiles' });
-        return;
-      }
-      if (lowerPath.includes('company') || lowerPath.includes('profile')) {
-        navigation.navigate('Company Profile');
-        return;
-      }
-      if (lowerPath.includes('community')) {
-        navigation.navigate('Community');
-        return;
-      }
-      if (lowerPath.includes('settings')) {
-        navigation.navigate('Settings');
-        return;
-      }
-      if (lowerPath.includes('plan')) {
-        navigation.navigate('Plans');
-        return;
-      }
-      if (lowerPath.includes('overview') || lowerPath.includes('dashboard')) {
-        navigation.navigate('ModuleTabs', { screen: 'Overview' });
-        return;
-      }
-    }
-
-    // MENTOR ROLE
-    if (currentRole === 'mentor') {
-      if (lowerPath.includes('schedule')) {
-        navigation.navigate('ModuleTabs', { screen: 'Schedule' });
-        return;
-      }
-      if (lowerPath.includes('offering')) {
-        navigation.navigate('ModuleTabs', { screen: 'Offerings' });
-        return;
-      }
-      if (lowerPath.includes('request')) {
-        navigation.navigate('ModuleTabs', { screen: 'Requests' });
-        return;
-      }
-      if (lowerPath.includes('history') || lowerPath.includes('session')) {
-        navigation.navigate('ModuleTabs', { screen: 'Session History' });
-        return;
-      }
-      if (lowerPath.includes('payout')) {
-        navigation.navigate('Payouts & Commission');
-        return;
-      }
-      if (lowerPath.includes('community')) {
-        navigation.navigate('Community');
-        return;
-      }
-      if (lowerPath.includes('overview') || lowerPath.includes('dashboard')) {
-        navigation.navigate('ModuleTabs', { screen: 'Overview' });
-        return;
-      }
-    }
-
-    // Fallback: If external URL outside StrideNex domain
-    if (rawUrl && (rawUrl.startsWith('http://') || rawUrl.startsWith('https://')) && !rawUrl.includes('quantcloud.in') && !rawUrl.includes('stridenex')) {
-      Linking.openURL(rawUrl).catch((err) => {
-        console.error('Error opening external notification link:', err);
-      });
+    const targetUrl = (item.href !== undefined ? item.href : item.link) ?? '';
+    if (targetUrl.trim()) {
+      setShowNotifications(false);
+      navigateFromNotification(targetUrl.trim(), item);
     }
   };
 
@@ -692,8 +862,10 @@ export const DashboardHeader = ({
     const cleanedMsg = !hasHtml ? cleanNotificationMessage(item.email_content) : "";
 
     return (
-      <Animated.View entering={FadeInRight.delay(index * 30)}>
-        <View
+      <Animated.View entering={FadeInRight.delay(Math.min(index, 10) * 25)}>
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => handleNotificationCardPress(item)}
           style={[styles.notificationItem, isUnread && styles.unreadItem]}
         >
           <View style={styles.notifIconBox}>
@@ -702,22 +874,17 @@ export const DashboardHeader = ({
 
           <View style={styles.notifContent}>
             <View style={styles.notifHeaderRow}>
-              <TouchableOpacity
-                style={{ flex: 1 }}
-                activeOpacity={0.7}
-                onPress={() => handleNotificationLinkPress('', item)}
+              <Text
+                style={[styles.notifTitle, isUnread && styles.unreadText, { flex: 1 }]}
+                numberOfLines={2}
               >
-                <Text
-                  style={[styles.notifTitle, isUnread && styles.unreadText]}
-                  numberOfLines={2}
-                >
-                  {item.subject || 'Notification'}
-                </Text>
-              </TouchableOpacity>
+                {item.subject || 'Notification'}
+              </Text>
               {isUnread && (
                 <TouchableOpacity
                   style={styles.itemCheckBtn}
-                  onPress={() => {
+                  onPress={(e) => {
+                    e.stopPropagation();
                     handleMarkAsRead(item.name);
                   }}
                   hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
@@ -731,17 +898,12 @@ export const DashboardHeader = ({
             {hasHtml ? (
               <NotificationHtmlView
                 html={item.email_content!}
-                onLinkPress={(url) => handleNotificationLinkPress(url, item)}
+                onLinkPress={(url) => handleHtmlLinkPress(url, item)}
               />
             ) : cleanedMsg ? (
-              <TouchableOpacity
-                activeOpacity={0.7}
-                onPress={() => handleNotificationLinkPress('', item)}
-              >
-                <Text style={styles.notifMsg}>
-                  {cleanedMsg}
-                </Text>
-              </TouchableOpacity>
+              <Text style={styles.notifMsg}>
+                {cleanedMsg}
+              </Text>
             ) : null}
 
             <View style={styles.notifFooter}>
@@ -750,7 +912,7 @@ export const DashboardHeader = ({
               {isUnread && <View style={styles.blueDot} />}
             </View>
           </View>
-        </View>
+        </TouchableOpacity>
       </Animated.View>
     );
   };
@@ -918,10 +1080,29 @@ export const DashboardHeader = ({
                 showsVerticalScrollIndicator={true}
                 nestedScrollEnabled={true}
                 style={styles.listContainer}
+                onEndReached={handleLoadMore}
+                onEndReachedThreshold={0.3}
+                ListFooterComponent={
+                  notifications.length < total ? (
+                    <View style={styles.loadMoreContainer}>
+                      {loadingMore ? (
+                        <ActivityIndicator size="small" color="#2563EB" />
+                      ) : (
+                        <TouchableOpacity
+                          style={styles.loadMoreBtn}
+                          onPress={handleLoadMore}
+                          activeOpacity={0.75}
+                        >
+                          <Text style={styles.loadMoreBtnText}>Load more</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  ) : null
+                }
                 refreshControl={
                   <RefreshControl
                     refreshing={refreshing}
-                    onRefresh={() => fetchNotifications(true)}
+                    onRefresh={() => fetchNotifications(true, unreadOnly)}
                     colors={['#2563EB']}
                   />
                 }
@@ -1107,8 +1288,26 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     backgroundColor: '#F8FAFC',
   },
+  loadMoreContainer: {
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadMoreBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 7,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#F8FAFC',
+  },
+  loadMoreBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#0F0FBD',
+  },
   listContainer: {
-    maxHeight: Math.min(SCREEN_HEIGHT * 0.72, 540),
+    maxHeight: Math.min(SCREEN_HEIGHT * 0.66, 500),
   },
   popoverList: {
     paddingVertical: 4,

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   View,
@@ -44,6 +44,10 @@ import {
   ApiVenture,
 } from '../../../api/venture.services';
 import { useToast } from '../../../context/ToastContext';
+import {
+  VentureSwitcherModal,
+  DropdownAnchor,
+} from '../../../components/venturelab/shared/VentureSwitcherModal';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -109,6 +113,22 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
   const [archivedCount, setArchivedCount] = useState<number>(0);
   const [activeVentureId, setActiveVentureId] = useState<string>('');
   const [showVenturePicker, setShowVenturePicker] = useState<boolean>(false);
+  const [dropdownAnchor, setDropdownAnchor] = useState<DropdownAnchor | null>(null);
+  const ventureTriggerRef = useRef<any>(null);
+
+  const openVenturePicker = () => {
+    if (ventureTriggerRef.current?.measureInWindow) {
+      ventureTriggerRef.current.measureInWindow(
+        (x: number, y: number, width: number, height: number) => {
+          setDropdownAnchor({ x, y, width, height });
+          setShowVenturePicker(true);
+        }
+      );
+    } else {
+      setDropdownAnchor(null);
+      setShowVenturePicker(true);
+    }
+  };
 
   // Metrics
   const [ideasCount, setIdeasCount] = useState<number>(0);
@@ -470,26 +490,28 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
 
             {/* Venture Pill Selector */}
             {activeVenture && (
-              <TouchableOpacity
-                style={styles.venturePill}
-                onPress={() => setShowVenturePicker(true)}
-                activeOpacity={0.8}
-              >
-                <View style={styles.ventureAvatar}>
-                  <Text style={styles.ventureAvatarText}>
-                    {activeVenture.name.trim().charAt(0).toUpperCase()}
+              <View ref={ventureTriggerRef} collapsable={false}>
+                <TouchableOpacity
+                  style={styles.venturePill}
+                  onPress={openVenturePicker}
+                  activeOpacity={0.8}
+                >
+                  <View style={styles.ventureAvatar}>
+                    <Text style={styles.ventureAvatarText}>
+                      {activeVenture.name.trim().charAt(0).toUpperCase()}
+                    </Text>
+                  </View>
+                  <Text style={styles.venturePillName} numberOfLines={1}>
+                    {activeVenture.name}
                   </Text>
-                </View>
-                <Text style={styles.venturePillName} numberOfLines={1}>
-                  {activeVenture.name}
-                </Text>
-                <View style={[styles.stageTag, { backgroundColor: getStageBadgeColors(activeVenture.stage).bg }]}>
-                  <Text style={[styles.stageTagText, { color: getStageBadgeColors(activeVenture.stage).text }]}>
-                    {activeVenture.stage}
-                  </Text>
-                </View>
-                <ChevronDown size={14} color="#64748B" />
-              </TouchableOpacity>
+                  <View style={[styles.stageTag, { backgroundColor: getStageBadgeColors(activeVenture.stage).bg }]}>
+                    <Text style={[styles.stageTagText, { color: getStageBadgeColors(activeVenture.stage).text }]}>
+                      {activeVenture.stage}
+                    </Text>
+                  </View>
+                  <ChevronDown size={14} color="#64748B" />
+                </TouchableOpacity>
+              </View>
             )}
           </View>
         </View>
@@ -833,53 +855,26 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
         </View>
       </ScrollView>
 
-      {/* Venture Switcher Modal */}
-      <Modal
+      <VentureSwitcherModal
         visible={showVenturePicker}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowVenturePicker(false)}
-      >
-        <TouchableOpacity
-          style={styles.pickerModalOverlay}
-          activeOpacity={1}
-          onPress={() => setShowVenturePicker(false)}
-        >
-          <View style={styles.pickerModalContent}>
-            <View style={styles.pickerModalHeader}>
-              <Text style={styles.pickerModalTitle}>Switch Venture</Text>
-              <TouchableOpacity onPress={() => setShowVenturePicker(false)}>
-                <X size={18} color="#64748B" />
-              </TouchableOpacity>
-            </View>
-            <ScrollView style={{ maxHeight: 280 }}>
-              {ventures.map((v) => (
-                <TouchableOpacity
-                  key={v.id}
-                  style={[
-                    styles.pickerVentureItem,
-                    v.id === activeVentureId && styles.pickerVentureItemActive,
-                  ]}
-                  onPress={() => handleSelectVenture(v)}
-                >
-                  <View style={styles.ventureAvatar}>
-                    <Text style={styles.ventureAvatarText}>
-                      {v.name.charAt(0).toUpperCase()}
-                    </Text>
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.pickerItemName}>{v.name}</Text>
-                    <Text style={styles.pickerItemStage}>{v.stage}</Text>
-                  </View>
-                  {v.id === activeVentureId && (
-                    <Check size={16} color="#0F0FBD" strokeWidth={2.5} />
-                  )}
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-          </View>
-        </TouchableOpacity>
-      </Modal>
+        anchor={dropdownAnchor}
+        ventures={ventures.map((v) => ({
+          id: v.id,
+          name: v.name,
+          stage: v.stage,
+          sector: v.sector,
+          archived: v.archived,
+        }))}
+        activeVentureId={activeVentureId}
+        onClose={() => setShowVenturePicker(false)}
+        onSelect={(item) => {
+          const found = ventures.find((v) => v.id === item.id);
+          if (found) {
+            handleSelectVenture(found);
+          }
+        }}
+        onCreateNew={() => setShowCreateModal(true)}
+      />
 
       {/* Create Venture Modal */}
       <Modal

@@ -63,6 +63,11 @@ import {
   type ActiveCanvasData,
 } from '../../../api/canvas.services';
 import { generateBmcPdfBase64 } from '../../../utils/bmcPdfGenerator';
+import {
+  VentureSwitcherModal,
+  QuickCreateVentureModal,
+  DropdownAnchor,
+} from '../../../components/venturelab/shared/VentureSwitcherModal';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -358,6 +363,21 @@ export const BusinessModelCanvasScreen = () => {
   const [ventures, setVentures] = useState<ApiVenture[]>([]);
   const [activeVenture, setActiveVenture] = useState<ApiVenture | null>(null);
   const [showVenturePicker, setShowVenturePicker] = useState(false);
+  const [dropdownAnchor, setDropdownAnchor] = useState<DropdownAnchor | null>(null);
+  const [showCreateVenture, setShowCreateVenture] = useState(false);
+  const ventureTriggerRef = useRef<View>(null);
+
+  const openVenturePicker = () => {
+    if (ventureTriggerRef.current) {
+      ventureTriggerRef.current.measureInWindow((x, y, width, height) => {
+        setDropdownAnchor({ x, y, width, height });
+        setShowVenturePicker(true);
+      });
+    } else {
+      setDropdownAnchor(null);
+      setShowVenturePicker(true);
+    }
+  };
 
   // Active Canvas State
   const [canvasData, setCanvasData] = useState<ActiveCanvasData | null>(null);
@@ -928,16 +948,18 @@ export const BusinessModelCanvasScreen = () => {
               </View>
 
               {/* Venture Selector Trigger */}
-              <TouchableOpacity
-                style={styles.venturePickerBtn}
-                onPress={() => setShowVenturePicker(!showVenturePicker)}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.ventureTitle}>
-                  {activeVenture?.venture_name || activeVenture?.name || 'My Venture'}
-                </Text>
-                <ChevronDown size={18} color="#475569" style={{ marginLeft: 6 }} />
-              </TouchableOpacity>
+              <View ref={ventureTriggerRef} collapsable={false} style={{ alignSelf: 'flex-start' }}>
+                <TouchableOpacity
+                  style={styles.venturePickerBtn}
+                  onPress={openVenturePicker}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.ventureTitle}>
+                    {activeVenture?.venture_name || activeVenture?.name || 'My Venture'}
+                  </Text>
+                  <ChevronDown size={18} color="#475569" style={{ marginLeft: 6 }} />
+                </TouchableOpacity>
+              </View>
 
               {/* Stage and Status Badges */}
               <View style={styles.badgeRow}>
@@ -952,48 +974,6 @@ export const BusinessModelCanvasScreen = () => {
                   </View>
                 )}
               </View>
-
-              {/* Venture Selection Dropdown — directly under the venture name */}
-              {showVenturePicker && (
-                <View style={styles.inlineVentureDropdown}>
-                  <View style={styles.pickerDropdownHeaderRow}>
-                    <Text style={styles.pickerDropdownHeader}>Switch Venture</Text>
-                    <TouchableOpacity
-                      onPress={() => setShowVenturePicker(false)}
-                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                    >
-                      <X size={15} color="#64748B" />
-                    </TouchableOpacity>
-                  </View>
-                  {ventures.map((v) => (
-                    <TouchableOpacity
-                      key={v.name}
-                      style={[
-                        styles.pickerItem,
-                        activeVenture?.name === v.name && styles.pickerItemSelected,
-                      ]}
-                      onPress={() => handleSelectVenture(v)}
-                    >
-                      <View style={{ flex: 1 }}>
-                        <Text
-                          style={[
-                            styles.pickerItemText,
-                            activeVenture?.name === v.name && styles.pickerItemTextSelected,
-                          ]}
-                        >
-                          {v.venture_name || v.name}
-                        </Text>
-                        {v.tagline && (
-                          <Text style={styles.pickerItemSub} numberOfLines={1}>
-                            {v.tagline}
-                          </Text>
-                        )}
-                      </View>
-                      {activeVenture?.name === v.name && <Check size={16} color="#0F0FBD" />}
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              )}
 
               {activeVenture?.tagline && (
                 <Text style={styles.ventureTagline} numberOfLines={2}>
@@ -1905,6 +1885,48 @@ export const BusinessModelCanvasScreen = () => {
           </View>
         </View>
       </Modal>
+
+      <VentureSwitcherModal
+        visible={showVenturePicker}
+        anchor={dropdownAnchor}
+        ventures={ventures.map((v) => ({
+          id: v.name,
+          name: v.venture_name || v.name,
+          stage: v.stage,
+          sector: v.industry_sector,
+          archived: v.status === 'Archived',
+          raw: v,
+        }))}
+        activeVentureId={activeVenture?.name || ''}
+        onClose={() => setShowVenturePicker(false)}
+        onSelect={(item) => {
+          if (item.raw) {
+            handleSelectVenture(item.raw as ApiVenture);
+          }
+        }}
+        onCreateNew={() => setShowCreateVenture(true)}
+      />
+
+      <QuickCreateVentureModal
+        visible={showCreateVenture}
+        onClose={() => setShowCreateVenture(false)}
+        onCreated={(created) => {
+          setVentures((prev) => [created, ...prev.filter((v) => v.name !== created.name)]);
+          setActiveVenture(created);
+          const parent = navigation.getParent?.();
+          if (parent) {
+            parent.navigate('ModuleTabs', {
+              screen: 'Discovery',
+              params: { ventureId: created.name, ventureName: created.venture_name || created.name },
+            });
+          } else {
+            navigation.navigate('Discovery', {
+              ventureId: created.name,
+              ventureName: created.venture_name || created.name,
+            });
+          }
+        }}
+      />
     </SafeAreaView>
   );
 };
