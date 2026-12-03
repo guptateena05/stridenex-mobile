@@ -489,13 +489,27 @@ export const BusinessModelCanvasScreen = () => {
 
       if (targetId) {
         await loadCanvasForVenture(targetId);
+        if (route?.params?.triggerReveal) {
+          navigation.setParams?.({ triggerReveal: false });
+          if (revealTimer.current) clearInterval(revealTimer.current);
+          setRevealCount(0);
+          let n = 0;
+          revealTimer.current = setInterval(() => {
+            n += 1;
+            setRevealCount(n);
+            if (n >= BMC_STORY_ORDER.length) {
+              if (revealTimer.current) clearInterval(revealTimer.current);
+              setTimeout(() => setRevealCount(null), 450);
+            }
+          }, 260);
+        }
       }
     } catch (err) {
       console.warn('Error initializing Canvas screen:', err);
     } finally {
       isFetchingRef.current = false;
     }
-  }, [route?.params?.ventureId, loadCanvasForVenture]);
+  }, [route?.params?.ventureId, route?.params?.triggerReveal, navigation, loadCanvasForVenture]);
 
   useFocusEffect(
     useCallback(() => {

@@ -39,7 +39,7 @@ import {
 } from 'lucide-react-native';
 import { typography } from '@/theme/typography';
 import { useToast } from '@/context/ToastContext';
-import { getVentures, type ApiVenture } from '@/api/venture.services';
+import { getVentureDetails, getVentures, type ApiVenture } from '@/api/venture.services';
 import {
   executionService,
   TASK_STATUSES,
@@ -283,14 +283,16 @@ export const ExecutionHubScreen = () => {
       );
       setPickerOpen(false);
       setFilter(null);
-      // Pick up the venture's saved archetype and active template
-      getVentures()
-        .then((list) => {
-          if (Array.isArray(list) && list.length > 0) {
-            setVentures(list);
-            const updated = list.find((v) => v.name === activeVenture.name);
-            if (updated) setActiveVenture(updated);
+      // Pick up the venture's saved archetype and active template via get_venture_details
+      getVentureDetails(activeVenture.name)
+        .then((details) => {
+          if (!details || !details.name) return;
+          if (activeVentureIdRef.current === details.name) {
+            setActiveVenture((prev) => (prev ? { ...prev, ...details } : details));
           }
+          setVentures((prev) =>
+            prev.map((v) => (v.name === details.name ? { ...v, ...details } : v))
+          );
         })
         .catch(() => {});
     } catch (e) {

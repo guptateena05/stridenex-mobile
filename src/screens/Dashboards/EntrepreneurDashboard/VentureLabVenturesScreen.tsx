@@ -23,7 +23,6 @@ import {
   X,
   Check,
   ChevronDown,
-  ChevronLeft,
   Pencil,
   Archive,
   ArchiveRestore,
@@ -415,6 +414,7 @@ export const VentureLabVenturesScreen = () => {
                 ...prev,
                 name: details.venture_name || details.name || prev.name,
                 sector: details.industry_sector || prev.sector,
+                archetype: details.archetype !== undefined ? details.archetype : prev.archetype,
                 stage: details.stage || prev.stage,
                 description: details.tagline || prev.description,
                 progress: Math.round(Number(details.overall_progress ?? prev.progress)),
@@ -659,41 +659,12 @@ export const VentureLabVenturesScreen = () => {
       }
     } catch (err: any) {
       console.error("Create venture error:", err);
-      // Fallback optimistic creation
-      const fallbackId = `VEN-${Date.now()}`;
-      const created: VentureItem = {
-        id: fallbackId,
-        name,
-        sector,
-        stage: 'Discovery',
-        progress: 0,
-        updatedTime: 'just now',
-        description: desc || 'A new startup venture in Discovery stage.',
-        team: ['AK'],
-        archived: false,
-      };
-      setVentures((prev) => [created, ...prev]);
-      setActiveVentureId(fallbackId);
-      await AsyncStorage.setItem('activeVentureId', fallbackId);
-      await AsyncStorage.setItem('activeVentureName', name);
-      setShowCreateModal(false);
-      setFormName('');
-      setFormDesc('');
-      showToast(`Venture "${name}" created successfully`, 'success');
-
-      // Redirect user directly to Idea Discovery ONLY when newly created
-      const parent = navigation.getParent();
-      if (parent) {
-        parent.navigate('ModuleTabs', {
-          screen: 'Discovery',
-          params: { ventureId: fallbackId, ventureName: name },
-        });
-      } else {
-        navigation.navigate('Discovery', {
-          ventureId: fallbackId,
-          ventureName: name,
-        });
-      }
+      const msg =
+        err?.response?.data?.message?.message ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Could not create venture. Please try again.';
+      showToast(typeof msg === 'string' ? msg : 'Could not create venture. Please try again.', 'error');
     } finally {
       setSubmitting(false);
     }
@@ -713,23 +684,8 @@ export const VentureLabVenturesScreen = () => {
           />
         }
       >
-        {/* Top Breadcrumb & Active Venture Selector matching Web */}
+        {/* Top Breadcrumb */}
         <View style={styles.topBar}>
-          <TouchableOpacity
-            style={styles.backBtn}
-            onPress={() => {
-              const parent = navigation.getParent();
-              if (parent) {
-                parent.navigate('ModuleTabs');
-              } else {
-                navigation.navigate('ModuleTabs');
-              }
-            }}
-          >
-            <ChevronLeft size={16} color="#0F172A" />
-            <Text style={styles.backBtnText}>Back to StrideNex</Text>
-          </TouchableOpacity>
-
           <View style={styles.breadcrumbPath}>
             <Text style={styles.breadcrumbMuted}>StrideNex / VentureLab / </Text>
             <Text style={styles.breadcrumbActive}>My Ventures</Text>
@@ -1538,17 +1494,6 @@ const styles = StyleSheet.create({
   },
   topBar: {
     marginBottom: 14,
-  },
-  backBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginBottom: 6,
-  },
-  backBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#0F172A',
   },
   breadcrumbPath: {
     flexDirection: 'row',

@@ -31,7 +31,6 @@ import {
   Wrench,
   Handshake,
   Receipt,
-  ChevronLeft,
   ChevronDown,
   ChevronRight,
   Plus,
@@ -527,8 +526,6 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
   const [currentVentureId, setCurrentVentureId] = useState<string>('');
   const [currentVentureName, setCurrentVentureName] = useState<string>('Test');
   const [currentVentureStage, setCurrentVentureStage] = useState<string>('Story');
-  const [currentVentureTagline, setCurrentVentureTagline] = useState<string>('');
-  const [currentVentureSector, setCurrentVentureSector] = useState<string>('');
   const [showVenturePicker, setShowVenturePicker] = useState<boolean>(false);
   const [dropdownAnchor, setDropdownAnchor] = useState<DropdownAnchor | null>(null);
   const [showCreateVenture, setShowCreateVenture] = useState<boolean>(false);
@@ -597,8 +594,6 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
       const details = await getVentureDetails(activeId);
       if (details) {
         if (details.venture_name) setCurrentVentureName(details.venture_name);
-        if (details.tagline) setCurrentVentureTagline(details.tagline);
-        if (details.industry_sector) setCurrentVentureSector(details.industry_sector);
         if (details.stage) setCurrentVentureStage(details.stage);
 
         const rows = Array.isArray(details.story_answers) ? details.story_answers : [];
@@ -606,8 +601,8 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
           chapters && chapters.length > 0
             ? chapters
             : storyChaptersRef.current.length > 0
-            ? storyChaptersRef.current
-            : DEFAULT_STORY_CHAPTERS;
+              ? storyChaptersRef.current
+              : DEFAULT_STORY_CHAPTERS;
         const initialDrafts = draftsFrom(chList, rows);
         setChapterDrafts(initialDrafts);
       }
@@ -646,8 +641,6 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
         setCurrentVentureId(targetId);
         setCurrentVentureName(targetName);
         setCurrentVentureStage(matched.stage || 'Story');
-        if (matched.tagline) setCurrentVentureTagline(matched.tagline);
-        if (matched.industry_sector) setCurrentVentureSector(matched.industry_sector);
         await AsyncStorage.setItem('activeVentureId', targetId);
         await AsyncStorage.setItem('activeVentureName', targetName);
       } else if (targetId) {
@@ -678,8 +671,6 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
     setCurrentVentureId(venture.name);
     setCurrentVentureName(venture.venture_name || venture.name);
     setCurrentVentureStage(venture.stage || 'Story');
-    if (venture.tagline) setCurrentVentureTagline(venture.tagline);
-    if (venture.industry_sector) setCurrentVentureSector(venture.industry_sector);
     await AsyncStorage.setItem('activeVentureId', venture.name);
     await AsyncStorage.setItem('activeVentureName', venture.venture_name || venture.name);
 
@@ -774,28 +765,15 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
     return answers;
   };
 
-  // Save current step answer to backend via update_venture matching web
+  // Save current step answer to backend via update_venture matching Web discoveryStory.services.ts
   const saveStepAnswerToBackend = async (stepNum?: number) => {
     if (!currentVentureId) return;
     try {
       const answers = buildStoryAnswers();
       if (answers.length === 0) return;
 
-      const progress = Math.min(
-        100,
-        Math.round((completedChaptersCount / (totalChapters || 1)) * 100)
-      );
-
       const res = await updateVenture({
         name: currentVentureId,
-        venture_name: currentVentureName,
-        tagline: currentVentureTagline || null,
-        stage: 'Story',
-        status: 'Active',
-        industry_sector: currentVentureSector || null,
-        overall_progress: progress,
-        active_canvas: '',
-        active_template: '',
         story_answers: answers,
       });
 
@@ -866,7 +844,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
     Alert.alert('Info', 'Discovery data is loaded dynamically from your venture story chapters.');
   };
 
-  // Build canvas & finalize story answers via update_venture and create_bmc_canvas
+  // Build canvas & finalize story answers matching Web DiscoveryView.tsx
   const handleBuildCanvas = async () => {
     if (!currentVentureId) {
       Alert.alert('No Venture', 'Please select a venture before building canvas.');
@@ -876,49 +854,27 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
     try {
       setSubmittingCanvas(true);
 
-      // 1. Prepare all story answers
-      const allStoryAnswers = buildStoryAnswers();
-
-      // 2. Call update_venture with all story_answers on the last step
-      try {
-        await updateVenture({
-          name: currentVentureId,
-          venture_name: currentVentureName,
-          tagline: currentVentureTagline || null,
-          stage: 'Story',
-          status: 'Active',
-          industry_sector: currentVentureSector || null,
-          overall_progress: 100,
-          active_canvas: '',
-          active_template: '',
-          story_answers: allStoryAnswers,
-        });
-      } catch (updateErr) {
-        console.warn('Update venture story answers error:', updateErr);
-      }
-
-      // 3. Build canvas items for create_bmc_canvas
-      const canvasItems: CanvasPayloadItem[] = [];
-
+      // 1. Build canvas items from story chapters (matching Web DiscoveryView.tsx)
       let itemIndex = 0;
-      Object.entries(blocksData).forEach(([blockId, items]) => {
-        const fullBlockName = BLOCK_ID_TO_FULL_NAME[blockId as BmcBlockId] || blockId;
-        items.forEach((itemText) => {
-          if (itemText && itemText.trim()) {
-            canvasItems.push({
-              block_name: fullBlockName, // Matches Frappe Venture BMC Item doctype field
-              bmc_block: fullBlockName,  // Included for compatibility
-              item_text: itemText.trim(),
-              description: itemText.trim(),
-              is_assumption: 1,
-              source_type: 'Story_Builder',
-              order_index: itemIndex++,
-            });
-          }
-        });
+      const canvasItems: CanvasPayloadItem[] = storyChapters.flatMap((ch) => {
+        const blockName =
+          ch.mapped_bmc_block ||
+          BLOCK_ID_TO_FULL_NAME[mapBmcBlockNameToId(ch.mapped_bmc_block)];
+        return (chapterDrafts[ch.name]?.points || [])
+          .map((p) => p.trim())
+          .filter(Boolean)
+          .map((point) => ({
+            block_name: blockName,
+            bmc_block: blockName,
+            item_text: point,
+            description: 'Generated from Idea Discovery',
+            is_assumption: 1,
+            source_type: 'Story_Builder',
+            order_index: itemIndex++,
+          }));
       });
 
-      // 4. Call create_bmc_canvas
+      // 2. Call create_bmc_canvas FIRST matching Web DiscoveryView
       const canvasPayload: CreateBmcCanvasPayload = {
         venture: currentVentureId,
         is_active: 1,
@@ -926,9 +882,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
       };
 
       const canvasRes = await createBmcCanvas(canvasPayload);
-      console.log('BMC Canvas response:', canvasRes);
 
-      // Extract canvas_name matching Frappe response structure
       const newCanvasName =
         canvasRes?.canvas_name ||
         canvasRes?.data?.canvas_name ||
@@ -937,89 +891,64 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
         canvasRes?.data?.name ||
         `BMC-${currentVentureId}-V1`;
 
-      if (newCanvasName) {
+      // 3. Save latest story answers (synced_to_canvas = 1). Canvas already exists so failure here is non-fatal.
+      const allStoryAnswers = buildStoryAnswers();
+      if (allStoryAnswers.length > 0) {
         try {
           await updateVenture({
             name: currentVentureId,
-            active_canvas: newCanvasName,
-            stage: 'Canvas',
+            story_answers: allStoryAnswers,
           });
-          await AsyncStorage.setItem('activeCanvasName', newCanvasName);
-        } catch (linkErr) {
-          console.warn('Error linking canvas to venture:', linkErr);
+        } catch (updateErr: any) {
+          showToast(
+            `Canvas created, but your answers weren’t saved: ${updateErr?.message || 'Error'}`,
+            'error'
+          );
         }
       }
 
-      // Persist canvas response in storage for BusinessModelCanvasScreen
+      if (newCanvasName) {
+        await AsyncStorage.setItem('activeCanvasName', newCanvasName).catch(() => { });
+      }
+
       try {
         await AsyncStorage.setItem(
           `@stridenex_active_canvas_${currentVentureId}`,
           JSON.stringify(canvasRes)
         );
-      } catch { }
+      } catch {
+        /* ignore */
+      }
 
-      showToast(`Canvas "${newCanvasName}" created successfully!`, 'success');
+      showToast('Business Model Canvas generated successfully!', 'success');
+      setWizardOpen(false);
 
-      Alert.alert(
-        'Canvas Created!',
-        `Your Business Model Canvas (${newCanvasName}) has been created successfully from your story answers.`,
-        [
-          {
-            text: 'View Canvas',
-            onPress: () => {
-              setWizardOpen(false);
-              const parent = navigation.getParent();
-              if (parent) {
-                parent.navigate('ModuleTabs', {
-                  screen: 'Canvas',
-                  params: {
-                    ventureId: currentVentureId,
-                    ventureName: currentVentureName,
-                    canvasName: newCanvasName,
-                    canvasData: canvasRes,
-                  },
-                });
-              } else {
-                navigation.navigate('Canvas', {
-                  ventureId: currentVentureId,
-                  ventureName: currentVentureName,
-                  canvasName: newCanvasName,
-                  canvasData: canvasRes,
-                });
-              }
-            },
+      const parent = navigation.getParent();
+      if (parent) {
+        parent.navigate('ModuleTabs', {
+          screen: 'Canvas',
+          params: {
+            ventureId: currentVentureId,
+            ventureName: currentVentureName,
+            canvasName: newCanvasName,
+            triggerReveal: true,
           },
-        ]
-      );
+        });
+      } else {
+        navigation.navigate('Canvas', {
+          ventureId: currentVentureId,
+          ventureName: currentVentureName,
+          canvasName: newCanvasName,
+          triggerReveal: true,
+        });
+      }
     } catch (err: any) {
-      console.error('Error creating BMC canvas:', err);
-      Alert.alert(
-        'Notice',
-        'Story answers saved. Proceeding to Business Model Canvas.',
-        [
-          {
-            text: 'Continue',
-            onPress: () => {
-              setWizardOpen(false);
-              const parent = navigation.getParent();
-              if (parent) {
-                parent.navigate('ModuleTabs', {
-                  screen: 'Canvas',
-                  params: {
-                    ventureId: currentVentureId,
-                    ventureName: currentVentureName,
-                  },
-                });
-              } else {
-                navigation.navigate('Canvas', {
-                  ventureId: currentVentureId,
-                  ventureName: currentVentureName,
-                });
-              }
-            },
-          },
-        ]
-      );
+      const msg =
+        err?.response?.data?.message?.message ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Please try again.';
+      showToast(`Couldn’t generate the canvas: ${msg}`, 'error');
     } finally {
       setSubmittingCanvas(false);
     }
@@ -1039,23 +968,8 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
         contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 90 }]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Top Breadcrumb & Venture Switcher matching Web */}
+        {/* Top Breadcrumb & Venture Switcher */}
         <View style={styles.breadcrumbBar}>
-          <TouchableOpacity
-            style={styles.backBtn}
-            onPress={() => {
-              const parent = navigation.getParent();
-              if (parent) {
-                parent.navigate('ModuleTabs', { screen: 'My Ventures' });
-              } else {
-                navigation.goBack();
-              }
-            }}
-          >
-            <ChevronLeft size={16} color="#0F172A" />
-            <Text style={styles.backBtnText}>Back to StrideNex</Text>
-          </TouchableOpacity>
-
           <View style={styles.breadcrumbRightRow}>
             <Text style={styles.breadcrumbPathText}>
               StrideNex / VentureLab / <Text style={styles.breadcrumbActiveText}>Idea Discovery</Text>
@@ -1118,502 +1032,502 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
           </View>
         ) : (
           <View style={styles.cardsContainer}>
-          {/* Card 1: Your guided path */}
-          <View style={styles.card}>
-            <View style={styles.cardHeaderRow}>
-              <Text style={styles.cardTitle}>Your guided path</Text>
-              <View style={styles.clarityPill}>
-                <Text style={styles.clarityPillText}>{clarity}% clarity</Text>
-              </View>
-            </View>
-            <Text style={styles.cardSubtitle}>
-              {storyChapters.length > 0
-                ? `${storyChapters.length} short chapters take you through your venture story to a complete canvas.`
-                : 'Short chapters take you through your venture story to a complete canvas.'}
-            </Text>
-
-            <View style={styles.stepsList}>
-              {storyChapters.map((ch, idx) => {
-                const s = idx + 1;
-                const chapterPoints = chapterDrafts[ch.name]?.points || [];
-                const count = chapterPoints.length;
-                const done = count > 0;
-                const isCurrent = s === reach && !done;
-                const locked = s > reach;
-
-                return (
-                  <TouchableOpacity
-                    key={ch.name || s}
-                    style={[styles.stepRow, locked && styles.stepRowDisabled]}
-                    disabled={locked}
-                    onPress={() => openAt(s)}
-                    activeOpacity={0.7}
-                  >
-                    <View
-                      style={[
-                        styles.stepCircle,
-                        done
-                          ? styles.stepCircleDone
-                          : isCurrent
-                            ? styles.stepCircleCurrent
-                            : styles.stepCircleLocked,
-                      ]}
-                    >
-                      {done ? (
-                        <Check size={14} color="#FFFFFF" strokeWidth={3} />
-                      ) : (
-                        <Text
-                          style={[
-                            styles.stepCircleNum,
-                            isCurrent && styles.stepCircleNumCurrent,
-                          ]}
-                        >
-                          {ch.chapter_number || s}
-                        </Text>
-                      )}
-                    </View>
-
-                    <View style={{ flex: 1, marginRight: 8 }}>
-                      <Text style={styles.stepTitleText} numberOfLines={1}>
-                        <Text style={styles.stepTitleBold}>
-                          Step {ch.chapter_number || s}
-                        </Text>{' '}
-                        · {ch.title}
-                      </Text>
-                    </View>
-
-                    {count > 0 && <Text style={styles.stepCountText}>{count}</Text>}
-                  </TouchableOpacity>
-                );
-              })}
-
-              {/* Finish · The Full Story */}
-              {(() => {
-                const finishStep = totalChapters + 1;
-                const allDone = completedChaptersCount === totalChapters && totalChapters > 0;
-                const isCurrent = reach === finishStep;
-                const locked = reach < finishStep;
-
-                return (
-                  <TouchableOpacity
-                    key="finish"
-                    style={[styles.stepRow, locked && styles.stepRowDisabled]}
-                    disabled={locked}
-                    onPress={() => openAt(finishStep)}
-                    activeOpacity={0.7}
-                  >
-                    <View
-                      style={[
-                        styles.stepCircle,
-                        allDone
-                          ? styles.stepCircleDone
-                          : isCurrent
-                            ? styles.stepCircleCurrent
-                            : styles.stepCircleLocked,
-                      ]}
-                    >
-                      {allDone ? (
-                        <Check size={14} color="#FFFFFF" strokeWidth={3} />
-                      ) : (
-                        <Text
-                          style={[
-                            styles.stepCircleNum,
-                            isCurrent && styles.stepCircleNumCurrent,
-                          ]}
-                        >
-                          {finishStep}
-                        </Text>
-                      )}
-                    </View>
-
-                    <View style={{ flex: 1, marginRight: 8 }}>
-                      <Text style={styles.stepTitleText} numberOfLines={1}>
-                        <Text style={styles.stepTitleBold}>Finish</Text> · The Full Story
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-                );
-              })()}
-            </View>
-          </View>
-
-          {/* Card 2: Your canvas is unfolding */}
-          <View style={styles.card}>
-            <View style={styles.cardHeaderRow}>
-              <View style={styles.titleWithIconRow}>
-                <Sparkles size={18} color="#FF6B00" />
-                <Text style={styles.cardTitle}>Your canvas is unfolding</Text>
-              </View>
-            </View>
-            <Text style={styles.cardSubtitle}>
-              Each answer lights up a block of your business model.
-            </Text>
-
-            {/* Osterwalder Mini Grid (10-column layout) */}
-            <View style={styles.miniBmcGridContainer}>
-              {/* Top 5 columns */}
-              <View style={styles.miniBmcTopRow}>
-                {/* Col 1: Key Partners (kp) */}
-                <TouchableOpacity
-                  style={[
-                    styles.miniBmcCell,
-                    blocksData.kp.length > 0
-                      ? { backgroundColor: BMC_ACCENTS.kp.soft }
-                      : styles.miniBmcCellUnlit,
-                  ]}
-                  onPress={() => {
-                    const idx = storyChapters.findIndex(
-                      (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'kp'
-                    );
-                    openAt(idx >= 0 ? idx + 1 : 1);
-                  }}
-                  activeOpacity={0.8}
-                >
-                  <Handshake
-                    size={14}
-                    color={blocksData.kp.length > 0 ? '#FFFFFF' : '#64748B'}
-                    opacity={blocksData.kp.length > 0 ? 1 : 0.6}
-                  />
-                  <View style={styles.miniBmcCellBottom}>
-                    <Text
-                      style={[
-                        styles.miniBmcCellName,
-                        blocksData.kp.length > 0 && styles.miniBmcCellNameLit,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      Partners
-                    </Text>
-                    {blocksData.kp.length > 0 && (
-                      <Text style={styles.miniBmcCellCount}>{blocksData.kp.length}</Text>
-                    )}
-                  </View>
-                </TouchableOpacity>
-
-                {/* Col 2: Activities (ka) top, Resources (kr) bottom */}
-                <View style={styles.miniBmcColSplit}>
-                  <TouchableOpacity
-                    style={[
-                      styles.miniBmcCell,
-                      blocksData.ka.length > 0
-                        ? { backgroundColor: BMC_ACCENTS.ka.soft }
-                        : styles.miniBmcCellUnlit,
-                    ]}
-                    onPress={() => {
-                      const idx = storyChapters.findIndex(
-                        (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'ka'
-                      );
-                      openAt(idx >= 0 ? idx + 1 : 1);
-                    }}
-                    activeOpacity={0.8}
-                  >
-                    <Wrench
-                      size={14}
-                      color={blocksData.ka.length > 0 ? '#FFFFFF' : '#64748B'}
-                      opacity={blocksData.ka.length > 0 ? 1 : 0.6}
-                    />
-                    <View style={styles.miniBmcCellBottom}>
-                      <Text
-                        style={[
-                          styles.miniBmcCellName,
-                          blocksData.ka.length > 0 && styles.miniBmcCellNameLit,
-                        ]}
-                        numberOfLines={1}
-                      >
-                        Activities
-                      </Text>
-                      {blocksData.ka.length > 0 && (
-                        <Text style={styles.miniBmcCellCount}>{blocksData.ka.length}</Text>
-                      )}
-                    </View>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[
-                      styles.miniBmcCell,
-                      blocksData.kr.length > 0
-                        ? { backgroundColor: BMC_ACCENTS.kr.soft }
-                        : styles.miniBmcCellUnlit,
-                    ]}
-                    onPress={() => {
-                      const idx = storyChapters.findIndex(
-                        (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'kr'
-                      );
-                      openAt(idx >= 0 ? idx + 1 : 1);
-                    }}
-                    activeOpacity={0.8}
-                  >
-                    <Boxes
-                      size={14}
-                      color={blocksData.kr.length > 0 ? '#FFFFFF' : '#64748B'}
-                      opacity={blocksData.kr.length > 0 ? 1 : 0.6}
-                    />
-                    <View style={styles.miniBmcCellBottom}>
-                      <Text
-                        style={[
-                          styles.miniBmcCellName,
-                          blocksData.kr.length > 0 && styles.miniBmcCellNameLit,
-                        ]}
-                        numberOfLines={1}
-                      >
-                        Resources
-                      </Text>
-                      {blocksData.kr.length > 0 && (
-                        <Text style={styles.miniBmcCellCount}>{blocksData.kr.length}</Text>
-                      )}
-                    </View>
-                  </TouchableOpacity>
+            {/* Card 1: Your guided path */}
+            <View style={styles.card}>
+              <View style={styles.cardHeaderRow}>
+                <Text style={styles.cardTitle}>Your guided path</Text>
+                <View style={styles.clarityPill}>
+                  <Text style={styles.clarityPillText}>{clarity}% clarity</Text>
                 </View>
-
-                {/* Col 3: Value Propositions (vp) */}
-                <TouchableOpacity
-                  style={[
-                    styles.miniBmcCell,
-                    blocksData.vp.length > 0
-                      ? { backgroundColor: BMC_ACCENTS.vp.soft }
-                      : styles.miniBmcCellUnlit,
-                  ]}
-                  onPress={() => {
-                    const idx = storyChapters.findIndex(
-                      (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'vp'
-                    );
-                    openAt(idx >= 0 ? idx + 1 : 1);
-                  }}
-                  activeOpacity={0.8}
-                >
-                  <Gift
-                    size={14}
-                    color={blocksData.vp.length > 0 ? '#FFFFFF' : '#64748B'}
-                    opacity={blocksData.vp.length > 0 ? 1 : 0.6}
-                  />
-                  <View style={styles.miniBmcCellBottom}>
-                    <Text
-                      style={[
-                        styles.miniBmcCellName,
-                        blocksData.vp.length > 0 && styles.miniBmcCellNameLit,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      Value
-                    </Text>
-                    {blocksData.vp.length > 0 && (
-                      <Text style={styles.miniBmcCellCount}>{blocksData.vp.length}</Text>
-                    )}
-                  </View>
-                </TouchableOpacity>
-
-                {/* Col 4: Relationships (cr) top, Channels (ch) bottom */}
-                <View style={styles.miniBmcColSplit}>
-                  <TouchableOpacity
-                    style={[
-                      styles.miniBmcCell,
-                      blocksData.cr.length > 0
-                        ? { backgroundColor: BMC_ACCENTS.cr.soft }
-                        : styles.miniBmcCellUnlit,
-                    ]}
-                    onPress={() => {
-                      const idx = storyChapters.findIndex(
-                        (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'cr'
-                      );
-                      openAt(idx >= 0 ? idx + 1 : 1);
-                    }}
-                    activeOpacity={0.8}
-                  >
-                    <HeartHandshake
-                      size={14}
-                      color={blocksData.cr.length > 0 ? '#FFFFFF' : '#64748B'}
-                      opacity={blocksData.cr.length > 0 ? 1 : 0.6}
-                    />
-                    <View style={styles.miniBmcCellBottom}>
-                      <Text
-                        style={[
-                          styles.miniBmcCellName,
-                          blocksData.cr.length > 0 && styles.miniBmcCellNameLit,
-                        ]}
-                        numberOfLines={1}
-                      >
-                        Relationships
-                      </Text>
-                      {blocksData.cr.length > 0 && (
-                        <Text style={styles.miniBmcCellCount}>{blocksData.cr.length}</Text>
-                      )}
-                    </View>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[
-                      styles.miniBmcCell,
-                      blocksData.ch.length > 0
-                        ? { backgroundColor: BMC_ACCENTS.ch.soft }
-                        : styles.miniBmcCellUnlit,
-                    ]}
-                    onPress={() => {
-                      const idx = storyChapters.findIndex(
-                        (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'ch'
-                      );
-                      openAt(idx >= 0 ? idx + 1 : 1);
-                    }}
-                    activeOpacity={0.8}
-                  >
-                    <Megaphone
-                      size={14}
-                      color={blocksData.ch.length > 0 ? '#FFFFFF' : '#64748B'}
-                      opacity={blocksData.ch.length > 0 ? 1 : 0.6}
-                    />
-                    <View style={styles.miniBmcCellBottom}>
-                      <Text
-                        style={[
-                          styles.miniBmcCellName,
-                          blocksData.ch.length > 0 && styles.miniBmcCellNameLit,
-                        ]}
-                        numberOfLines={1}
-                      >
-                        Channels
-                      </Text>
-                      {blocksData.ch.length > 0 && (
-                        <Text style={styles.miniBmcCellCount}>{blocksData.ch.length}</Text>
-                      )}
-                    </View>
-                  </TouchableOpacity>
-                </View>
-
-                {/* Col 5: Customer Segments (cs) */}
-                <TouchableOpacity
-                  style={[
-                    styles.miniBmcCell,
-                    blocksData.cs.length > 0
-                      ? { backgroundColor: BMC_ACCENTS.cs.soft }
-                      : styles.miniBmcCellUnlit,
-                  ]}
-                  onPress={() => {
-                    const idx = storyChapters.findIndex(
-                      (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'cs'
-                    );
-                    openAt(idx >= 0 ? idx + 1 : 1);
-                  }}
-                  activeOpacity={0.8}
-                >
-                  <Users
-                    size={14}
-                    color={blocksData.cs.length > 0 ? '#FFFFFF' : '#64748B'}
-                    opacity={blocksData.cs.length > 0 ? 1 : 0.6}
-                  />
-                  <View style={styles.miniBmcCellBottom}>
-                    <Text
-                      style={[
-                        styles.miniBmcCellName,
-                        blocksData.cs.length > 0 && styles.miniBmcCellNameLit,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      Customers
-                    </Text>
-                    {blocksData.cs.length > 0 && (
-                      <Text style={styles.miniBmcCellCount}>{blocksData.cs.length}</Text>
-                    )}
-                  </View>
-                </TouchableOpacity>
               </View>
-
-              {/* Bottom Row: Costs (co) & Revenue (rs) */}
-              <View style={styles.miniBmcBottomRow}>
-                <TouchableOpacity
-                  style={[
-                    styles.miniBmcBottomCell,
-                    blocksData.co.length > 0
-                      ? { backgroundColor: BMC_ACCENTS.co.soft }
-                      : styles.miniBmcCellUnlit,
-                  ]}
-                  onPress={() => {
-                    const idx = storyChapters.findIndex(
-                      (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'co'
-                    );
-                    openAt(idx >= 0 ? idx + 1 : 1);
-                  }}
-                  activeOpacity={0.8}
-                >
-                  <Receipt
-                    size={14}
-                    color={blocksData.co.length > 0 ? '#FFFFFF' : '#64748B'}
-                    opacity={blocksData.co.length > 0 ? 1 : 0.6}
-                  />
-                  <View style={styles.miniBmcBottomCellTextRow}>
-                    <Text
-                      style={[
-                        styles.miniBmcCellName,
-                        blocksData.co.length > 0 && styles.miniBmcCellNameLit,
-                      ]}
-                    >
-                      Costs
-                    </Text>
-                    {blocksData.co.length > 0 && (
-                      <Text style={styles.miniBmcCellCount}>{blocksData.co.length}</Text>
-                    )}
-                  </View>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.miniBmcBottomCell,
-                    blocksData.rs.length > 0
-                      ? { backgroundColor: BMC_ACCENTS.rs.soft }
-                      : styles.miniBmcCellUnlit,
-                  ]}
-                  onPress={() => {
-                    const idx = storyChapters.findIndex(
-                      (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'rs'
-                    );
-                    openAt(idx >= 0 ? idx + 1 : 1);
-                  }}
-                  activeOpacity={0.8}
-                >
-                  <IndianRupee
-                    size={14}
-                    color={blocksData.rs.length > 0 ? '#FFFFFF' : '#64748B'}
-                    opacity={blocksData.rs.length > 0 ? 1 : 0.6}
-                  />
-                  <View style={styles.miniBmcBottomCellTextRow}>
-                    <Text
-                      style={[
-                        styles.miniBmcCellName,
-                        blocksData.rs.length > 0 && styles.miniBmcCellNameLit,
-                      ]}
-                    >
-                      Revenue
-                    </Text>
-                    {blocksData.rs.length > 0 && (
-                      <Text style={styles.miniBmcCellCount}>{blocksData.rs.length}</Text>
-                    )}
-                  </View>
-                </TouchableOpacity>
-              </View>
-            </View>
-
-            {/* Clarity Progress Section */}
-            <View style={styles.claritySection}>
-              <View style={styles.clarityRow}>
-                <Text style={styles.clarityLabel}>Idea clarity</Text>
-                <Text style={styles.clarityValue}>{clarity}% Clarity</Text>
-              </View>
-              <View style={styles.progressBarTrack}>
-                <View
-                  style={[
-                    styles.progressBarFill,
-                    {
-                      width: `${clarity}%`,
-                      backgroundColor: clarity === 100 ? '#10B981' : '#FF6B00',
-                    },
-                  ]}
-                />
-              </View>
-              <Text style={styles.clarityFooterText}>
-                {clarity === 100
-                  ? 'Every block has a first answer. Time to pressure-test it on the canvas.'
-                  : 'Clarity grows as you answer each chapter of your story.'}
+              <Text style={styles.cardSubtitle}>
+                {storyChapters.length > 0
+                  ? `${storyChapters.length} short chapters take you through your venture story to a complete canvas.`
+                  : 'Short chapters take you through your venture story to a complete canvas.'}
               </Text>
+
+              <View style={styles.stepsList}>
+                {storyChapters.map((ch, idx) => {
+                  const s = idx + 1;
+                  const chapterPoints = chapterDrafts[ch.name]?.points || [];
+                  const count = chapterPoints.length;
+                  const done = count > 0;
+                  const isCurrent = s === reach && !done;
+                  const locked = s > reach;
+
+                  return (
+                    <TouchableOpacity
+                      key={ch.name || s}
+                      style={[styles.stepRow, locked && styles.stepRowDisabled]}
+                      disabled={locked}
+                      onPress={() => openAt(s)}
+                      activeOpacity={0.7}
+                    >
+                      <View
+                        style={[
+                          styles.stepCircle,
+                          done
+                            ? styles.stepCircleDone
+                            : isCurrent
+                              ? styles.stepCircleCurrent
+                              : styles.stepCircleLocked,
+                        ]}
+                      >
+                        {done ? (
+                          <Check size={14} color="#FFFFFF" strokeWidth={3} />
+                        ) : (
+                          <Text
+                            style={[
+                              styles.stepCircleNum,
+                              isCurrent && styles.stepCircleNumCurrent,
+                            ]}
+                          >
+                            {ch.chapter_number || s}
+                          </Text>
+                        )}
+                      </View>
+
+                      <View style={{ flex: 1, marginRight: 8 }}>
+                        <Text style={styles.stepTitleText} numberOfLines={1}>
+                          <Text style={styles.stepTitleBold}>
+                            Step {ch.chapter_number || s}
+                          </Text>{' '}
+                          · {ch.title}
+                        </Text>
+                      </View>
+
+                      {count > 0 && <Text style={styles.stepCountText}>{count}</Text>}
+                    </TouchableOpacity>
+                  );
+                })}
+
+                {/* Finish · The Full Story */}
+                {(() => {
+                  const finishStep = totalChapters + 1;
+                  const allDone = completedChaptersCount === totalChapters && totalChapters > 0;
+                  const isCurrent = reach === finishStep;
+                  const locked = reach < finishStep;
+
+                  return (
+                    <TouchableOpacity
+                      key="finish"
+                      style={[styles.stepRow, locked && styles.stepRowDisabled]}
+                      disabled={locked}
+                      onPress={() => openAt(finishStep)}
+                      activeOpacity={0.7}
+                    >
+                      <View
+                        style={[
+                          styles.stepCircle,
+                          allDone
+                            ? styles.stepCircleDone
+                            : isCurrent
+                              ? styles.stepCircleCurrent
+                              : styles.stepCircleLocked,
+                        ]}
+                      >
+                        {allDone ? (
+                          <Check size={14} color="#FFFFFF" strokeWidth={3} />
+                        ) : (
+                          <Text
+                            style={[
+                              styles.stepCircleNum,
+                              isCurrent && styles.stepCircleNumCurrent,
+                            ]}
+                          >
+                            {finishStep}
+                          </Text>
+                        )}
+                      </View>
+
+                      <View style={{ flex: 1, marginRight: 8 }}>
+                        <Text style={styles.stepTitleText} numberOfLines={1}>
+                          <Text style={styles.stepTitleBold}>Finish</Text> · The Full Story
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })()}
+              </View>
+            </View>
+
+            {/* Card 2: Your canvas is unfolding */}
+            <View style={styles.card}>
+              <View style={styles.cardHeaderRow}>
+                <View style={styles.titleWithIconRow}>
+                  <Sparkles size={18} color="#FF6B00" />
+                  <Text style={styles.cardTitle}>Your canvas is unfolding</Text>
+                </View>
+              </View>
+              <Text style={styles.cardSubtitle}>
+                Each answer lights up a block of your business model.
+              </Text>
+
+              {/* Osterwalder Mini Grid (10-column layout) */}
+              <View style={styles.miniBmcGridContainer}>
+                {/* Top 5 columns */}
+                <View style={styles.miniBmcTopRow}>
+                  {/* Col 1: Key Partners (kp) */}
+                  <TouchableOpacity
+                    style={[
+                      styles.miniBmcCell,
+                      blocksData.kp.length > 0
+                        ? { backgroundColor: BMC_ACCENTS.kp.soft }
+                        : styles.miniBmcCellUnlit,
+                    ]}
+                    onPress={() => {
+                      const idx = storyChapters.findIndex(
+                        (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'kp'
+                      );
+                      openAt(idx >= 0 ? idx + 1 : 1);
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <Handshake
+                      size={14}
+                      color={blocksData.kp.length > 0 ? '#FFFFFF' : '#64748B'}
+                      opacity={blocksData.kp.length > 0 ? 1 : 0.6}
+                    />
+                    <View style={styles.miniBmcCellBottom}>
+                      <Text
+                        style={[
+                          styles.miniBmcCellName,
+                          blocksData.kp.length > 0 && styles.miniBmcCellNameLit,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        Partners
+                      </Text>
+                      {blocksData.kp.length > 0 && (
+                        <Text style={styles.miniBmcCellCount}>{blocksData.kp.length}</Text>
+                      )}
+                    </View>
+                  </TouchableOpacity>
+
+                  {/* Col 2: Activities (ka) top, Resources (kr) bottom */}
+                  <View style={styles.miniBmcColSplit}>
+                    <TouchableOpacity
+                      style={[
+                        styles.miniBmcCell,
+                        blocksData.ka.length > 0
+                          ? { backgroundColor: BMC_ACCENTS.ka.soft }
+                          : styles.miniBmcCellUnlit,
+                      ]}
+                      onPress={() => {
+                        const idx = storyChapters.findIndex(
+                          (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'ka'
+                        );
+                        openAt(idx >= 0 ? idx + 1 : 1);
+                      }}
+                      activeOpacity={0.8}
+                    >
+                      <Wrench
+                        size={14}
+                        color={blocksData.ka.length > 0 ? '#FFFFFF' : '#64748B'}
+                        opacity={blocksData.ka.length > 0 ? 1 : 0.6}
+                      />
+                      <View style={styles.miniBmcCellBottom}>
+                        <Text
+                          style={[
+                            styles.miniBmcCellName,
+                            blocksData.ka.length > 0 && styles.miniBmcCellNameLit,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          Activities
+                        </Text>
+                        {blocksData.ka.length > 0 && (
+                          <Text style={styles.miniBmcCellCount}>{blocksData.ka.length}</Text>
+                        )}
+                      </View>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.miniBmcCell,
+                        blocksData.kr.length > 0
+                          ? { backgroundColor: BMC_ACCENTS.kr.soft }
+                          : styles.miniBmcCellUnlit,
+                      ]}
+                      onPress={() => {
+                        const idx = storyChapters.findIndex(
+                          (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'kr'
+                        );
+                        openAt(idx >= 0 ? idx + 1 : 1);
+                      }}
+                      activeOpacity={0.8}
+                    >
+                      <Boxes
+                        size={14}
+                        color={blocksData.kr.length > 0 ? '#FFFFFF' : '#64748B'}
+                        opacity={blocksData.kr.length > 0 ? 1 : 0.6}
+                      />
+                      <View style={styles.miniBmcCellBottom}>
+                        <Text
+                          style={[
+                            styles.miniBmcCellName,
+                            blocksData.kr.length > 0 && styles.miniBmcCellNameLit,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          Resources
+                        </Text>
+                        {blocksData.kr.length > 0 && (
+                          <Text style={styles.miniBmcCellCount}>{blocksData.kr.length}</Text>
+                        )}
+                      </View>
+                    </TouchableOpacity>
+                  </View>
+
+                  {/* Col 3: Value Propositions (vp) */}
+                  <TouchableOpacity
+                    style={[
+                      styles.miniBmcCell,
+                      blocksData.vp.length > 0
+                        ? { backgroundColor: BMC_ACCENTS.vp.soft }
+                        : styles.miniBmcCellUnlit,
+                    ]}
+                    onPress={() => {
+                      const idx = storyChapters.findIndex(
+                        (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'vp'
+                      );
+                      openAt(idx >= 0 ? idx + 1 : 1);
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <Gift
+                      size={14}
+                      color={blocksData.vp.length > 0 ? '#FFFFFF' : '#64748B'}
+                      opacity={blocksData.vp.length > 0 ? 1 : 0.6}
+                    />
+                    <View style={styles.miniBmcCellBottom}>
+                      <Text
+                        style={[
+                          styles.miniBmcCellName,
+                          blocksData.vp.length > 0 && styles.miniBmcCellNameLit,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        Value
+                      </Text>
+                      {blocksData.vp.length > 0 && (
+                        <Text style={styles.miniBmcCellCount}>{blocksData.vp.length}</Text>
+                      )}
+                    </View>
+                  </TouchableOpacity>
+
+                  {/* Col 4: Relationships (cr) top, Channels (ch) bottom */}
+                  <View style={styles.miniBmcColSplit}>
+                    <TouchableOpacity
+                      style={[
+                        styles.miniBmcCell,
+                        blocksData.cr.length > 0
+                          ? { backgroundColor: BMC_ACCENTS.cr.soft }
+                          : styles.miniBmcCellUnlit,
+                      ]}
+                      onPress={() => {
+                        const idx = storyChapters.findIndex(
+                          (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'cr'
+                        );
+                        openAt(idx >= 0 ? idx + 1 : 1);
+                      }}
+                      activeOpacity={0.8}
+                    >
+                      <HeartHandshake
+                        size={14}
+                        color={blocksData.cr.length > 0 ? '#FFFFFF' : '#64748B'}
+                        opacity={blocksData.cr.length > 0 ? 1 : 0.6}
+                      />
+                      <View style={styles.miniBmcCellBottom}>
+                        <Text
+                          style={[
+                            styles.miniBmcCellName,
+                            blocksData.cr.length > 0 && styles.miniBmcCellNameLit,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          Relationships
+                        </Text>
+                        {blocksData.cr.length > 0 && (
+                          <Text style={styles.miniBmcCellCount}>{blocksData.cr.length}</Text>
+                        )}
+                      </View>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.miniBmcCell,
+                        blocksData.ch.length > 0
+                          ? { backgroundColor: BMC_ACCENTS.ch.soft }
+                          : styles.miniBmcCellUnlit,
+                      ]}
+                      onPress={() => {
+                        const idx = storyChapters.findIndex(
+                          (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'ch'
+                        );
+                        openAt(idx >= 0 ? idx + 1 : 1);
+                      }}
+                      activeOpacity={0.8}
+                    >
+                      <Megaphone
+                        size={14}
+                        color={blocksData.ch.length > 0 ? '#FFFFFF' : '#64748B'}
+                        opacity={blocksData.ch.length > 0 ? 1 : 0.6}
+                      />
+                      <View style={styles.miniBmcCellBottom}>
+                        <Text
+                          style={[
+                            styles.miniBmcCellName,
+                            blocksData.ch.length > 0 && styles.miniBmcCellNameLit,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          Channels
+                        </Text>
+                        {blocksData.ch.length > 0 && (
+                          <Text style={styles.miniBmcCellCount}>{blocksData.ch.length}</Text>
+                        )}
+                      </View>
+                    </TouchableOpacity>
+                  </View>
+
+                  {/* Col 5: Customer Segments (cs) */}
+                  <TouchableOpacity
+                    style={[
+                      styles.miniBmcCell,
+                      blocksData.cs.length > 0
+                        ? { backgroundColor: BMC_ACCENTS.cs.soft }
+                        : styles.miniBmcCellUnlit,
+                    ]}
+                    onPress={() => {
+                      const idx = storyChapters.findIndex(
+                        (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'cs'
+                      );
+                      openAt(idx >= 0 ? idx + 1 : 1);
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <Users
+                      size={14}
+                      color={blocksData.cs.length > 0 ? '#FFFFFF' : '#64748B'}
+                      opacity={blocksData.cs.length > 0 ? 1 : 0.6}
+                    />
+                    <View style={styles.miniBmcCellBottom}>
+                      <Text
+                        style={[
+                          styles.miniBmcCellName,
+                          blocksData.cs.length > 0 && styles.miniBmcCellNameLit,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        Customers
+                      </Text>
+                      {blocksData.cs.length > 0 && (
+                        <Text style={styles.miniBmcCellCount}>{blocksData.cs.length}</Text>
+                      )}
+                    </View>
+                  </TouchableOpacity>
+                </View>
+
+                {/* Bottom Row: Costs (co) & Revenue (rs) */}
+                <View style={styles.miniBmcBottomRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.miniBmcBottomCell,
+                      blocksData.co.length > 0
+                        ? { backgroundColor: BMC_ACCENTS.co.soft }
+                        : styles.miniBmcCellUnlit,
+                    ]}
+                    onPress={() => {
+                      const idx = storyChapters.findIndex(
+                        (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'co'
+                      );
+                      openAt(idx >= 0 ? idx + 1 : 1);
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <Receipt
+                      size={14}
+                      color={blocksData.co.length > 0 ? '#FFFFFF' : '#64748B'}
+                      opacity={blocksData.co.length > 0 ? 1 : 0.6}
+                    />
+                    <View style={styles.miniBmcBottomCellTextRow}>
+                      <Text
+                        style={[
+                          styles.miniBmcCellName,
+                          blocksData.co.length > 0 && styles.miniBmcCellNameLit,
+                        ]}
+                      >
+                        Costs
+                      </Text>
+                      {blocksData.co.length > 0 && (
+                        <Text style={styles.miniBmcCellCount}>{blocksData.co.length}</Text>
+                      )}
+                    </View>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.miniBmcBottomCell,
+                      blocksData.rs.length > 0
+                        ? { backgroundColor: BMC_ACCENTS.rs.soft }
+                        : styles.miniBmcCellUnlit,
+                    ]}
+                    onPress={() => {
+                      const idx = storyChapters.findIndex(
+                        (ch) => mapBmcBlockNameToId(ch.mapped_bmc_block) === 'rs'
+                      );
+                      openAt(idx >= 0 ? idx + 1 : 1);
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <IndianRupee
+                      size={14}
+                      color={blocksData.rs.length > 0 ? '#FFFFFF' : '#64748B'}
+                      opacity={blocksData.rs.length > 0 ? 1 : 0.6}
+                    />
+                    <View style={styles.miniBmcBottomCellTextRow}>
+                      <Text
+                        style={[
+                          styles.miniBmcCellName,
+                          blocksData.rs.length > 0 && styles.miniBmcCellNameLit,
+                        ]}
+                      >
+                        Revenue
+                      </Text>
+                      {blocksData.rs.length > 0 && (
+                        <Text style={styles.miniBmcCellCount}>{blocksData.rs.length}</Text>
+                      )}
+                    </View>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {/* Clarity Progress Section */}
+              <View style={styles.claritySection}>
+                <View style={styles.clarityRow}>
+                  <Text style={styles.clarityLabel}>Idea clarity</Text>
+                  <Text style={styles.clarityValue}>{clarity}% Clarity</Text>
+                </View>
+                <View style={styles.progressBarTrack}>
+                  <View
+                    style={[
+                      styles.progressBarFill,
+                      {
+                        width: `${clarity}%`,
+                        backgroundColor: clarity === 100 ? '#10B981' : '#FF6B00',
+                      },
+                    ]}
+                  />
+                </View>
+                <Text style={styles.clarityFooterText}>
+                  {clarity === 100
+                    ? 'Every block has a first answer. Time to pressure-test it on the canvas.'
+                    : 'Clarity grows as you answer each chapter of your story.'}
+                </Text>
+              </View>
             </View>
           </View>
-        </View>
         )}
       </ScrollView>
 
@@ -2024,29 +1938,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 8,
     marginBottom: 16,
   },
-  backBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  backBtnText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#0F172A',
-    marginLeft: 4,
-  },
   breadcrumbRightRow: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 10,
     flexWrap: 'wrap',
   },

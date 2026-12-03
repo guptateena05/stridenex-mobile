@@ -8,10 +8,8 @@ import {
   TouchableOpacity,
   Modal,
   TextInput,
-  Dimensions,
   Alert,
   ActivityIndicator,
-  FlatList,
 } from 'react-native';
 import { useSafeAreaInsets, SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -21,7 +19,6 @@ import {
   Gauge,
   Lightbulb,
   Plus,
-  ChevronLeft,
   ChevronDown,
   ChevronRight,
   ArrowRight,
@@ -37,20 +34,17 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import {
   getVentures,
   createVenture,
-  getVentureIdeas,
-  getVentureMilestones,
   getMasterIndustrySectors,
   MasterPagination,
   ApiVenture,
 } from '../../../api/venture.services';
+import { executionService } from '../../../api/execution.services';
 import { useToast } from '../../../context/ToastContext';
 import {
   VentureSwitcherModal,
   DropdownAnchor,
 } from '../../../components/venturelab/shared/VentureSwitcherModal';
 import { ArchetypeSelectField } from '../../../components/venturelab/shared/ArchetypeSelectField';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 interface VentureItem {
   id: string;
@@ -132,7 +126,6 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
   };
 
   // Metrics
-  const [ideasCount, setIdeasCount] = useState<number>(0);
   const [completedMilestonesCount, setCompletedMilestonesCount] = useState<number>(0);
 
   // Create Modal state
@@ -141,7 +134,7 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
   const [newVentureName, setNewVentureName] = useState<string>('');
   const [newVentureSector, setNewVentureSector] = useState<string>('Agriculture & Agro Products');
   const [newVentureArchetype, setNewVentureArchetype] = useState<string>('');
-  const [newVentureStage, setNewVentureStage] = useState<string>('Discovery');
+  const [newVentureStage] = useState<string>('Discovery');
   const [newVentureDesc, setNewVentureDesc] = useState<string>('');
 
   // Industry Sector picker state
@@ -212,10 +205,12 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
 
   // Load all ventures
   const loadVentures = async (targetVentureId?: string) => {
+    let liveVentures: ApiVenture[] = [];
     try {
       const apiList = await getVentures();
       if (Array.isArray(apiList) && apiList.length > 0) {
         const live = apiList.filter((v) => v.status !== 'Archived');
+        liveVentures = live;
         const archived = apiList.filter((v) => v.status === 'Archived');
         setArchivedCount(archived.length);
 
@@ -243,32 +238,29 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
           await AsyncStorage.setItem('activeVentureId', mapped[0].id);
           await AsyncStorage.setItem('activeVentureName', mapped[0].name);
         }
+      } else {
+        setVentures([]);
+        setArchivedCount(0);
       }
     } catch (err) {
       console.warn('Error fetching ventures in Dashboard:', err);
     }
 
-    // Load ideas count
-    try {
-      const ideas = await getVentureIdeas();
-      if (Array.isArray(ideas)) {
-        setIdeasCount(ideas.length);
-      }
-    } catch (e) {
-      // ignore
+    // Load completed milestones across active ventures using Execution Hub API (get_venture_milestones?venture=...)
+    if (liveVentures.length === 0) {
+      setCompletedMilestonesCount(0);
+      return;
     }
-
-    // Load milestones count
     try {
-      const milestones = await getVentureMilestones();
-      if (Array.isArray(milestones)) {
-        const completed = milestones.filter((m) =>
-          (m.status || '').toLowerCase().includes('complete')
-        ).length;
-        setCompletedMilestonesCount(completed);
-      }
-    } catch (e) {
-      // ignore
+      const lists = await Promise.all(
+        liveVentures.map((v) => executionService.getMilestones(v.name).catch(() => []))
+      );
+      const completed = lists
+        .flat()
+        .filter((m) => m.status === 'Completed').length;
+      setCompletedMilestonesCount(completed);
+    } catch {
+      setCompletedMilestonesCount(0);
     }
   };
 
@@ -470,23 +462,8 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
         contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 90 }]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Top Breadcrumb & Venture Switcher matching Web */}
+        {/* Top Breadcrumb & Venture Switcher */}
         <View style={styles.breadcrumbBar}>
-          <TouchableOpacity
-            style={styles.backBtn}
-            onPress={() => {
-              const parent = navigation.getParent();
-              if (parent) {
-                parent.navigate('ModuleTabs');
-              } else {
-                navigation.goBack();
-              }
-            }}
-          >
-            <ChevronLeft size={16} color="#0F172A" />
-            <Text style={styles.backBtnText}>Back to StrideNex</Text>
-          </TouchableOpacity>
-
           <View style={styles.breadcrumbRightRow}>
             <Text style={styles.breadcrumbPathText}>
               StrideNex / VentureLab / <Text style={styles.breadcrumbActiveText}>Overview</Text>
@@ -558,8 +535,8 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
           </View>
         </View>
 
-        {/* 4 Metric KPI Cards matching Web */}
-        <View style={styles.metricsGrid}>
+        {/* 4 Metric KPI Cards matching Web & other modules single-row layout */}
+        <View style={styles.metricsRow}>
           {/* 1. Active Ventures */}
           <TouchableOpacity
             style={styles.metricCard}
@@ -573,9 +550,12 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
             <View style={[styles.metricIconBox, { backgroundColor: '#EFF6FF' }]}>
               <Rocket size={18} color="#0F0FBD" />
             </View>
-            <Text style={styles.metricLabel}>Active Ventures</Text>
-            <Text style={styles.metricValue}>{ventures.length}</Text>
-            <Text style={styles.metricHint}>{archivedCount} archived</Text>
+            <Text style={styles.metricValue} numberOfLines={1} adjustsFontSizeToFit>
+              {ventures.length}
+            </Text>
+            <Text style={styles.metricLabel} numberOfLines={2}>
+              Active Ventures
+            </Text>
           </TouchableOpacity>
 
           {/* 2. Ideas Explored */}
@@ -591,9 +571,12 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
             <View style={[styles.metricIconBox, { backgroundColor: '#F5F3FF' }]}>
               <Sparkles size={18} color="#7C3AED" />
             </View>
-            <Text style={styles.metricLabel}>Ideas Explored</Text>
-            <Text style={styles.metricValue}>{ideasCount || ventures.length}</Text>
-            <Text style={styles.metricHint}>Every venture starts as an idea</Text>
+            <Text style={styles.metricValue} numberOfLines={1} adjustsFontSizeToFit>
+              {ventures.length + archivedCount}
+            </Text>
+            <Text style={styles.metricLabel} numberOfLines={2}>
+              Ideas Explored
+            </Text>
           </TouchableOpacity>
 
           {/* 3. Completed Milestones */}
@@ -609,9 +592,12 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
             <View style={[styles.metricIconBox, { backgroundColor: '#ECFDF5' }]}>
               <CheckCircle2 size={18} color="#059669" />
             </View>
-            <Text style={styles.metricLabel}>Completed Milestones</Text>
-            <Text style={styles.metricValue}>{completedMilestonesCount}</Text>
-            <Text style={styles.metricHint}>Across active roadmaps</Text>
+            <Text style={styles.metricValue} numberOfLines={1} adjustsFontSizeToFit>
+              {completedMilestonesCount}
+            </Text>
+            <Text style={styles.metricLabel} numberOfLines={2}>
+              Completed Milestones
+            </Text>
           </TouchableOpacity>
 
           {/* 4. Overall Progress */}
@@ -627,9 +613,12 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
             <View style={[styles.metricIconBox, { backgroundColor: '#FFF7ED' }]}>
               <Gauge size={18} color="#EA580C" />
             </View>
-            <Text style={styles.metricLabel}>Overall Progress</Text>
-            <Text style={styles.metricValue}>{avgProgress}%</Text>
-            <Text style={styles.metricHint}>Average across active ventures</Text>
+            <Text style={styles.metricValue} numberOfLines={1} adjustsFontSizeToFit>
+              {avgProgress}%
+            </Text>
+            <Text style={styles.metricLabel} numberOfLines={2}>
+              Overall Progress
+            </Text>
           </TouchableOpacity>
         </View>
 
@@ -803,8 +792,8 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
                         isDone
                           ? styles.journeyDotDone
                           : isInProgress
-                          ? styles.journeyDotActive
-                          : styles.journeyDotUpcoming,
+                            ? styles.journeyDotActive
+                            : styles.journeyDotUpcoming,
                       ]}
                     >
                       {isDone ? (
@@ -833,8 +822,8 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
                           isDone
                             ? styles.completedBadge
                             : isInProgress
-                            ? styles.inProgressBadge
-                            : styles.upcomingBadge
+                              ? styles.inProgressBadge
+                              : styles.upcomingBadge
                         }
                       >
                         <Text
@@ -842,8 +831,8 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
                             isDone
                               ? styles.completedBadgeText
                               : isInProgress
-                              ? styles.inProgressBadgeText
-                              : styles.upcomingBadgeText
+                                ? styles.inProgressBadgeText
+                                : styles.upcomingBadgeText
                           }
                         >
                           {step.status}
@@ -1125,29 +1114,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 8,
     marginBottom: 16,
   },
-  backBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  backBtnText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#0F172A',
-    marginLeft: 4,
-  },
   breadcrumbRightRow: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 10,
     flexWrap: 'wrap',
   },
@@ -1257,45 +1230,50 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
 
-  /* 4 Metric KPI Cards */
-  metricsGrid: {
+  /* 4 Metric KPI Cards (single-row matching other modules) */
+  metricsRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
+    justifyContent: 'space-between',
+    gap: 8,
     marginBottom: 24,
   },
   metricCard: {
+    flex: 1,
     backgroundColor: '#FFFFFF',
-    borderRadius: 14,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    padding: 14,
-    width: (SCREEN_WIDTH - 42) / 2,
+    borderColor: '#F1F5F9',
+    paddingVertical: 12,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#64748B',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 2,
   },
   metricIconBox: {
     width: 36,
     height: 36,
-    borderRadius: 10,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 8,
   },
-  metricLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#64748B',
-    marginBottom: 4,
-  },
   metricValue: {
-    fontSize: 24,
+    fontSize: 18,
     fontWeight: '800',
     color: '#0F172A',
+    letterSpacing: -0.5,
     marginBottom: 2,
   },
-  metricHint: {
-    fontSize: 11,
-    color: '#94A3B8',
-    lineHeight: 14,
+  metricLabel: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: '#64748B',
+    textAlign: 'center',
+    lineHeight: 12,
   },
 
   /* Section: Active ventures */
