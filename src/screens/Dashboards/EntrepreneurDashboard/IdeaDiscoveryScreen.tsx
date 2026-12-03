@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -32,8 +32,6 @@ import {
   Handshake,
   Receipt,
   ChevronDown,
-  ChevronRight,
-  Plus,
 } from 'lucide-react-native';
 import {
   getVentures,
@@ -450,28 +448,6 @@ const DEFAULT_STORY_CHAPTERS: ApiStoryChapter[] = [
   },
 ];
 
-const DISCOVERY_EXAMPLE = {
-  rawIdea: 'Small dairy farmers lose money because they track livestock records, milk production, and vaccination dates manually on paper.',
-  blocks: {
-    cs: ['Small dairy farmers', 'Medium-scale dairy farms', 'Dairy cooperatives'],
-    vp: ['Simplified dairy farm management', 'Automated vaccination reminders', 'Milk production tracking'],
-    ch: ['Android mobile application', 'Dairy cooperatives', 'Farmer communities'],
-    cr: ['In-app support', 'Farmer onboarding', 'WhatsApp assistance'],
-    rs: ['Monthly subscription', 'Annual subscription', 'Cooperative partnerships'],
-    kr: ['Mobile application', 'Cloud infrastructure', 'Veterinary knowledge base'],
-    ka: ['Develop animal management software', 'Provide vaccination reminders', 'Generate milk production reports'],
-    kp: ['Local dairy cooperatives', 'Veterinary clinics', 'Animal feed suppliers'],
-    co: ['Application development', 'Cloud hosting', 'Customer support'],
-  },
-};
-
-const RAW_STARTERS = [
-  'People waste time on…',
-  'It’s frustrating that…',
-  'Small businesses struggle to…',
-  'Students in my college can’t easily…',
-];
-
 export const MIN_RAW_CHARS = 10;
 
 export const renderBlockIcon = (id: BmcBlockId, size = 16, color = '#64748B') => {
@@ -566,18 +542,6 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
       const points = chapterDrafts[ch.name]?.points || [];
       if (bId && points.length > 0) {
         res[bId] = [...new Set([...res[bId], ...points])];
-      }
-    });
-    return res;
-  }, [storyChapters, chapterDrafts]);
-
-  // Derived item counts per BMC block for LiveCanvasPreview matching web line 91
-  const itemCounts: Record<BmcBlockId, number> = useMemo(() => {
-    const res: Record<BmcBlockId, number> = { cs: 0, vp: 0, ch: 0, cr: 0, rs: 0, kr: 0, ka: 0, kp: 0, co: 0 };
-    storyChapters.forEach((ch) => {
-      const bId = mapBmcBlockNameToId(ch.mapped_bmc_block);
-      if (bId) {
-        res[bId] += (chapterDrafts[ch.name]?.points.length || 0);
       }
     });
     return res;
@@ -701,12 +665,6 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
     return null;
   };
 
-  const getStepTitle = (s: number): string => {
-    if (s === lastStep) return 'The Full Story';
-    const ch = getChapterForStep(s);
-    return ch ? ch.title : '';
-  };
-
   // Step completion logic (1-based) matching web isAnswered(draftOf(ch))
   const isStepDone = (s: number): boolean => {
     if (s === lastStep) {
@@ -719,7 +677,8 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
   // Furthest step reachable (starts at 1) matching web reachableStep(story)
   const reach = useMemo(() => {
     for (let s = 1; s <= totalChapters; s++) {
-      if (!isStepDone(s)) return s;
+      const ch = storyChapters[s - 1];
+      if (!ch || (chapterDrafts[ch.name]?.points.length || 0) === 0) return s;
     }
     return lastStep;
   }, [chapterDrafts, storyChapters, totalChapters, lastStep]);
@@ -803,7 +762,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
     }
   };
 
-  const handleAddCanvasItem = (blockId: BmcBlockId, text: string, isChip: boolean = false) => {
+  const handleAddCanvasItem = (blockId: BmcBlockId, text: string, _isChip: boolean = false) => {
     const ch = getChapterForStep(wizardStep);
     if (!ch) return;
     const clean = text.trim();
@@ -837,11 +796,6 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
         },
       };
     });
-  };
-
-  const handleLoadExample = () => {
-    // Optional local testing helper
-    Alert.alert('Info', 'Discovery data is loaded dynamically from your venture story chapters.');
   };
 
   // Build canvas & finalize story answers matching Web DiscoveryView.tsx
@@ -970,6 +924,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
       >
         {/* Top Breadcrumb & Venture Switcher */}
         <View style={styles.breadcrumbBar}>
+
           <View style={styles.breadcrumbRightRow}>
             <Text style={styles.breadcrumbPathText}>
               StrideNex / VentureLab / <Text style={styles.breadcrumbActiveText}>Idea Discovery</Text>

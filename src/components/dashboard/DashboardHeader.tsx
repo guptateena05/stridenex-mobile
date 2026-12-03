@@ -917,12 +917,23 @@ export const DashboardHeader = ({
     );
   };
 
+  const isVentureLabHeader = role === 'Entrepreneur' || title === 'VentureLab';
+
   return (
-    <View style={[styles.container, { paddingTop: Math.max(insets.top, 10), height: 70 + insets.top }]}>
+    <View
+      style={[
+        styles.container,
+        {
+          paddingTop: Math.max(insets.top, 10),
+          height: 70 + insets.top,
+          ...(isVentureLabHeader ? { paddingHorizontal: 14 } : {}),
+        },
+      ]}
+    >
       <View style={styles.leftSection}>
         {title === 'VentureLab' && role !== 'Entrepreneur' && (
           <TouchableOpacity
-            style={{ padding: 4, marginRight: 4 }}
+            style={styles.ventureBackBtn}
             onPress={() => {
               const parent = navigation.getParent();
               if (parent) {
@@ -935,17 +946,17 @@ export const DashboardHeader = ({
             }}
             activeOpacity={0.7}
           >
-            <ChevronLeft color={colors.navy} size={24} />
+            <ChevronLeft color={colors.navy} size={22} />
           </TouchableOpacity>
         )}
 
         {showMenu ? (
           <TouchableOpacity
-            style={styles.menuBtn}
+            style={[styles.menuBtn, isVentureLabHeader && styles.menuBtnCompact]}
             onPress={openDrawer}
             activeOpacity={0.7}
           >
-            <Menu color={colors.navy} size={24} />
+            <Menu color={colors.navy} size={isVentureLabHeader ? 22 : 24} />
           </TouchableOpacity>
         ) : navigation.canGoBack() && (
           <TouchableOpacity
@@ -957,15 +968,17 @@ export const DashboardHeader = ({
           </TouchableOpacity>
         )}
 
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <View style={[styles.brandRow, isVentureLabHeader && styles.brandRowCompact]}>
           <Image
             source={Logo}
             style={styles.logoImage}
             resizeMode="contain"
           />
-          {(role === 'Entrepreneur' || title === 'VentureLab') && (
-            <View style={{ backgroundColor: '#FFF7ED', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, borderWidth: 1, borderColor: '#FFEDD5' }}>
-              <Text style={{ fontSize: 9, fontWeight: '900', color: '#EA580C', letterSpacing: 0.5 }}>VENTURELAB</Text>
+          {isVentureLabHeader && (
+            <View style={styles.ventureBadge}>
+              <Text style={styles.ventureBadgeText} numberOfLines={1}>
+                VENTURELAB
+              </Text>
             </View>
           )}
         </View>
@@ -973,7 +986,7 @@ export const DashboardHeader = ({
 
       <View style={styles.rightSection}>
         <TouchableOpacity
-          style={styles.iconBtn}
+          style={[styles.iconBtn, isVentureLabHeader && styles.iconBtnCompact]}
           onPress={toggleNotifications}
           activeOpacity={0.7}
         >
@@ -999,13 +1012,13 @@ export const DashboardHeader = ({
           )}
         </TouchableOpacity>
 
-        {(role === 'Entrepreneur' || title === 'VentureLab') && (
+        {isVentureLabHeader && (
           <TouchableOpacity
-            style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: '#EEF2FF', alignItems: 'center', justifyContent: 'center', marginLeft: 6, borderWidth: 1, borderColor: '#C7D2FE' }}
+            style={styles.ventureAvatarBtn}
             onPress={openDrawer}
             activeOpacity={0.7}
           >
-            <Text style={{ fontSize: 11, fontWeight: '800', color: '#4F46E5' }}>AM</Text>
+            <Text style={styles.ventureAvatarText}>AM</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -1175,6 +1188,10 @@ const styles = StyleSheet.create({
     shadowRadius: 12,
     zIndex: 10,
   },
+  ventureBackBtn: {
+    padding: 2,
+    marginRight: 0,
+  },
   backBtn: {
     marginRight: spacing.sm,
     padding: spacing.sm,
@@ -1187,24 +1204,76 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     backgroundColor: 'rgba(255, 107, 0, 0.05)',
   },
+  menuBtnCompact: {
+    marginRight: 6,
+    padding: 6,
+  },
   leftSection: {
     flexDirection: 'row',
     alignItems: 'center',
     flex: 1,
+    minWidth: 0,
+    marginRight: 6,
+  },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  brandRowCompact: {
+    gap: 4,
   },
   logoImage: {
     height: 40,
     width: 120,
   },
+  ventureBadge: {
+    backgroundColor: '#FFF7ED',
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: '#FFEDD5',
+    flexShrink: 0,
+  },
+  ventureBadgeText: {
+    fontSize: 8,
+    fontWeight: '900',
+    color: '#EA580C',
+    letterSpacing: 0.3,
+  },
   rightSection: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
   },
   iconBtn: {
     padding: 8,
     marginLeft: spacing.xs,
     position: 'relative',
     overflow: 'visible',
+  },
+  iconBtnCompact: {
+    padding: 5,
+    marginLeft: 0,
+  },
+  ventureAvatarBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#EEF2FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 6,
+    borderWidth: 1,
+    borderColor: '#C7D2FE',
+  },
+  ventureAvatarText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#4F46E5',
   },
   unreadBadge: {
     position: 'absolute',
