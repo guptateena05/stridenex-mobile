@@ -45,11 +45,13 @@ import {
   ApiVenture
 } from '../../../api/venture.services';
 import { useToast } from '../../../context/ToastContext';
+import { ArchetypeSelectField } from '../../../components/venturelab/shared/ArchetypeSelectField';
 
 interface VentureItem {
   id: string;
   name: string;
   sector: string;
+  archetype?: string | null;
   stage: string;
   progress: number;
   updatedTime: string;
@@ -198,12 +200,14 @@ export const VentureLabVenturesScreen = () => {
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
   const [editSector, setEditSector] = useState('Agriculture & Agro Products');
+  const [editArchetype, setEditArchetype] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
   // Form states for Create New Venture
   const [formName, setFormName] = useState('');
   const [formDesc, setFormDesc] = useState('');
   const [formSector, setFormSector] = useState('Agriculture & Agro Products');
+  const [formArchetype, setFormArchetype] = useState('');
 
   // Master Industry Sector picker modal state
   const [sectorPickerTarget, setSectorPickerTarget] = useState<'create' | 'edit' | null>(null);
@@ -323,6 +327,7 @@ export const VentureLabVenturesScreen = () => {
       id: v.name,
       name: v.venture_name || v.name,
       sector: v.industry_sector || 'Agriculture & Agro Products',
+      archetype: v.archetype ?? null,
       stage: rawStage,
       progress: Math.round(Number(v.overall_progress || 0)),
       updatedTime: formatTimeAgo(v.modified || v.creation || v.created_on),
@@ -435,12 +440,13 @@ export const VentureLabVenturesScreen = () => {
     setEditName(venture.name);
     setEditDesc(venture.description);
     setEditSector(venture.sector || 'Agriculture & Agro Products');
+    setEditArchetype(venture.archetype || '');
     setShowEditModal(true);
   };
 
   /**
    * 4. UPDATE VENTURE API INTEGRATION (EDIT VENTURE)
-   * Matches Web: Sends ONLY name, venture_name, tagline, industry_sector via PUT
+   * Matches Web: Sends name, venture_name, tagline, industry_sector, archetype via PUT
    */
   const handleSaveEdit = async () => {
     if (!editName.trim() || !editingVenture) {
@@ -450,6 +456,7 @@ export const VentureLabVenturesScreen = () => {
     const vId = editingVenture.id;
     const newName = editName.trim();
     const newSector = editSector;
+    const newArchetype = editArchetype || null;
     const newDesc = editDesc.trim();
 
     // Optimistic UI update
@@ -460,6 +467,7 @@ export const VentureLabVenturesScreen = () => {
               ...v,
               name: newName,
               sector: newSector,
+              archetype: newArchetype,
               description: newDesc,
             }
           : v
@@ -476,6 +484,7 @@ export const VentureLabVenturesScreen = () => {
         venture_name: newName,
         tagline: newDesc,
         industry_sector: newSector,
+        archetype: newArchetype,
       });
       loadVentures();
     } catch (err: any) {
@@ -509,6 +518,7 @@ export const VentureLabVenturesScreen = () => {
         tagline: venture.description || null,
         stage: venture.stage,
         industry_sector: venture.sector || null,
+        archetype: venture.archetype || null,
       });
       loadVentures();
     } catch (err) {
@@ -587,6 +597,7 @@ export const VentureLabVenturesScreen = () => {
     }
     const name = formName.trim();
     const sector = formSector;
+    const archetype = formArchetype || null;
     const desc = formDesc.trim();
 
     try {
@@ -594,6 +605,7 @@ export const VentureLabVenturesScreen = () => {
       const res = await createVenture({
         venture_name: name,
         industry_sector: sector,
+        archetype,
         tagline: desc || undefined,
         stage: 'Discovery',
       });
@@ -608,6 +620,7 @@ export const VentureLabVenturesScreen = () => {
         id: newId,
         name,
         sector,
+        archetype,
         stage: 'Discovery',
         progress: 0,
         updatedTime: 'just now',
@@ -624,6 +637,7 @@ export const VentureLabVenturesScreen = () => {
       await AsyncStorage.removeItem(`@stridenex_active_canvas_${newId}`);
       setShowCreateModal(false);
       setFormName('');
+      setFormArchetype('');
       setFormDesc('');
       showToast(`Venture "${name}" created successfully`, 'success');
 
@@ -1005,34 +1019,38 @@ export const VentureLabVenturesScreen = () => {
               </TouchableOpacity>
             </View>
 
-            <Text style={styles.inputLabel}>Venture Name</Text>
-            <TextInput
-              style={styles.modalInput}
-              placeholder="e.g. FarmFlow"
-              placeholderTextColor="#94A3B8"
-              value={formName}
-              onChangeText={setFormName}
-            />
+            <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
+              <Text style={styles.inputLabel}>Venture Name</Text>
+              <TextInput
+                style={styles.modalInput}
+                placeholder="e.g. FarmFlow"
+                placeholderTextColor="#94A3B8"
+                value={formName}
+                onChangeText={setFormName}
+              />
 
-            <Text style={styles.inputLabel}>Industry Sector</Text>
-            <TouchableOpacity
-              style={styles.categoryPickerBtn}
-              onPress={() => openSectorPicker('create')}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.categoryPickerText} numberOfLines={1}>{formSector}</Text>
-              <ChevronDown size={16} color="#64748B" />
-            </TouchableOpacity>
+              <Text style={styles.inputLabel}>Industry Sector</Text>
+              <TouchableOpacity
+                style={styles.categoryPickerBtn}
+                onPress={() => openSectorPicker('create')}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.categoryPickerText} numberOfLines={1}>{formSector}</Text>
+                <ChevronDown size={16} color="#64748B" />
+              </TouchableOpacity>
 
-            <Text style={styles.inputLabel}>Description</Text>
-            <TextInput
-              style={[styles.modalInput, { height: 75, textAlignVertical: 'top' }]}
-              placeholder="What problem will your venture solve?"
-              placeholderTextColor="#94A3B8"
-              multiline
-              value={formDesc}
-              onChangeText={setFormDesc}
-            />
+              <ArchetypeSelectField value={formArchetype} onChange={setFormArchetype} />
+
+              <Text style={styles.inputLabel}>Description</Text>
+              <TextInput
+                style={[styles.modalInput, { height: 75, textAlignVertical: 'top' }]}
+                placeholder="What problem will your venture solve?"
+                placeholderTextColor="#94A3B8"
+                multiline
+                value={formDesc}
+                onChangeText={setFormDesc}
+              />
+            </ScrollView>
 
             <View style={styles.modalActions}>
               <TouchableOpacity
@@ -1078,34 +1096,38 @@ export const VentureLabVenturesScreen = () => {
               </TouchableOpacity>
             </View>
 
-            <Text style={styles.inputLabel}>Venture Name</Text>
-            <TextInput
-              style={styles.modalInput}
-              value={editName}
-              onChangeText={setEditName}
-              placeholder="Venture name..."
-              placeholderTextColor="#94A3B8"
-            />
+            <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
+              <Text style={styles.inputLabel}>Venture Name</Text>
+              <TextInput
+                style={styles.modalInput}
+                value={editName}
+                onChangeText={setEditName}
+                placeholder="Venture name..."
+                placeholderTextColor="#94A3B8"
+              />
 
-            <Text style={styles.inputLabel}>Industry Sector</Text>
-            <TouchableOpacity
-              style={styles.categoryPickerBtn}
-              onPress={() => openSectorPicker('edit')}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.categoryPickerText} numberOfLines={1}>{editSector}</Text>
-              <ChevronDown size={16} color="#64748B" />
-            </TouchableOpacity>
+              <Text style={styles.inputLabel}>Industry Sector</Text>
+              <TouchableOpacity
+                style={styles.categoryPickerBtn}
+                onPress={() => openSectorPicker('edit')}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.categoryPickerText} numberOfLines={1}>{editSector}</Text>
+                <ChevronDown size={16} color="#64748B" />
+              </TouchableOpacity>
 
-            <Text style={styles.inputLabel}>Description / Tagline</Text>
-            <TextInput
-              style={[styles.modalInput, { height: 75, textAlignVertical: 'top' }]}
-              value={editDesc}
-              onChangeText={setEditDesc}
-              placeholder="What problem does this venture solve?"
-              placeholderTextColor="#94A3B8"
-              multiline
-            />
+              <ArchetypeSelectField value={editArchetype} onChange={setEditArchetype} />
+
+              <Text style={styles.inputLabel}>Description / Tagline</Text>
+              <TextInput
+                style={[styles.modalInput, { height: 75, textAlignVertical: 'top' }]}
+                value={editDesc}
+                onChangeText={setEditDesc}
+                placeholder="What problem does this venture solve?"
+                placeholderTextColor="#94A3B8"
+                multiline
+              />
+            </ScrollView>
 
             {/* Action Buttons: Delete Venture (Left) and Cancel/Save (Right) */}
             <View style={[styles.modalActions, { justifyContent: 'space-between', alignItems: 'center' }]}>

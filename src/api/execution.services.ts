@@ -1,7 +1,8 @@
 import { api } from "./api.services";
 
 /*
- * Execution Hub — roadmap templates, venture milestones and tasks.
+ * Execution Hub — solution types (archetypes), the auto-selected roadmap,
+ * venture milestones and tasks.
  * Exact 1:1 parity with Web (stridenex/src/services/execution.services.ts):
  *  - Errors may come back as HTTP 200 with message.status = "error"; the useful reason
  *    is inside `_server_messages`, so unwrap() reads it from there.
@@ -15,38 +16,20 @@ import { api } from "./api.services";
  *  - delete_task refuses template tasks (is_custom = 0).
  */
 
+const ARCHETYPE = "method/stridenex_app.entrepreneurship.doctype.venture_archetype.venture_archetype";
 const TEMPLATE = "method/stridenex_app.entrepreneurship.doctype.venture_roadmap_template.venture_roadmap_template";
 const MILESTONE = "method/stridenex_app.entrepreneurship.doctype.venture_milestone.venture_milestone";
 const TASK = "method/stridenex_app.entrepreneurship.doctype.venture_task.venture_task";
 
-export interface RoadmapTemplateTask {
-  name?: string;
-  title: string;
-  priority: string;
-  description: string;
-  due_offset_days?: number;
-  suggested_role?: string;
-}
-
-export interface RoadmapTemplateMilestone {
-  name?: string;
-  sequence: number;
-  milestone_key: string;
-  title: string;
-  phase_category: string;
-  start_offset_days?: number;
-  duration_days: number;
-  tasks: RoadmapTemplateTask[];
-}
-
-export interface RoadmapTemplate {
+/** A solution type. The backend picks the roadmap template from it plus the venture's industry sector. */
+export interface VentureArchetype {
+  /** e.g. "Hardware_MedTech" — send this as `archetype`. */
   name: string;
-  template_name: string;
-  archetype: string;
-  total_duration_days: number;
-  description: string;
-  is_active?: number;
-  milestones: RoadmapTemplateMilestone[];
+  archetype_code: string;
+  /** e.g. "Medical Device & Clinical Hardware". */
+  title: string;
+  description: string | null;
+  sort_order: number;
 }
 
 export const MILESTONE_STATUSES = ["Pending", "In Progress", "Completed", "Blocked"] as const;
@@ -69,6 +52,18 @@ export interface VentureTaskChecklist {
   name: string;
   checklist_item: string;
   is_completed: number;
+}
+
+/** What "Start Execution Process" (apply_roadmap_template) returns. */
+export interface ApplyRoadmapResponse {
+  venture: string;
+  /** The template the backend auto-selected. */
+  template: string;
+  /** The archetype now saved on the venture. */
+  archetype: string | null;
+  total_milestones: number;
+  total_tasks: number;
+  milestones: VentureMilestone[];
 }
 
 export const TASK_STATUSES = ["Backlog", "To Do", "In Progress", "In Review", "Done"] as const;
@@ -193,34 +188,54 @@ const toTask = (t: Partial<VentureTask>): VentureTask => ({
   checklist: toChecklist(t.checklist),
 });
 
-let templatesCache: Promise<RoadmapTemplate[]> | null = null;
+let archetypesCache: Promise<VentureArchetype[]> | null = null;
 
 export const executionService = {
-  /** 1. Roadmap template library (cached for the session). */
-  getRoadmapTemplates(): Promise<RoadmapTemplate[]> {
-    templatesCache ??= request<RoadmapTemplate[]>(api.get(`${TEMPLATE}.get_roadmap_templates`))
-      .then((list) =>
-        (Array.isArray(list) ? list : [])
-          .filter((t) => t.is_active !== 0)
-          .map((t) => ({
-            ...t,
-            milestones: Array.isArray(t.milestones)
-              ? [...t.milestones].sort((a, b) => a.sequence - b.sequence)
-              : [],
+  /** 1. Active solution types, in display order (cached for the session). */
+  getVentureArchetypes(): Promise<VentureArchetype[]> {
+    archetypesCache ??= request<VentureArchetype[] | { archetypes?: VentureArchetype[] }>(
+      api.get(`${ARCHETYPE}.get_venture_archetypes`)
+    )
+      .then((data) =>
+        (Array.isArray(data) ? data : data?.archetypes ?? [])
+          .filter((a) => a?.name)
+          .map((a) => ({
+            name: a.name,
+            archetype_code: a.archetype_code || a.name,
+            title: a.title || a.name.replace(/_/g, " "),
+            description: a.description ?? null,
+            sort_order: num(a.sort_order),
           }))
+          .sort((a, b) => a.sort_order - b.sort_order || a.title.localeCompare(b.title))
       )
       .catch((e) => {
-        templatesCache = null; // allow retry on error
+        archetypesCache = null; // allow retry on error
         throw e;
       });
-    return templatesCache;
+    return archetypesCache;
   },
 
-  /** 2. Apply a template to the venture (only once per venture). */
-  async applyRoadmapTemplate(ventureId: string, templateName: string) {
-    return request<{ total_milestones?: number }>(
-      api.post(`${TEMPLATE}.apply_roadmap_template`, { venture: ventureId, template: templateName })
+  /**
+   * 2. Start Execution Process: the backend picks the template from the venture's
+   * industry sector + archetype and creates its milestones and starter tasks.
+   * Only once per venture. `template` is no longer sent.
+   */
+  async applyRoadmapTemplate(ventureId: string, archetype?: string): Promise<ApplyRoadmapResponse> {
+    const data = await request<Partial<ApplyRoadmapResponse> | null>(
+      api.post(`${TEMPLATE}.apply_roadmap_template`, {
+        venture: ventureId,
+        ...(archetype ? { archetype } : {}),
+      })
     );
+    const milestones = (Array.isArray(data?.milestones) ? data.milestones : []).map(toMilestone);
+    return {
+      venture: data?.venture ?? ventureId,
+      template: data?.template ?? "",
+      archetype: data?.archetype ?? archetype ?? null,
+      total_milestones: num(data?.total_milestones, milestones.length),
+      total_tasks: num(data?.total_tasks),
+      milestones,
+    };
   },
 
   /** 3. Milestones of a venture, in sequence order. */

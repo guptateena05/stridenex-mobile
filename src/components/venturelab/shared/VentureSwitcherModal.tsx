@@ -21,6 +21,7 @@ import {
   type ApiVenture,
 } from '@/api/venture.services';
 import { useToast } from '@/context/ToastContext';
+import { ArchetypeSelectField } from './ArchetypeSelectField';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -219,6 +220,7 @@ export const QuickCreateVentureModal = ({
   const { showToast } = useToast();
   const [name, setName] = useState('');
   const [sector, setSector] = useState('');
+  const [archetype, setArchetype] = useState('');
   const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -252,6 +254,7 @@ export const QuickCreateVentureModal = ({
     if (visible) {
       setName('');
       setSector('');
+      setArchetype('');
       setDescription('');
       setError(null);
       setSaving(false);
@@ -271,6 +274,7 @@ export const QuickCreateVentureModal = ({
       const res = await createVenture({
         venture_name: cleanName,
         industry_sector: sector.trim() || null,
+        archetype: archetype || null,
         tagline: description.trim() || null,
         stage: 'Discovery',
       });
@@ -289,6 +293,7 @@ export const QuickCreateVentureModal = ({
         stage: res?.stage || 'Discovery',
         status: res?.status || 'Active',
         industry_sector: sector.trim() || null,
+        archetype: res?.archetype ?? (archetype || null),
         overall_progress: 0,
       };
 
@@ -369,6 +374,8 @@ export const QuickCreateVentureModal = ({
               </Text>
               <ChevronDown size={16} color="#64748B" />
             </TouchableOpacity>
+
+            <ArchetypeSelectField value={archetype} onChange={setArchetype} />
 
             <Text style={styles.fieldLabel}>Tagline (optional)</Text>
             <TextInput

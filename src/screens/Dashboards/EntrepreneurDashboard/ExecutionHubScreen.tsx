@@ -15,6 +15,7 @@ import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/nativ
 import {
   AlertTriangle,
   ArrowRightLeft,
+  Building2,
   CalendarDays,
   CheckCircle2,
   CheckSquare,
@@ -44,7 +45,6 @@ import {
   TASK_STATUSES,
   type MilestoneStatus,
   type NewTaskPayload,
-  type RoadmapTemplate,
   type TaskPatch,
   type TaskStatus,
   type VentureMilestone,
@@ -60,7 +60,8 @@ import {
   PRIORITY_TONE,
   STATUS_TONE,
 } from '@/components/venturelab/execution/executionHelpers';
-import { TemplatePickerView } from '@/components/venturelab/execution/TemplatePickerView';
+import { ArchetypePickerView } from '@/components/venturelab/execution/ArchetypePickerView';
+import { TaskListView } from '@/components/venturelab/execution/TaskListView';
 import {
   DeleteMilestoneModal,
   MilestoneActionModal,
@@ -68,10 +69,10 @@ import {
   MoveTaskModal,
   TaskDetailModal,
   TaskFormModal,
-  TemplateConfirmModal,
   type MilestoneFormValues,
   type TaskFormValues,
 } from '@/components/venturelab/execution/ExecutionModals';
+import { useVentureArchetypes } from '@/components/venturelab/shared/useVentureArchetypes';
 import {
   QuickCreateVentureModal,
   VentureSwitcherModal,
@@ -79,12 +80,6 @@ import {
 } from '@/components/venturelab/shared/VentureSwitcherModal';
 
 const TASKS_VIEW_KEY = 'stridenex:venturelab:tasks-list-view';
-
-type TemplatesState = {
-  status: 'idle' | 'loading' | 'ready' | 'error';
-  list: RoadmapTemplate[];
-  error?: string;
-};
 
 export const ExecutionHubScreen = () => {
   const insets = useSafeAreaInsets();
@@ -113,7 +108,12 @@ export const ExecutionHubScreen = () => {
   const [error, setError] = useState<string | null>(null);
   const [milestones, setMilestones] = useState<VentureMilestone[]>([]);
   const [tasks, setTasks] = useState<VentureTask[]>([]);
-  const [templates, setTemplates] = useState<TemplatesState>({ status: 'idle', list: [] });
+  const [choice, setChoice] = useState<string | null>(null);
+
+  // Solution types are needed straight away when the venture has no roadmap yet.
+  const archetypes = useVentureArchetypes({
+    auto: !loading && !error && !!activeVenture && milestones.length === 0,
+  });
 
   // UI state matching Web ExecutionView
   const [filter, setFilter] = useState<string | null>(null);
@@ -122,7 +122,6 @@ export const ExecutionHubScreen = () => {
   // Modals
   const [milestoneForm, setMilestoneForm] = useState<{ milestone?: VentureMilestone } | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [applying, setApplying] = useState<RoadmapTemplate | null>(null);
   const [applyBusy, setApplyBusy] = useState(false);
   const [deletingMilestone, setDeletingMilestone] = useState<VentureMilestone | null>(null);
   const [deleteMilestoneBusy, setDeleteMilestoneBusy] = useState(false);
@@ -134,6 +133,21 @@ export const ExecutionHubScreen = () => {
 
   const isFetchingRef = useRef(false);
   const activeVentureIdRef = useRef<string>('');
+  const taskQueuesRef = useRef(new Map<string, Promise<unknown>>());
+
+  const inOrder = <T,>(taskName: string, run: () => Promise<T>): Promise<T> => {
+    const prev = taskQueuesRef.current.get(taskName) ?? Promise.resolve();
+    const next = prev.catch(() => undefined).then(run);
+    taskQueuesRef.current.set(taskName, next);
+    void next
+      .finally(() => {
+        if (taskQueuesRef.current.get(taskName) === next) {
+          taskQueuesRef.current.delete(taskName);
+        }
+      })
+      .catch(() => undefined);
+    return next;
+  };
 
   // Load persisted list/board preference matching Web useLocalFlag
   useEffect(() => {
@@ -223,49 +237,65 @@ export const ExecutionHubScreen = () => {
     setActiveVenture(ven);
     setFilter(null);
     setOpenTaskId(null);
+    setChoice(null);
+    setPickerOpen(false);
+    setMilestoneForm(null);
+    setTaskForm(null);
+    setDeletingMilestone(null);
+    setMenuMilestone(null);
+    setMovingTask(null);
     await AsyncStorage.setItem('activeVentureId', ven.name);
     await AsyncStorage.setItem('activeVentureName', ven.venture_name || ven.name);
     showToast(`Active venture: "${ven.venture_name || ven.name}"`, 'info');
     await loadExecutionForVenture(ven.name);
   };
 
-  // API 1: Load roadmap templates
-  const loadTemplates = useCallback(() => {
-    if (templates.status === 'loading' || templates.status === 'ready') return;
-    setTemplates({ status: 'loading', list: [] });
-    executionService
-      .getRoadmapTemplates()
-      .then((list) => setTemplates({ status: 'ready', list }))
-      .catch((e) => setTemplates({ status: 'error', list: [], error: errMsg(e) }));
-  }, [templates.status]);
-
-  const needTemplates = !loading && !error && !!activeVenture && milestones.length === 0 && templates.status === 'idle';
-  useEffect(() => {
-    if (!needTemplates) return;
-    loadTemplates();
-  }, [needTemplates, loadTemplates]);
+  // The student's pick, else the archetype already saved on the venture.
+  const savedArchetype = archetypes.list.some((a) => a.name === activeVenture?.archetype)
+    ? activeVenture?.archetype ?? null
+    : null;
+  const selectedArchetype = choice ?? savedArchetype;
 
   const openPicker = () => {
-    loadTemplates();
+    archetypes.ensureLoaded();
     setPickerOpen(true);
   };
 
-  // API 2: Apply Roadmap Template
-  const confirmApplyTemplate = async () => {
-    if (!applying || !activeVenture) return;
+  // API 2: Start Execution Process (backend auto-picks template from sector + archetype)
+  const startExecution = async () => {
+    if (!selectedArchetype || applyBusy || !activeVenture) return;
     setApplyBusy(true);
     try {
-      await executionService.applyRoadmapTemplate(activeVenture.name, applying.name);
+      const res = await executionService.applyRoadmapTemplate(activeVenture.name, selectedArchetype);
+      const [msList, tasksRes] = await Promise.all([
+        executionService.getMilestones(activeVenture.name),
+        executionService.getTasks({ venture: activeVenture.name }),
+      ]);
+      if (activeVentureIdRef.current === activeVenture.name) {
+        setMilestones(msList);
+        setTasks(tasksRes.tasks);
+      }
+      const totalMilestones = res.total_milestones || msList.length;
+      const totalTasks = res.total_tasks || tasksRes.tasks.filter((t) => !t.is_custom).length;
       showToast(
-        `${applying.template_name || applying.name} applied: your roadmap is ready 🚀`,
+        `Roadmap ready: ${res.template || 'your roadmap'} (${totalMilestones} milestones, ${totalTasks} tasks)`,
         'success'
       );
-      setApplying(null);
       setPickerOpen(false);
       setFilter(null);
-      await loadExecutionForVenture(activeVenture.name);
+      // Pick up the venture's saved archetype and active template
+      getVentures()
+        .then((list) => {
+          if (Array.isArray(list) && list.length > 0) {
+            setVentures(list);
+            const updated = list.find((v) => v.name === activeVenture.name);
+            if (updated) setActiveVenture(updated);
+          }
+        })
+        .catch(() => {});
     } catch (e) {
-      showToast(`Couldn’t apply the template: ${errMsg(e)}`, 'error');
+      // Keep selection so the student can retry
+      showToast(`Couldn’t start the execution process: ${errMsg(e)}`, 'error');
     } finally {
       setApplyBusy(false);
     }
@@ -386,7 +416,7 @@ export const ExecutionHubScreen = () => {
     const before = tasks.find((t) => t.name === task.name) ?? task;
     setTaskRow(task.name, (t) => ({ ...t, ...patch }));
     try {
-      const saved = await executionService.updateTask(task.name, patch);
+      const saved = await inOrder(task.name, () => executionService.updateTask(task.name, patch));
       if (saved) setTaskRow(task.name, (t) => ({ ...saved, checklist: t.checklist }));
     } catch (e) {
       setTaskRow(task.name, (t) => ({
@@ -414,7 +444,7 @@ export const ExecutionHubScreen = () => {
 
   // API 10: Delete Task
   const handleDeleteTask = async (task: VentureTask) => {
-    await executionService.deleteTask(task.name);
+    await inOrder(task.name, () => executionService.deleteTask(task.name));
     setTasks((prev) => prev.filter((t) => t.name !== task.name));
   };
 
@@ -427,7 +457,7 @@ export const ExecutionHubScreen = () => {
   const handleAddChecklistItem = async (task: VentureTask, text: string) => {
     const clean = text.trim();
     if (!clean || !activeVenture) return;
-    const rows = await executionService.addChecklistItem(task.name, clean);
+    const rows = await inOrder(task.name, () => executionService.addChecklistItem(task.name, clean));
     if (rows.length > 0) {
       setChecklistRows(task.name, () => rows);
     } else {
@@ -446,11 +476,13 @@ export const ExecutionHubScreen = () => {
       );
     put(patch);
     try {
-      await executionService.updateChecklistItem({
-        task: task.name,
-        checklist_id: row.name,
-        ...patch,
-      });
+      await inOrder(task.name, () =>
+        executionService.updateChecklistItem({
+          task: task.name,
+          checklist_id: row.name,
+          ...patch,
+        })
+      );
     } catch (e) {
       put({ checklist_item: row.checklist_item, is_completed: row.is_completed });
       throw e;
@@ -462,7 +494,7 @@ export const ExecutionHubScreen = () => {
     const index = currentRows.findIndex((r) => r.name === row.name);
     setChecklistRows(task.name, (rows) => rows.filter((r) => r.name !== row.name));
     try {
-      await executionService.deleteChecklistItem(task.name, row.name);
+      await inOrder(task.name, () => executionService.deleteChecklistItem(task.name, row.name));
     } catch (e) {
       setChecklistRows(task.name, (rows) => {
         const next = [...rows];
@@ -630,35 +662,37 @@ export const ExecutionHubScreen = () => {
               <Text style={styles.ventureTagline}>{activeVenture.tagline}</Text>
             ) : null}
 
-            {/* Action Buttons matching Web */}
+            {/* Action Buttons matching Web ExecutionView */}
             <View style={styles.actionsGrid}>
-              <TouchableOpacity
-                style={[
-                  styles.outlineActionBtn,
-                  stats.templateApplied && styles.outlineActionBtnDisabled,
-                ]}
-                onPress={openPicker}
-                disabled={stats.templateApplied}
-                activeOpacity={0.75}
-              >
-                {stats.templateApplied ? (
-                  <CheckCircle2 size={14} color="#059669" style={{ marginRight: 6 }} />
-                ) : (
-                  <MapIcon size={14} color="#0F172A" style={{ marginRight: 6 }} />
-                )}
-                <Text
+              {hasRoadmap && (
+                <TouchableOpacity
                   style={[
-                    styles.outlineActionBtnText,
-                    stats.templateApplied && { color: '#475569' },
+                    styles.outlineActionBtn,
+                    stats.templateApplied && styles.outlineActionBtnDisabled,
                   ]}
-                  numberOfLines={1}
+                  onPress={openPicker}
+                  disabled={stats.templateApplied}
+                  activeOpacity={0.75}
                 >
-                  {stats.templateApplied ? 'Template applied' : 'Apply Template'}
-                </Text>
-              </TouchableOpacity>
+                  {stats.templateApplied ? (
+                    <CheckCircle2 size={14} color="#059669" style={{ marginRight: 6 }} />
+                  ) : (
+                    <MapIcon size={14} color="#0F172A" style={{ marginRight: 6 }} />
+                  )}
+                  <Text
+                    style={[
+                      styles.outlineActionBtnText,
+                      stats.templateApplied && { color: '#475569' },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {stats.templateApplied ? 'Roadmap generated' : 'Generate Roadmap'}
+                  </Text>
+                </TouchableOpacity>
+              )}
 
               <TouchableOpacity
-                style={styles.outlineActionBtn}
+                style={[styles.outlineActionBtn, !hasRoadmap && { flex: 0, width: '100%' }]}
                 onPress={() => setMilestoneForm({})}
                 activeOpacity={0.75}
               >
@@ -764,8 +798,8 @@ export const ExecutionHubScreen = () => {
             </TouchableOpacity>
           </View>
         ) : !hasRoadmap ? (
-          /* State A: No Roadmap Yet -> Onboarding Banner + Template Picker */
-          <View style={{ gap: 14 }}>
+          /* State A: No Roadmap Yet -> Initialize Your Execution Roadmap + Archetype Picker */
+          <View style={styles.onboardSection}>
             <View style={styles.onboardCard}>
               <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
                 <View style={styles.onboardIcon}>
@@ -773,12 +807,23 @@ export const ExecutionHubScreen = () => {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.onboardTitle}>
-                    No execution roadmap initialized for this venture.
+                    Initialize Your Execution Roadmap
                   </Text>
                   <Text style={styles.onboardSub}>
-                    Pick a ready-made roadmap to get milestones and tasks instantly, or build your
-                    own from scratch.
+                    We’ll automatically generate tailored milestones and starter tasks for{' '}
+                    <Text style={{ fontWeight: '800', color: '#0F172A' }}>
+                      {activeVenture?.venture_name || activeVenture?.name}
+                    </Text>
+                    .
                   </Text>
+                  {activeVenture?.industry_sector ? (
+                    <View style={styles.sectorChipBadge}>
+                      <Building2 size={12} color="#4338CA" />
+                      <Text style={styles.sectorChipText} numberOfLines={1}>
+                        {activeVenture.industry_sector}
+                      </Text>
+                    </View>
+                  ) : null}
                 </View>
               </View>
               <TouchableOpacity
@@ -791,13 +836,22 @@ export const ExecutionHubScreen = () => {
               </TouchableOpacity>
             </View>
 
-            <TemplatePickerView
-              status={templates.status}
-              templates={templates.list}
-              error={templates.error}
-              onRetry={loadTemplates}
-              onPick={setApplying}
-            />
+            <View style={styles.onboardBody}>
+              <ArchetypePickerView
+                status={
+                  archetypes.status === 'idle' && archetypes.loading
+                    ? 'loading'
+                    : archetypes.status
+                }
+                archetypes={archetypes.list}
+                error={archetypes.error}
+                value={selectedArchetype}
+                onChange={setChoice}
+                onRetry={archetypes.retry}
+                onStart={startExecution}
+                busy={applyBusy}
+              />
+            </View>
           </View>
         ) : (
           /* State B: Roadmap Strip + Task Board */
@@ -976,7 +1030,7 @@ export const ExecutionHubScreen = () => {
               <View style={styles.boardHeaderRow}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.sectionTitle}>Task Board</Text>
-                  {selectedMilestone ? (
+                  {listView ? null : selectedMilestone ? (
                     <TouchableOpacity
                       style={styles.activeFilterPill}
                       onPress={() => setFilter(null)}
@@ -1029,8 +1083,8 @@ export const ExecutionHubScreen = () => {
                 </View>
               </View>
 
-              {/* Empty Board Callout */}
-              {shownTasks.length === 0 && (
+              {/* Empty Board Callout (Board view only — List view renders its own empty state) */}
+              {!listView && shownTasks.length === 0 && (
                 <View style={styles.emptyBoardCard}>
                   <View style={styles.emptyBoardIcon}>
                     <Inbox size={20} color="#64748B" />
@@ -1057,134 +1111,17 @@ export const ExecutionHubScreen = () => {
 
               {/* List View vs Kanban Board View */}
               {listView ? (
-                shownTasks.length > 0 && (
-                  <View style={{ gap: 12 }}>
-                    {columns.map(({ status, items }) => (
-                      <View key={status} style={styles.listSectionCard}>
-                        <View style={styles.listSectionHeader}>
-                          <View
-                            style={[styles.statusDot, { backgroundColor: STATUS_TONE[status].dot }]}
-                          />
-                          <Text
-                            style={[
-                              styles.listSectionTitle,
-                              { color: STATUS_TONE[status].head },
-                            ]}
-                          >
-                            {status}
-                          </Text>
-                          <View style={styles.countPill}>
-                            <Text style={styles.countPillText}>{items.length}</Text>
-                          </View>
-                          <TouchableOpacity
-                            style={styles.listAddBtn}
-                            onPress={() => setTaskForm({ open: true, status })}
-                          >
-                            <Plus size={13} color="#0F0FBD" />
-                            <Text style={styles.listAddBtnText}>Add</Text>
-                          </TouchableOpacity>
-                        </View>
-
-                        {items.length === 0 ? (
-                          <Text style={styles.listEmptyText}>No tasks</Text>
-                        ) : (
-                          items.map((t, idx) => {
-                            const done = t.status === 'Done';
-                            const due = dueInfo(t.due_date, done);
-                            const pTone = PRIORITY_TONE[t.priority];
-                            const ms =
-                              !selectedMilestone && t.milestone
-                                ? milestonesByName[t.milestone]
-                                : undefined;
-                            const chkDone = t.checklist.filter((c) => c.is_completed).length;
-
-                            return (
-                              <TouchableOpacity
-                                key={t.name}
-                                style={[
-                                  styles.listRow,
-                                  idx === items.length - 1 && { borderBottomWidth: 0 },
-                                ]}
-                                onPress={() => setOpenTaskId(t.name)}
-                                activeOpacity={0.75}
-                              >
-                                <View
-                                  style={[
-                                    styles.listRowDot,
-                                    { backgroundColor: STATUS_TONE[t.status].dot },
-                                  ]}
-                                />
-                                <View style={{ flex: 1 }}>
-                                  <Text
-                                    style={[
-                                      styles.listRowTitle,
-                                      done && styles.taskTitleDone,
-                                    ]}
-                                    numberOfLines={2}
-                                  >
-                                    {t.title}
-                                  </Text>
-                                  <View style={styles.taskMetaRow}>
-                                    <View
-                                      style={[
-                                        styles.priorityBadge,
-                                        { backgroundColor: pTone.bg, borderColor: pTone.border },
-                                      ]}
-                                    >
-                                      <Text style={[styles.priorityBadgeText, { color: pTone.text }]}>
-                                        {t.priority}
-                                      </Text>
-                                    </View>
-                                    {ms && (
-                                      <Text style={styles.listMsText} numberOfLines={1}>
-                                        M{ms.sequence} · {ms.title}
-                                      </Text>
-                                    )}
-                                    {t.due_date ? (
-                                      <Text style={[styles.taskMetaText, { color: due.color }]}>
-                                        {due.label}
-                                      </Text>
-                                    ) : null}
-                                    {t.checklist.length > 0 && (
-                                      <View
-                                        style={[
-                                          styles.checklistPill,
-                                          chkDone === t.checklist.length && styles.checklistPillDone,
-                                        ]}
-                                      >
-                                        <CheckSquare
-                                          size={10}
-                                          color={
-                                            chkDone === t.checklist.length ? '#047857' : '#475569'
-                                          }
-                                        />
-                                        <Text
-                                          style={[
-                                            styles.checklistPillText,
-                                            chkDone === t.checklist.length && { color: '#047857' },
-                                          ]}
-                                        >
-                                          {chkDone}/{t.checklist.length}
-                                        </Text>
-                                      </View>
-                                    )}
-                                  </View>
-                                </View>
-                                <TouchableOpacity
-                                  style={styles.moveIconBtn}
-                                  onPress={() => setMovingTask(t)}
-                                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                                >
-                                  <ArrowRightLeft size={15} color="#64748B" />
-                                </TouchableOpacity>
-                              </TouchableOpacity>
-                            );
-                          })
-                        )}
-                      </View>
-                    ))}
-                  </View>
-                )
+                <TaskListView
+                  key={activeVenture?.name || 'none'}
+                  tasks={shownTasks}
+                  milestones={milestones}
+                  milestonesByName={milestonesByName}
+                  milestoneFilter={selectedMilestone?.name ?? ''}
+                  onMilestoneFilter={setFilter}
+                  onOpen={(t) => setOpenTaskId(t.name)}
+                  onMove={(t) => setMovingTask(t)}
+                  onAdd={(s) => setTaskForm({ open: true, status: s })}
+                />
               ) : (
                 <ScrollView
                   horizontal
@@ -1356,6 +1293,7 @@ export const ExecutionHubScreen = () => {
 
       {detailTask && (
         <TaskDetailModal
+          key={detailTask.name}
           task={detailTask}
           milestone={detailTask.milestone ? milestonesByName[detailTask.milestone] : undefined}
           onClose={() => setOpenTaskId(null)}
@@ -1369,52 +1307,53 @@ export const ExecutionHubScreen = () => {
         />
       )}
 
-      {/* Template Picker Modal (from top "Apply Template" button) */}
+      {/* Generate Roadmap Modal (from top "Generate Roadmap" button when custom milestones already exist) */}
       <Modal
-        visible={pickerOpen && !applying}
+        visible={pickerOpen}
         transparent
         animationType="fade"
-        onRequestClose={() => setPickerOpen(false)}
+        onRequestClose={() => !applyBusy && setPickerOpen(false)}
       >
         <View style={styles.modalOverlay}>
           <TouchableOpacity
             style={StyleSheet.absoluteFill}
             activeOpacity={1}
-            onPress={() => setPickerOpen(false)}
+            onPress={() => !applyBusy && setPickerOpen(false)}
           />
           <View style={styles.pickerModalCard}>
             <View style={styles.pickerModalHeader}>
               <View style={{ flex: 1, marginRight: 8 }}>
-                <Text style={styles.pickerModalTitle}>Apply a roadmap template</Text>
+                <Text style={styles.pickerModalTitle}>Generate your roadmap</Text>
                 <Text style={styles.pickerModalSub}>
-                  Templates add milestones and tasks to your roadmap. A venture can use one
-                  template.
+                  We’ll add tailored milestones and starter tasks for{' '}
+                  {activeVenture?.venture_name || activeVenture?.name || 'your venture'}
+                  {activeVenture?.industry_sector ? ` (${activeVenture.industry_sector})` : ''}. A
+                  venture&apos;s roadmap can be generated once.
                 </Text>
               </View>
-              <TouchableOpacity onPress={() => setPickerOpen(false)}>
+              <TouchableOpacity onPress={() => !applyBusy && setPickerOpen(false)}>
                 <X size={20} color="#64748B" />
               </TouchableOpacity>
             </View>
             <ScrollView style={{ maxHeight: 460 }} showsVerticalScrollIndicator={false}>
-              <TemplatePickerView
-                status={templates.status}
-                templates={templates.list}
-                error={templates.error}
-                onRetry={loadTemplates}
-                onPick={setApplying}
+              <ArchetypePickerView
+                status={
+                  archetypes.status === 'idle' && archetypes.loading
+                    ? 'loading'
+                    : archetypes.status
+                }
+                archetypes={archetypes.list}
+                error={archetypes.error}
+                value={selectedArchetype}
+                onChange={setChoice}
+                onRetry={archetypes.retry}
+                onStart={startExecution}
+                busy={applyBusy}
               />
             </ScrollView>
           </View>
         </View>
       </Modal>
-
-      <TemplateConfirmModal
-        template={applying}
-        ventureName={activeVenture?.venture_name || activeVenture?.name || 'Venture'}
-        busy={applyBusy}
-        onClose={() => setApplying(null)}
-        onConfirm={confirmApplyTemplate}
-      />
 
       <DeleteMilestoneModal
         milestone={deletingMilestone}
@@ -1763,13 +1702,47 @@ const styles = StyleSheet.create({
     padding: 24,
     alignItems: 'center',
   },
-  onboardCard: {
-    backgroundColor: '#EEF2FF',
+  onboardSection: {
+    backgroundColor: '#FFFFFF',
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#C7D2FE',
+    borderColor: '#E0E7FF',
+    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 3,
+    elevation: 1,
+  },
+  onboardCard: {
+    backgroundColor: '#EEF2FF',
     padding: 16,
     gap: 12,
+  },
+  onboardBody: {
+    borderTopWidth: 1,
+    borderTopColor: '#E0E7FF',
+    padding: 16,
+    backgroundColor: '#FFFFFF',
+  },
+  sectorChipBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 5,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#C7D2FE',
+    borderRadius: 99,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    marginTop: 8,
+  },
+  sectorChipText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#4338CA',
+    maxWidth: 220,
   },
   onboardIcon: {
     width: 42,

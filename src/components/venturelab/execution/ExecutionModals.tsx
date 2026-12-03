@@ -22,7 +22,6 @@ import {
   Minus,
   Pencil,
   Plus,
-  Sparkles,
   Square,
   Trash2,
   X,
@@ -33,7 +32,6 @@ import {
   TASK_STATUSES,
   type MilestoneStatus,
   type NewTaskPayload,
-  type RoadmapTemplate,
   type TaskPatch,
   type TaskPriority,
   type TaskStatus,
@@ -50,7 +48,6 @@ import {
   parseDay,
   PRIORITY_TONE,
   STATUS_TONE,
-  templateTaskCount,
   toIsoYmd,
 } from './executionHelpers';
 
@@ -1163,94 +1160,7 @@ export const TaskDetailModal = ({
 };
 
 /* ========================================================================== */
-/* 4. Apply Template Confirmation Modal                                       */
-/* ========================================================================== */
-
-export const TemplateConfirmModal = ({
-  template,
-  ventureName,
-  busy,
-  onClose,
-  onConfirm,
-}: {
-  template: RoadmapTemplate | null;
-  ventureName: string;
-  busy: boolean;
-  onClose: () => void;
-  onConfirm: () => void;
-}) => (
-  <Modal
-    visible={!!template}
-    transparent
-    animationType="fade"
-    onRequestClose={() => !busy && onClose()}
-  >
-    <View style={styles.overlay}>
-      <TouchableOpacity
-        style={StyleSheet.absoluteFill}
-        activeOpacity={1}
-        onPress={() => !busy && onClose()}
-      />
-      <View style={styles.card}>
-        <View style={styles.header}>
-          <View style={{ flex: 1, marginRight: 8 }}>
-            <Text style={styles.title}>
-              Apply {template?.template_name || template?.name || 'template'}?
-            </Text>
-            {template && (
-              <Text style={styles.subtitle}>
-                This adds {template.milestones.length} milestones and {templateTaskCount(template)}{' '}
-                tasks to {ventureName}. You can only apply one template per venture.
-              </Text>
-            )}
-          </View>
-          <TouchableOpacity onPress={() => !busy && onClose()}>
-            <X size={20} color="#64748B" />
-          </TouchableOpacity>
-        </View>
-
-        {template && (
-          <ScrollView style={{ maxHeight: 280, marginTop: 8 }} showsVerticalScrollIndicator={false}>
-            {template.milestones.map((m) => (
-              <View key={m.milestone_key || m.sequence} style={styles.templatePreviewItem}>
-                <View style={styles.templateSeqBadge}>
-                  <Text style={styles.templateSeqText}>{m.sequence}</Text>
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.templatePreviewTitle}>{m.title}</Text>
-                  <Text style={styles.templatePreviewMeta}>
-                    {m.phase_category} · {m.duration_days} days · {m.tasks?.length ?? 0} tasks
-                  </Text>
-                </View>
-              </View>
-            ))}
-          </ScrollView>
-        )}
-
-        <View style={styles.footer}>
-          <TouchableOpacity style={styles.outlineBtn} onPress={onClose} disabled={busy}>
-            <Text style={styles.outlineBtnText}>Cancel</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.primaryBtn, busy && { opacity: 0.7 }]}
-            onPress={onConfirm}
-            disabled={busy}
-          >
-            {busy ? (
-              <ActivityIndicator size="small" color="#FFFFFF" style={{ marginRight: 6 }} />
-            ) : (
-              <Sparkles size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
-            )}
-            <Text style={styles.primaryBtnText}>{busy ? 'Applying…' : 'Apply roadmap'}</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    </View>
-  </Modal>
-);
-
-/* ========================================================================== */
-/* 5. Delete Milestone Confirmation Modal                                     */
+/* 4. Delete Milestone Confirmation Modal                                     */
 /* ========================================================================== */
 
 export const DeleteMilestoneModal = ({

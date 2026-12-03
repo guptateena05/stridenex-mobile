@@ -1,16 +1,11 @@
 import {
-  Boxes,
   CheckCircle2,
   Circle,
-  Cpu,
   OctagonAlert,
   PlayCircle,
-  Rocket,
-  ShoppingBag,
 } from 'lucide-react-native';
 import type {
   MilestoneStatus,
-  RoadmapTemplate,
   TaskPriority,
   TaskStatus,
 } from '@/api/execution.services';
@@ -141,31 +136,6 @@ export const STATUS_TONE: Record<TaskStatus, { dot: string; head: string }> = {
   'In Progress': { dot: '#0F0FBD', head: '#0F0FBD' },
   'In Review': { dot: '#F59E0B', head: '#92400E' },
   Done: { dot: '#10B981', head: '#065F46' },
-};
-
-/* ---------------- Template meta ---------------- */
-
-const ARCHETYPE: Record<string, { label: string; icon: any; bg: string; text: string; border: string }> = {
-  Tech_SaaS: { label: 'Tech & SaaS', icon: Cpu, bg: '#EEF2FF', text: '#4338CA', border: '#C7D2FE' },
-  Hardware: { label: 'Hardware', icon: Boxes, bg: '#F1F5F9', text: '#334155', border: '#E2E8F0' },
-  D2C: { label: 'D2C', icon: ShoppingBag, bg: '#FDF2F8', text: '#BE185D', border: '#FBCFE8' },
-};
-
-export const archetypeMeta = (a: string) =>
-  ARCHETYPE[a] ?? {
-    label: (a || 'Startup').replace(/_/g, ' '),
-    icon: Rocket,
-    bg: '#FFF7ED',
-    text: '#C2410C',
-    border: '#FED7AA',
-  };
-
-export const templateTaskCount = (t: RoadmapTemplate) =>
-  t.milestones.reduce((n, m) => n + (m.tasks?.length ?? 0), 0);
-
-export const formatWeeks = (days: number) => {
-  const w = Math.round(days / 7);
-  return w >= 2 ? `${w} weeks` : `${days} days`;
 };
 
 export const getStageBadgeTone = (stage?: string) => {

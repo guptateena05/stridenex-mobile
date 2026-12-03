@@ -9,6 +9,7 @@ export interface ApiVenture {
   stage: string; // e.g. "Discovery", "Ideation", "Validation", "Development", "Launch Ready"
   status: string; // "Active" | "Archived" | string
   industry_sector: string | null;
+  archetype?: string | null;
   created_on?: string;
   overall_progress: number;
   active_canvas?: string | null;
@@ -62,6 +63,7 @@ export interface ApiStoryChapter {
 export interface CreateVenturePayload {
   venture_name: string;
   industry_sector?: string | null;
+  archetype?: string | null;
   tagline?: string | null;
   stage?: string;
   student_owner?: string;
@@ -85,6 +87,7 @@ export interface UpdateVenturePayload {
   stage?: string;
   status?: string;
   industry_sector?: string | null;
+  archetype?: string | null;
   overall_progress?: number;
   active_canvas?: string | null;
   active_template?: string | null;
@@ -149,6 +152,7 @@ export const createVenture = async (data: CreateVenturePayload): Promise<any> =>
       stage: data.stage || "Discovery",
       status: "Active",
       industry_sector: data.industry_sector ?? null,
+      archetype: data.archetype || null,
     };
     if (studentOwner) {
       payload.student_owner = studentOwner;
@@ -201,6 +205,9 @@ export const updateVenture = async (data: UpdateVenturePayload): Promise<any> =>
     }
     if (data.industry_sector !== undefined) {
       payload.industry_sector = data.industry_sector ?? null;
+    }
+    if (data.archetype !== undefined) {
+      payload.archetype = data.archetype ?? null;
     }
     if (data.status !== undefined) {
       payload.status = data.status;

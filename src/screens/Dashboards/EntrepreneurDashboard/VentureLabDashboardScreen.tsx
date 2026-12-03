@@ -48,6 +48,7 @@ import {
   VentureSwitcherModal,
   DropdownAnchor,
 } from '../../../components/venturelab/shared/VentureSwitcherModal';
+import { ArchetypeSelectField } from '../../../components/venturelab/shared/ArchetypeSelectField';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -139,6 +140,7 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [newVentureName, setNewVentureName] = useState<string>('');
   const [newVentureSector, setNewVentureSector] = useState<string>('Agriculture & Agro Products');
+  const [newVentureArchetype, setNewVentureArchetype] = useState<string>('');
   const [newVentureStage, setNewVentureStage] = useState<string>('Discovery');
   const [newVentureDesc, setNewVentureDesc] = useState<string>('');
 
@@ -406,6 +408,7 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
       const res = await createVenture({
         venture_name: name,
         industry_sector: sector,
+        archetype: newVentureArchetype || null,
         tagline: desc,
         stage,
       });
@@ -434,6 +437,7 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
 
       setNewVentureName('');
       setNewVentureSector('Agriculture & Agro Products');
+      setNewVentureArchetype('');
       setNewVentureDesc('');
       setShowCreateModal(false);
       showToast(`Venture "${name}" created successfully`, 'success');
@@ -881,7 +885,10 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
         visible={showCreateModal}
         transparent
         animationType="fade"
-        onRequestClose={() => setShowCreateModal(false)}
+        onRequestClose={() => {
+          setShowCreateModal(false);
+          setNewVentureArchetype('');
+        }}
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.createModalCard}>
@@ -893,7 +900,10 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
                 </Text>
               </View>
               <TouchableOpacity
-                onPress={() => setShowCreateModal(false)}
+                onPress={() => {
+                  setShowCreateModal(false);
+                  setNewVentureArchetype('');
+                }}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 <X size={20} color="#64748B" />
@@ -933,6 +943,9 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
                 </TouchableOpacity>
               </View>
 
+              {/* Solution Type (optional) */}
+              <ArchetypeSelectField value={newVentureArchetype} onChange={setNewVentureArchetype} />
+
               {/* Description / Tagline */}
               <View style={styles.formGroup}>
                 <Text style={styles.formLabel}>Description / Tagline</Text>
@@ -953,7 +966,10 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
             <View style={styles.createModalActions}>
               <TouchableOpacity
                 style={styles.cancelBtn}
-                onPress={() => setShowCreateModal(false)}
+                onPress={() => {
+                  setShowCreateModal(false);
+                  setNewVentureArchetype('');
+                }}
               >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
               </TouchableOpacity>
