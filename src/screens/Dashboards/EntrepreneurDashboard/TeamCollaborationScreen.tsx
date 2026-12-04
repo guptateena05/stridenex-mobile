@@ -1,759 +1,682 @@
-import React, { useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
+  ActivityIndicator,
+  Modal,
+  RefreshControl,
   ScrollView,
+  StyleSheet,
+  Text,
   TouchableOpacity,
-  TextInput,
-  Modal
+  View,
 } from 'react-native';
-import { useSafeAreaInsets, SafeAreaView } from 'react-native-safe-area-context';
-import { typography } from '@/theme/typography';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import {
-  Users,
-  Check,
-  Calendar,
-  Gauge,
-  Plus,
-  X,
+  AlertTriangle,
   ChevronDown,
-  Shield,
-  Trash2
+  Crown,
+  Eye,
+  FolderOpen,
+  Lock,
+  MailPlus,
+  PenLine,
+  Plus,
+  UserCheck,
+  Users,
 } from 'lucide-react-native';
+import { useAuth } from '@/context/AuthContext';
+import { useToast } from '@/context/ToastContext';
+import { getVentures, type ApiVenture } from '@/api/venture.services';
+import {
+  teamService,
+  toPermission,
+  type CollaboratorPermission,
+  type PendingInvitation,
+  type TeamMemberRecord,
+  type TeamMembersResponse,
+} from '@/api/team.services';
+import { getStageBadgeTone } from '@/components/venturelab/execution/executionHelpers';
+import {
+  QuickCreateVentureModal,
+  VentureSwitcherModal,
+  type DropdownAnchor,
+} from '@/components/venturelab/shared/VentureSwitcherModal';
+import { EditMemberModal } from '@/components/venturelab/team/EditMemberModal';
+import { InviteMemberModal, type InviteInput } from '@/components/venturelab/team/InviteMemberModal';
+import { PendingInvitationsCard } from '@/components/venturelab/team/PendingInvitationsCard';
+import { TeamMemberList } from '@/components/venturelab/team/TeamMemberList';
+import { errMsg, PERMISSION_COPY } from '@/components/venturelab/team/TeamPrimitives';
 
-const MODULES = [
-  'Idea Discovery',
-  'Business Model Canvas',
-  'Market Intelligence',
-  'Validation Lab',
-  'Financial Planner',
-  'Execution Hub',
-  'Team & Collaboration',
-  'Venture Assessment',
-  'AI Co-pilot',
-];
+type TeamLoadState =
+  | { status: 'loading' }
+  | { status: 'error'; error: string }
+  | { status: 'ready'; team: TeamMembersResponse };
 
-const CATEGORIES: Record<string, { desc: string; perms: string[] }> = {
-  'Co-founder': {
-    desc: 'Full access to all venture work. Only the admin changes permissions.',
-    perms: ['VAER', 'VAER', 'VAER', 'VAER', 'VAER', 'VAER', 'V', 'VAER', 'VAER'],
-  },
-  'Research Lead': {
-    desc: 'Owns customer and market research.',
-    perms: ['VA', 'VAE', 'VAER', 'VAER', 'V', 'V', 'V', 'V', 'VA'],
-  },
-  'Product & Tech': {
-    desc: 'Builds the MVP and manages execution tasks.',
-    perms: ['V', 'V', 'V', 'VA', 'V', 'VAER', 'V', 'V', 'VA'],
-  },
-  'Finance Lead': {
-    desc: 'Owns budgets, pricing and projections.',
-    perms: ['V', 'V', 'V', 'V', 'VAER', 'V', 'V', 'VAE', 'VA'],
-  },
-  'Marketing & Outreach': {
-    desc: 'Runs outreach, interviews and campaigns.',
-    perms: ['V', 'V', 'VAE', 'VA', 'V', 'VAE', 'V', 'V', 'VA'],
-  },
-  'Advisor / Mentor': {
-    desc: 'Reviews progress with read-only access.',
-    perms: ['V', 'V', 'V', 'V', 'V', 'V', 'V', 'V', 'VA'],
-  },
-};
-
-const ALL_TASKS = [
-  'Interview 10 potential customers',
-  'Finalize customer segments',
-  'Complete competitor analysis',
-  'Prepare MVP feature list',
-  'Validate pricing assumptions',
-  'Set up project workspace',
-];
-
-interface Collaborator {
-  id: string;
-  name: string;
-  initials: string;
-  email: string;
-  category: string;
-  isAdmin: boolean;
-  scope: 'all' | 'area';
-  tasks: string[];
-  status: 'Active' | 'Invited';
-  perms: string[];
-}
-
-export const TeamCollaborationScreen = ({ route }: any) => {
+export const TeamCollaborationScreen = () => {
   const insets = useSafeAreaInsets();
+  const navigation = useNavigation<any>();
+  const route = useRoute<any>();
+  const { userName } = useAuth();
+  const { showToast } = useToast();
 
-  const [members, setMembers] = useState<Collaborator[]>([
-    {
-      id: 'ak',
-      name: 'Aarav Kulkarni',
-      initials: 'AK',
-      email: 'aarav@stridenex.edu',
-      category: 'Admin',
-      isAdmin: true,
-      scope: 'all',
-      tasks: [],
-      status: 'Active',
-      perms: MODULES.map(() => 'VAER'),
-    },
-    {
-      id: 'sn',
-      name: 'Sneha Nair',
-      initials: 'SN',
-      email: 'sneha.nair@stridenex.edu',
-      category: 'Product & Tech',
-      isAdmin: false,
-      scope: 'area',
-      tasks: ['Prepare MVP feature list', 'Set up project workspace'],
-      status: 'Active',
-      perms: CATEGORIES['Product & Tech'].perms.slice(),
-    },
-    {
-      id: 'rp',
-      name: 'Rohan Patil',
-      initials: 'RP',
-      email: 'rohan.patil@stridenex.edu',
-      category: 'Marketing & Outreach',
-      isAdmin: false,
-      scope: 'area',
-      tasks: ['Interview 10 potential customers', 'Complete competitor analysis'],
-      status: 'Active',
-      perms: CATEGORIES['Marketing & Outreach'].perms.slice(),
-    },
-    {
-      id: 'pd',
-      name: 'Priya Deshmukh',
-      initials: 'PD',
-      email: 'priya.d@stridenex.edu',
-      category: 'Research Lead',
-      isAdmin: false,
-      scope: 'area',
-      tasks: ['Validate pricing assumptions'],
-      status: 'Invited',
-      perms: CATEGORIES['Research Lead'].perms.slice(),
-    },
-    {
-      id: 'mj',
-      name: 'Dr. Meera Joshi',
-      initials: 'MJ',
-      email: 'meera.joshi@mentors.in',
-      category: 'Advisor / Mentor',
-      isAdmin: false,
-      scope: 'all',
-      tasks: [],
-      status: 'Active',
-      perms: CATEGORIES['Advisor / Mentor'].perms.slice(),
-    },
-  ]);
+  // Signed-in email to mark "(you)" in member rows
+  const [meEmail, setMeEmail] = useState<string | null>(userName || null);
 
-  // Modals
-  const [showInviteModal, setShowInviteModal] = useState(false);
-  const [inviteName, setInviteName] = useState('');
-  const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteCategory, setInviteCategory] = useState('Co-founder');
-  const [inviteScope, setInviteScope] = useState<'area' | 'all'>('area');
-  const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
+  // Ventures + active venture state (matches mobile VentureLab tabs)
+  const [ventures, setVentures] = useState<ApiVenture[]>([]);
+  const [activeVenture, setActiveVenture] = useState<ApiVenture | null>(null);
+  const [venturesLoading, setVenturesLoading] = useState<boolean>(true);
+  const [venturesError, setVenturesError] = useState<string | null>(null);
 
-  // Manage access state
-  const [selectedMember, setSelectedMember] = useState<Collaborator | null>(null);
-  const [draftCategory, setDraftCategory] = useState('Co-founder');
-  const [draftScope, setDraftScope] = useState<'area' | 'all'>('area');
-  const [draftTasks, setDraftTasks] = useState<string[]>([]);
-  const [draftPerms, setDraftPerms] = useState<string[]>([]);
-  const [showEditCategoryPicker, setShowEditCategoryPicker] = useState(false);
+  // Pending invitations waiting for the signed-in student
+  const [invitations, setInvitations] = useState<PendingInvitation[]>([]);
 
-  // Toast
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage(null);
-    }, 2500);
-  };
+  // Team load state for active venture
+  const [teamLoad, setTeamLoad] = useState<TeamLoadState>({ status: 'loading' });
+  const [refreshing, setRefreshing] = useState<boolean>(false);
 
-  const handleOpenManageAccess = (m: Collaborator) => {
-    setSelectedMember(m);
-    setDraftCategory(m.category);
-    setDraftScope(m.scope);
-    setDraftTasks([...m.tasks]);
-    setDraftPerms([...m.perms]);
-    setShowEditCategoryPicker(false);
-  };
+  // Venture Switcher + Quick Create modals
+  const [showVenturePicker, setShowVenturePicker] = useState(false);
+  const [showCreateVenture, setShowCreateVenture] = useState(false);
+  const [dropdownAnchor, setDropdownAnchor] = useState<DropdownAnchor | null>(null);
+  const ventureTriggerRef = useRef<View>(null);
 
-  const handleSaveAccess = () => {
-    if (!selectedMember) return;
-    setMembers((prev) =>
-      prev.map((item) =>
-        item.id === selectedMember.id
-          ? {
-              ...item,
-              category: draftCategory,
-              scope: draftScope,
-              tasks: draftScope === 'area' ? draftTasks : [],
-              perms: draftPerms,
-            }
-          : item
-      )
-    );
-    setSelectedMember(null);
-    showToast(`Access updated for ${selectedMember.name}`);
-  };
+  // Team action modals
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [editingMember, setEditingMember] = useState<TeamMemberRecord | null>(null);
+  const [removingMember, setRemovingMember] = useState<TeamMemberRecord | null>(null);
+  const [removeBusy, setRemoveBusy] = useState(false);
 
-  const handleResetAccessToCategory = () => {
-    if (CATEGORIES[draftCategory]) {
-      setDraftPerms(CATEGORIES[draftCategory].perms.slice());
-      showToast('Reset to category defaults');
+  const activeVentureIdRef = useRef<string | null>(null);
+  const isFetchingRef = useRef(false);
+
+  const loadInvitations = useCallback(async () => {
+    try {
+      const list = await teamService.getMyInvitations();
+      setInvitations(list);
+    } catch {
+      /* failed invitations fetch simply shows none, matching Web */
     }
-  };
+  }, []);
 
-  const handleRemoveMember = () => {
-    if (!selectedMember) return;
-    const name = selectedMember.name;
-    setMembers((prev) => prev.filter((item) => item.id !== selectedMember.id));
-    setSelectedMember(null);
-    showToast(`${name} removed from the venture`);
-  };
-
-  const handleSendInvitation = () => {
-    const name = inviteName.trim();
-    const email = inviteEmail.trim();
-    if (!name || !email.includes('@')) {
-      showToast('Enter a name and a valid email');
-      return;
+  const fetchTeamForVenture = useCallback(async (ventureId: string) => {
+    if (!ventureId) return;
+    setTeamLoad({ status: 'loading' });
+    try {
+      const team = await teamService.getTeamMembers(ventureId);
+      if (activeVentureIdRef.current !== ventureId) return;
+      setTeamLoad({ status: 'ready', team });
+    } catch (e) {
+      if (activeVentureIdRef.current !== ventureId) return;
+      setTeamLoad({ status: 'error', error: errMsg(e) });
     }
+  }, []);
 
-    const initials = name
-      .split(' ')
-      .map((w) => w[0])
-      .join('')
-      .slice(0, 2)
-      .toUpperCase();
+  /** Re-read the team after a change; a failed refresh keeps what is on screen. */
+  const refreshTeamQuietly = useCallback(async (ventureId: string) => {
+    if (!ventureId) return;
+    try {
+      const team = await teamService.getTeamMembers(ventureId);
+      if (activeVentureIdRef.current !== ventureId) return;
+      setTeamLoad({ status: 'ready', team });
+    } catch {
+      /* keep current view */
+    }
+  }, []);
 
-    const newMember: Collaborator = {
-      id: `mem_${Date.now()}`,
-      name,
-      initials,
-      email,
-      category: inviteCategory,
-      isAdmin: false,
-      scope: inviteScope,
-      tasks: [],
-      status: 'Invited',
-      perms: (CATEGORIES[inviteCategory]?.perms || []).slice(),
-    };
+  const initialize = useCallback(
+    async (preferredVentureId?: string, isPull = false) => {
+      if (isFetchingRef.current && !isPull) return;
+      isFetchingRef.current = true;
+      if (isPull) setRefreshing(true);
+      else setVenturesLoading(true);
+      setVenturesError(null);
 
-    setMembers((prev) => [...prev, newMember]);
-    setShowInviteModal(false);
-    setInviteName('');
-    setInviteEmail('');
-    showToast(`Invitation sent to ${email}`);
-  };
+      try {
+        const storedEmail = (await AsyncStorage.getItem('userEmail')) || userName || null;
+        setMeEmail(storedEmail);
 
-  const toggleDraftTask = (task: string) => {
-    if (draftTasks.includes(task)) {
-      setDraftTasks(draftTasks.filter((t) => t !== task));
+        const [resp] = await Promise.all([getVentures(), loadInvitations()]);
+        const targetId =
+          preferredVentureId ||
+          route?.params?.ventureId ||
+          (await AsyncStorage.getItem('activeVentureId'));
+
+        if (Array.isArray(resp) && resp.length > 0) {
+          setVentures(resp);
+          const matched =
+            resp.find((v) => v.name === targetId) ||
+            resp.find((v) => v.status !== 'Archived') ||
+            resp[0];
+          activeVentureIdRef.current = matched.name;
+          setActiveVenture(matched);
+          await AsyncStorage.setItem('activeVentureId', matched.name);
+          await AsyncStorage.setItem('activeVentureName', matched.venture_name || matched.name);
+          await fetchTeamForVenture(matched.name);
+        } else {
+          setVentures([]);
+          activeVentureIdRef.current = null;
+          setActiveVenture(null);
+        }
+      } catch (e) {
+        setVenturesError(errMsg(e));
+      } finally {
+        setVenturesLoading(false);
+        setRefreshing(false);
+        isFetchingRef.current = false;
+      }
+    },
+    [route?.params?.ventureId, userName, loadInvitations, fetchTeamForVenture]
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      initialize();
+    }, [initialize])
+  );
+
+  const openVenturePicker = () => {
+    if (ventureTriggerRef.current) {
+      ventureTriggerRef.current.measureInWindow((x, y, width, height) => {
+        setDropdownAnchor({ x, y, width, height });
+        setShowVenturePicker(true);
+      });
     } else {
-      setDraftTasks([...draftTasks, task]);
+      setDropdownAnchor(null);
+      setShowVenturePicker(true);
     }
   };
 
-  const getAccessSummary = (m: Collaborator) => {
-    const viewCount = m.perms.filter((p) => p.includes('V')).length;
-    const editCount = m.perms.filter((p) => p.includes('E')).length;
-    return `View ${viewCount} · Edit ${editCount} of ${MODULES.length} modules`;
+  const handleSelectVenture = async (ven: ApiVenture) => {
+    setShowVenturePicker(false);
+    if (ven.name === activeVenture?.name) return;
+    activeVentureIdRef.current = ven.name;
+    setActiveVenture(ven);
+    setInviteOpen(false);
+    setEditingMember(null);
+    setRemovingMember(null);
+    await AsyncStorage.setItem('activeVentureId', ven.name);
+    await AsyncStorage.setItem('activeVentureName', ven.venture_name || ven.name);
+    showToast(`Active venture: "${ven.venture_name || ven.name}"`, 'info');
+    await fetchTeamForVenture(ven.name);
+  };
+
+  const handleRespondInvitation = async (
+    inv: PendingInvitation,
+    response: 'Accepted' | 'Declined'
+  ) => {
+    await teamService.respondInvitation(inv.name, response);
+    setInvitations((xs) => xs.filter((x) => x.name !== inv.name));
+    if (response !== 'Accepted') return;
+    // Reload venture list and open the joined venture cleanly
+    await AsyncStorage.setItem('activeVentureId', inv.venture);
+    if (inv.venture_name) {
+      await AsyncStorage.setItem('activeVentureName', inv.venture_name);
+    }
+    await initialize(inv.venture, true);
+  };
+
+  const team = teamLoad.status === 'ready' ? teamLoad.team : null;
+  const permissionFromList = toPermission(activeVenture?.my_permission) ?? 'Owner';
+  const isOwner = team ? team.my_permission === 'Owner' : permissionFromList === 'Owner';
+
+  const ventureName = activeVenture?.venture_name || activeVenture?.name || 'this venture';
+
+  const excludedStudents = useMemo(() => {
+    if (!team) return new Set<string>();
+    const { owner, data: members } = team;
+    return new Set(
+      [
+        owner?.student_email,
+        owner?.student,
+        ...members
+          .filter((m) => m.invitation_status !== 'Declined')
+          .flatMap((m) => [m.student_email, m.student]),
+      ]
+        .filter((x): x is string => !!x)
+        .map((x) => x.toLowerCase())
+    );
+  }, [team]);
+
+  const handleInvite = async (input: InviteInput) => {
+    if (!activeVenture) return;
+    await teamService.inviteTeamMember({
+      venture: activeVenture.name,
+      student: input.student,
+      role_title: input.role_title,
+      permission_level: input.permission_level,
+    });
+    setInviteOpen(false);
+    showToast(`Invitation sent to ${input.student_name}`, 'success');
+    await refreshTeamQuietly(activeVenture.name);
+  };
+
+  const handleSaveMember = async (
+    member: TeamMemberRecord,
+    patch: { role_title?: string; permission_level?: CollaboratorPermission }
+  ) => {
+    if (!activeVenture) return;
+    await teamService.updateTeamMember({ name: member.name, ...patch });
+    setEditingMember(null);
+    showToast(
+      patch.permission_level
+        ? `${member.student_name} is now ${patch.permission_level === 'Editor' ? 'an Editor' : 'a Viewer'}`
+        : `${member.student_name}’s role updated`,
+      'success'
+    );
+    await refreshTeamQuietly(activeVenture.name);
+  };
+
+  const confirmRemove = async () => {
+    if (!removingMember || !activeVenture) return;
+    setRemoveBusy(true);
+    try {
+      await teamService.removeTeamMember(removingMember.name);
+      showToast(`${removingMember.student_name} removed from ${ventureName}`, 'info');
+      setRemovingMember(null);
+      await refreshTeamQuietly(activeVenture.name);
+    } catch (e) {
+      showToast(`Couldn’t remove ${removingMember.student_name}: ${errMsg(e)}`, 'error');
+    } finally {
+      setRemoveBusy(false);
+    }
+  };
+
+  const goToMyVentures = () => {
+    const parent = navigation.getParent();
+    if (parent) {
+      parent.navigate('ModuleTabs', { screen: 'My Ventures' });
+    } else {
+      navigation.navigate('My Ventures');
+    }
+  };
+
+  const renderTeamBody = () => {
+    if (!activeVenture) {
+      return (
+        <View style={styles.sectionGap}>
+          <View style={styles.pageHeader}>
+            <Text style={styles.pageTitle}>Team &amp; Collaboration</Text>
+            <Text style={styles.pageSubtitle}>
+              Build your venture with co-founders and teammates.
+            </Text>
+          </View>
+
+          {venturesLoading ? (
+            <View style={styles.centerCard}>
+              <ActivityIndicator size="small" color="#0F0FBD" />
+              <Text style={styles.loadingText}>Loading your ventures…</Text>
+            </View>
+          ) : venturesError ? (
+            <View style={styles.centerCard}>
+              <View style={styles.emptyIconCircle}>
+                <AlertTriangle size={24} color="#64748B" />
+              </View>
+              <Text style={styles.emptyTitle}>Couldn’t load your ventures</Text>
+              <Text style={styles.emptyBody}>{venturesError}</Text>
+              <TouchableOpacity
+                style={styles.accentBtn}
+                onPress={() => initialize(undefined, false)}
+              >
+                <Text style={styles.accentBtnText}>Try again</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={styles.centerCard}>
+              <View style={styles.emptyIconCircle}>
+                <FolderOpen size={24} color="#64748B" />
+              </View>
+              <Text style={styles.emptyTitle}>No venture selected</Text>
+              <Text style={styles.emptyBody}>
+                {invitations.length > 0
+                  ? 'Accept an invitation above to join that venture and see its team, or start a venture of your own.'
+                  : 'Create a venture to invite collaborators, or wait for a founder to invite you to theirs.'}
+              </Text>
+              <TouchableOpacity style={styles.accentBtn} onPress={goToMyVentures}>
+                <Text style={styles.accentBtnText}>Go to My Ventures</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+      );
+    }
+
+    const headerSection = (
+      <View style={styles.pageHeader}>
+        <Text style={styles.pageTitle}>Team &amp; Collaboration</Text>
+        <Text style={styles.pageSubtitle}>
+          Invite collaborators to {ventureName} as Editors (read &amp; write) or Viewers (read only).
+        </Text>
+
+        {isOwner ? (
+          <TouchableOpacity
+            style={[styles.inviteBtn, !team && styles.disabledBtn]}
+            disabled={!team}
+            onPress={() => setInviteOpen(true)}
+            activeOpacity={0.85}
+          >
+            <Plus size={16} color="#FFFFFF" />
+            <Text style={styles.inviteBtnText}>Invite Collaborator</Text>
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.readOnlyPill}>
+            <Lock size={14} color="#475569" />
+            <Text style={styles.readOnlyPillText}>
+              Only the venture owner can invite members or change permissions.
+            </Text>
+          </View>
+        )}
+      </View>
+    );
+
+    if (teamLoad.status === 'loading') {
+      return (
+        <View style={styles.sectionGap}>
+          {headerSection}
+          <View style={styles.centerCard}>
+            <ActivityIndicator size="small" color="#0F0FBD" />
+            <Text style={styles.loadingText}>Loading the team…</Text>
+          </View>
+        </View>
+      );
+    }
+
+    if (teamLoad.status === 'error') {
+      return (
+        <View style={styles.sectionGap}>
+          {headerSection}
+          <View style={styles.centerCard}>
+            <View style={styles.emptyIconCircle}>
+              <AlertTriangle size={24} color="#64748B" />
+            </View>
+            <Text style={styles.emptyTitle}>Couldn’t load the team</Text>
+            <Text style={styles.emptyBody}>{teamLoad.error}</Text>
+            <TouchableOpacity
+              style={styles.accentBtn}
+              onPress={() => fetchTeamForVenture(activeVenture.name)}
+            >
+              <Text style={styles.accentBtnText}>Try again</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      );
+    }
+
+    const { owner, data: members } = teamLoad.team;
+    const accepted = members.filter((m) => m.invitation_status === 'Accepted');
+    const pending = members.filter((m) => m.invitation_status === 'Invited').length;
+    const editors = accepted.filter((m) => m.permission_level === 'Editor').length;
+
+    return (
+      <View style={styles.sectionGap}>
+        {headerSection}
+
+        {/* 4 Metric KPI Cards matching Web TeamView */}
+        <View style={styles.metricsGrid}>
+          <View style={styles.metricsRow}>
+            <View style={styles.metricCard}>
+              <View style={[styles.metricIconBox, { backgroundColor: '#EFF6FF' }]}>
+                <Users size={16} color="#0F0FBD" />
+              </View>
+              <Text style={styles.metricLabel}>Total Members</Text>
+              <Text style={styles.metricValue}>{(owner ? 1 : 0) + accepted.length}</Text>
+              <Text style={styles.metricHint}>Owner + collaborators</Text>
+            </View>
+
+            <View style={styles.metricCard}>
+              <View style={[styles.metricIconBox, { backgroundColor: '#ECFDF5' }]}>
+                <UserCheck size={16} color="#059669" />
+              </View>
+              <Text style={styles.metricLabel}>Active Collaborators</Text>
+              <Text style={styles.metricValue}>{accepted.length}</Text>
+              <Text style={styles.metricHint}>Accepted invitations</Text>
+            </View>
+          </View>
+
+          <View style={styles.metricsRow}>
+            <View style={styles.metricCard}>
+              <View style={[styles.metricIconBox, { backgroundColor: '#FFF7ED' }]}>
+                <MailPlus size={16} color="#EA580C" />
+              </View>
+              <Text style={styles.metricLabel}>Pending Invites</Text>
+              <Text style={styles.metricValue}>{pending}</Text>
+              <Text style={styles.metricHint}>Waiting for a reply</Text>
+            </View>
+
+            <View style={styles.metricCard}>
+              <View style={[styles.metricIconBox, { backgroundColor: '#F5F3FF' }]}>
+                <PenLine size={16} color="#7C3AED" />
+              </View>
+              <Text style={styles.metricLabel}>Write Access</Text>
+              <Text style={styles.metricValue}>{(owner ? 1 : 0) + editors}</Text>
+              <Text style={styles.metricHint}>Owner + editors</Text>
+            </View>
+          </View>
+        </View>
+
+        {/* Members & Collaborators Card */}
+        <View style={styles.card}>
+          <View style={styles.cardHeaderRow}>
+            <Text style={styles.cardTitle}>Members &amp; collaborators</Text>
+            <Text style={styles.cardSubtitle}>
+              {isOwner ? 'You manage access as the owner' : 'Only the owner can change access'}
+            </Text>
+          </View>
+
+          <TeamMemberList
+            owner={owner}
+            members={members}
+            isOwner={isOwner}
+            me={meEmail}
+            onEdit={setEditingMember}
+            onRemove={setRemovingMember}
+          />
+
+          {members.length === 0 && (
+            <View style={styles.noMembersFooter}>
+              <Text style={styles.noMembersText}>
+                {isOwner
+                  ? 'No collaborators yet. Invite a co-founder or teammate to build this venture with you.'
+                  : 'No other collaborators yet.'}
+              </Text>
+            </View>
+          )}
+        </View>
+
+        {/* Access Levels Card matching Web */}
+        <View style={[styles.card, styles.accessCard]}>
+          <Text style={styles.cardTitle}>Access levels</Text>
+
+          <View style={styles.accessList}>
+            <View style={styles.accessItem}>
+              <View style={[styles.accessIconBox, { backgroundColor: '#FFF7ED' }]}>
+                <Crown size={18} color="#C2410C" />
+              </View>
+              <Text style={styles.accessText}>
+                <Text style={styles.accessBold}>Owner:</Text> full access, plus inviting members,
+                changing permissions and deleting the venture.
+              </Text>
+            </View>
+
+            <View style={styles.accessItem}>
+              <View style={[styles.accessIconBox, { backgroundColor: '#EEF2FF' }]}>
+                <PenLine size={18} color="#4338CA" />
+              </View>
+              <Text style={styles.accessText}>
+                <Text style={styles.accessBold}>{PERMISSION_COPY.Editor.title}:</Text>{' '}
+                {PERMISSION_COPY.Editor.body}
+              </Text>
+            </View>
+
+            <View style={styles.accessItem}>
+              <View style={[styles.accessIconBox, { backgroundColor: '#F1F5F9' }]}>
+                <Eye size={18} color="#475569" />
+              </View>
+              <Text style={styles.accessText}>
+                <Text style={styles.accessBold}>{PERMISSION_COPY.Viewer.title}:</Text>{' '}
+                {PERMISSION_COPY.Viewer.body}
+              </Text>
+            </View>
+          </View>
+        </View>
+      </View>
+    );
   };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['bottom']}>
       <ScrollView
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 100 }]}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 90 }]}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => initialize(activeVenture?.name, true)}
+            colors={['#0F0FBD']}
+          />
+        }
       >
-        {/* Header Section */}
-        <View style={styles.header}>
-          <Text style={styles.title}>Team & Collaboration</Text>
-          <Text style={styles.subtitle}>
-            Add collaborators and control exactly what each person can see and do in your venture.
+        {/* Top Breadcrumb + Venture Switcher Bar */}
+        <View style={styles.breadcrumbBar}>
+          <Text style={styles.breadcrumbPathText}>
+            StrideNex / VentureLab / <Text style={styles.breadcrumbActiveText}>Team</Text>
           </Text>
 
-          {/* Action button */}
-          <View style={styles.actionsRow}>
-            <TouchableOpacity
-              style={styles.primaryBtn}
-              onPress={() => setShowInviteModal(true)}
-              activeOpacity={0.8}
-            >
-              <Plus size={15} color="#FFFFFF" strokeWidth={2.5} style={{ marginRight: 6 }} />
-              <Text style={styles.primaryBtnText}>Invite Collaborator</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* 4 Metric KPI Cards matching HTML */}
-        <View style={styles.kpiGrid}>
-          {/* Members & collaborators */}
-          <View style={styles.kpiCard}>
-            <View style={styles.kpiTop}>
-              <View style={styles.kpiIconBox}>
-                <Users size={18} color="#0F0FBD" />
-              </View>
-              <View style={[styles.tag, { backgroundColor: '#FFF7ED' }]}>
-                <Text style={[styles.tagText, { color: '#C2410C' }]}>You are Admin</Text>
-              </View>
-            </View>
-            <Text style={styles.kpiValue}>{members.length}</Text>
-            <Text style={styles.kpiLabel}>Members & collaborators</Text>
-          </View>
-
-          {/* Active */}
-          <View style={styles.kpiCard}>
-            <View style={styles.kpiTop}>
-              <View style={styles.kpiIconBox}>
-                <Check size={18} color="#0F0FBD" />
-              </View>
-              <View style={[styles.tag, { backgroundColor: '#ECFDF5' }]}>
-                <Text style={[styles.tagText, { color: '#047857' }]}>Active</Text>
-              </View>
-            </View>
-            <Text style={styles.kpiValue}>
-              {members.filter((m) => m.status === 'Active').length}
-            </Text>
-            <Text style={styles.kpiLabel}>Active</Text>
-          </View>
-
-          {/* Pending invitations */}
-          <View style={styles.kpiCard}>
-            <View style={styles.kpiTop}>
-              <View style={styles.kpiIconBox}>
-                <Calendar size={18} color="#0F0FBD" />
-              </View>
-              <View style={[styles.tag, { backgroundColor: '#FFFBEB' }]}>
-                <Text style={[styles.tagText, { color: '#B45309' }]}>Pending</Text>
-              </View>
-            </View>
-            <Text style={styles.kpiValue}>
-              {members.filter((m) => m.status === 'Invited').length}
-            </Text>
-            <Text style={styles.kpiLabel}>Pending invitations</Text>
-          </View>
-
-          {/* Role categories */}
-          <View style={styles.kpiCard}>
-            <View style={styles.kpiTop}>
-              <View style={styles.kpiIconBox}>
-                <Gauge size={18} color="#0F0FBD" />
-              </View>
-              <View style={[styles.tag, { backgroundColor: '#EEF2FF' }]}>
-                <Text style={[styles.tagText, { color: '#0F0FBD' }]}>Presets</Text>
-              </View>
-            </View>
-            <Text style={styles.kpiValue}>{Object.keys(CATEGORIES).length}</Text>
-            <Text style={styles.kpiLabel}>Role categories</Text>
-          </View>
-        </View>
-
-        {/* Members & Collaborators List Card matching HTML */}
-        <View style={styles.card}>
-          <View style={styles.cardHeaderRow}>
-            <Text style={styles.cardTitle}>Members & collaborators</Text>
-            <Text style={styles.cardSubtitle}>Only the admin can change access</Text>
-          </View>
-
-          <View style={styles.membersList}>
-            {members.map((m) => (
-              <View key={m.id} style={styles.memberItem}>
-                <View style={styles.memberTop}>
-                  <View style={styles.memberAvatar}>
-                    <Text style={styles.memberAvatarText}>{m.initials}</Text>
-                  </View>
-                  <View style={{ flex: 1, marginLeft: 10 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <Text style={styles.memberName}>{m.name}</Text>
-                      {m.isAdmin && (
-                        <View style={[styles.tag, { backgroundColor: '#FFF7ED' }]}>
-                          <Text style={[styles.tagText, { color: '#C2410C' }]}>Admin</Text>
-                        </View>
-                      )}
-                    </View>
-                    <Text style={styles.memberEmail}>{m.email}</Text>
-                  </View>
-
-                  <View
-                    style={[
-                      styles.statusPill,
-                      { backgroundColor: m.status === 'Active' ? '#ECFDF5' : '#FFFBEB' },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.statusPillText,
-                        { color: m.status === 'Active' ? '#047857' : '#B45309' },
-                      ]}
-                    >
-                      {m.status}
-                    </Text>
-                  </View>
-                </View>
-
-                {/* Scope & Details */}
-                <View style={styles.memberMetaRow}>
-                  <Text style={styles.metaLabel}>Role Category: </Text>
-                  <Text style={styles.metaValue}>{m.isAdmin ? 'Owner' : m.category}</Text>
-                </View>
-
-                <View style={styles.memberMetaRow}>
-                  <Text style={styles.metaLabel}>Scope: </Text>
-                  <Text style={styles.metaValue}>
-                    {m.scope === 'all' ? 'Entire venture' : 'Assigned work only'}
+          {activeVenture && (
+            <View ref={ventureTriggerRef} collapsable={false}>
+              <TouchableOpacity
+                style={styles.venturePill}
+                onPress={openVenturePicker}
+                activeOpacity={0.8}
+              >
+                <View style={styles.ventureAvatar}>
+                  <Text style={styles.ventureAvatarText}>
+                    {(activeVenture.venture_name || activeVenture.name).trim().charAt(0).toUpperCase()}
                   </Text>
                 </View>
-
-                {m.tasks.length > 0 && (
-                  <View style={styles.tasksBox}>
-                    <Text style={styles.tasksBoxHeading}>Assigned work:</Text>
-                    {m.tasks.map((task, ti) => (
-                      <Text key={ti} style={styles.taskLine}>
-                        • {task}
-                      </Text>
-                    ))}
-                  </View>
-                )}
-
-                <View style={styles.memberFooter}>
-                  <Text style={styles.accessSummaryText}>{getAccessSummary(m)}</Text>
-                  {m.isAdmin ? (
-                    <Text style={styles.fullAccessText}>Full access</Text>
-                  ) : (
-                    <TouchableOpacity
-                      style={styles.manageAccessBtn}
-                      onPress={() => handleOpenManageAccess(m)}
-                      activeOpacity={0.7}
-                    >
-                      <Text style={styles.manageAccessBtnText}>Manage access</Text>
-                    </TouchableOpacity>
-                  )}
+                <Text style={styles.venturePillName} numberOfLines={1}>
+                  {activeVenture.venture_name || activeVenture.name}
+                </Text>
+                <View
+                  style={[
+                    styles.stageTag,
+                    { backgroundColor: getStageBadgeTone(activeVenture.stage).bg },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.stageTagText,
+                      { color: getStageBadgeTone(activeVenture.stage).text },
+                    ]}
+                  >
+                    {activeVenture.stage || 'Discovery'}
+                  </Text>
                 </View>
-              </View>
-            ))}
-          </View>
+                <ChevronDown size={14} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
 
-        {/* Access Levels Card matching HTML */}
-        <View style={[styles.card, { marginTop: 14 }]}>
-          <Text style={styles.cardTitle}>Access levels</Text>
-          <View style={styles.accessLevelsGrid}>
-            <View style={styles.accessLevelItem}>
-              <Text style={styles.accessLevelName}>View (V)</Text>
-              <Text style={styles.accessLevelDesc}>See the content (read)</Text>
-            </View>
-            <View style={styles.accessLevelItem}>
-              <Text style={styles.accessLevelName}>Contribute (A)</Text>
-              <Text style={styles.accessLevelDesc}>Add new items (create)</Text>
-            </View>
-            <View style={styles.accessLevelItem}>
-              <Text style={styles.accessLevelName}>Edit (E)</Text>
-              <Text style={styles.accessLevelDesc}>Change existing items (update)</Text>
-            </View>
-            <View style={styles.accessLevelItem}>
-              <Text style={styles.accessLevelName}>Remove (R)</Text>
-              <Text style={styles.accessLevelDesc}>Delete items (delete)</Text>
-            </View>
-          </View>
-        </View>
+        {/* Invitations come first, whether or not a venture is selected */}
+        <PendingInvitationsCard
+          title="Invitations for You"
+          invitations={invitations}
+          onRespond={handleRespondInvitation}
+        />
 
-        {/* Role Categories Presets matching HTML */}
-        <View style={{ marginTop: 16 }}>
-          <Text style={[styles.title, { fontSize: 18, marginBottom: 10 }]}>Role categories</Text>
-          <View style={styles.roleCategoriesList}>
-            {Object.entries(CATEGORIES).map(([catName, catData]) => {
-              const editableCount = catData.perms.filter((p) => p.includes('E')).length;
-              return (
-                <View key={catName} style={styles.categoryCard}>
-                  <Text style={styles.categoryCardName}>{catName}</Text>
-                  <Text style={styles.categoryCardDesc}>{catData.desc}</Text>
-                  <View style={[styles.tag, { backgroundColor: '#EEF2FF', alignSelf: 'flex-start' }]}>
-                    <Text style={[styles.tagText, { color: '#0F0FBD' }]}>
-                      {editableCount} modules editable
-                    </Text>
-                  </View>
-                </View>
-              );
-            })}
-          </View>
-        </View>
+        {renderTeamBody()}
       </ScrollView>
 
-      {/* Floating Toast */}
-      {toastMessage && (
-        <View style={styles.toastContainer}>
-          <Check size={16} color="#FFFFFF" strokeWidth={2.5} style={{ marginRight: 6 }} />
-          <Text style={styles.toastText}>{toastMessage}</Text>
-        </View>
+      {/* Modals */}
+      {isOwner && (
+        <InviteMemberModal
+          visible={inviteOpen}
+          onClose={() => setInviteOpen(false)}
+          excluded={excludedStudents}
+          onInvite={handleInvite}
+        />
       )}
 
-      {/* Invite Collaborator Modal matching HTML tinv() */}
+      {isOwner && (
+        <EditMemberModal
+          member={editingMember}
+          onClose={() => setEditingMember(null)}
+          onSave={handleSaveMember}
+        />
+      )}
+
+      {/* Remove Collaborator Confirmation Modal */}
       <Modal
-        visible={showInviteModal}
-        animationType="fade"
+        visible={isOwner && removingMember !== null}
         transparent
-        onRequestClose={() => setShowInviteModal(false)}
+        animationType="fade"
+        onRequestClose={() => !removeBusy && setRemovingMember(null)}
       >
-        <TouchableOpacity
-          style={styles.modalOverlay}
-          activeOpacity={1}
-          onPress={() => setShowInviteModal(false)}
-        >
-          <View style={styles.modalCard} onStartShouldSetResponder={() => true}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Invite a collaborator</Text>
-              <TouchableOpacity onPress={() => setShowInviteModal(false)}>
-                <X size={20} color="#64748B" />
-              </TouchableOpacity>
-            </View>
-            <Text style={styles.modalSubtitle}>
-              They get access based on the category you choose. You can fine-tune permissions afterwards.
+        <View style={styles.modalOverlay}>
+          <View style={styles.confirmCard}>
+            <Text style={styles.confirmTitle}>
+              {removingMember ? `Remove ${removingMember.student_name}?` : 'Remove collaborator?'}
             </Text>
+            <Text style={styles.confirmDesc}>
+              Their access will be revoked and any assigned tasks will be unassigned.
+            </Text>
+            <Text style={styles.confirmSub}>You can invite them again later.</Text>
 
-            <Text style={styles.inputLabel}>Full name</Text>
-            <TextInput
-              style={styles.textInput}
-              placeholder="Full name"
-              placeholderTextColor="#94A3B8"
-              value={inviteName}
-              onChangeText={setInviteName}
-            />
-
-            <Text style={styles.inputLabel}>Email address</Text>
-            <TextInput
-              style={styles.textInput}
-              placeholder="Email address"
-              placeholderTextColor="#94A3B8"
-              keyboardType="email-address"
-              autoCapitalize="none"
-              value={inviteEmail}
-              onChangeText={setInviteEmail}
-            />
-
-            <Text style={styles.inputLabel}>Category</Text>
-            <TouchableOpacity
-              style={styles.dropdownBtn}
-              onPress={() => setShowCategoryDropdown(!showCategoryDropdown)}
-            >
-              <Text style={styles.dropdownBtnText}>{inviteCategory}</Text>
-              <ChevronDown size={16} color="#64748B" />
-            </TouchableOpacity>
-
-            {showCategoryDropdown && (
-              <View style={styles.dropdownOptions}>
-                {Object.keys(CATEGORIES).map((cat) => (
-                  <TouchableOpacity
-                    key={cat}
-                    style={styles.dropdownOption}
-                    onPress={() => {
-                      setInviteCategory(cat);
-                      setShowCategoryDropdown(false);
-                    }}
-                  >
-                    <Text
-                      style={[
-                        styles.dropdownOptionText,
-                        inviteCategory === cat && { fontWeight: '700', color: '#0F0FBD' },
-                      ]}
-                    >
-                      {cat}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            )}
-
-            <Text style={styles.categoryDescText}>{CATEGORIES[inviteCategory]?.desc}</Text>
-
-            <Text style={styles.inputLabel}>Access scope</Text>
-            <View style={styles.pillsRow}>
+            <View style={styles.confirmFooter}>
               <TouchableOpacity
-                style={[styles.pill, inviteScope === 'area' && styles.pillActive]}
-                onPress={() => setInviteScope('area')}
+                style={styles.cancelBtn}
+                onPress={() => setRemovingMember(null)}
+                disabled={removeBusy}
               >
-                <Text style={[styles.pillText, inviteScope === 'area' && styles.pillTextActive]}>
-                  Assigned work only
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.pill, inviteScope === 'all' && styles.pillActive]}
-                onPress={() => setInviteScope('all')}
-              >
-                <Text style={[styles.pillText, inviteScope === 'all' && styles.pillTextActive]}>
-                  Entire venture
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.modalActions}>
-              <TouchableOpacity style={styles.cancelBtn} onPress={() => setShowInviteModal(false)}>
                 <Text style={styles.cancelBtnText}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={styles.primaryModalBtn}
-                onPress={handleSendInvitation}
-                activeOpacity={0.8}
+                style={[styles.dangerBtn, removeBusy && { opacity: 0.65 }]}
+                onPress={confirmRemove}
+                disabled={removeBusy}
               >
-                <Text style={styles.primaryModalBtnText}>Send invitation</Text>
+                {removeBusy && <ActivityIndicator size="small" color="#FFFFFF" />}
+                <Text style={styles.dangerBtnText}>
+                  {removeBusy ? 'Removing…' : 'Remove'}
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
 
-      {/* Manage Access Modal matching HTML tp() */}
-      <Modal
-        visible={!!selectedMember}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setSelectedMember(null)}
-      >
-        <TouchableOpacity
-          style={styles.modalOverlay}
-          activeOpacity={1}
-          onPress={() => setSelectedMember(null)}
-        >
-          <View style={[styles.modalCard, { maxHeight: '90%' }]} onStartShouldSetResponder={() => true}>
-            {selectedMember && (
-              <>
-                <View style={styles.modalHeader}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                    <View style={styles.memberAvatar}>
-                      <Text style={styles.memberAvatarText}>{selectedMember.initials}</Text>
-                    </View>
-                    <View>
-                      <Text style={styles.modalTitle}>{selectedMember.name}</Text>
-                      <Text style={styles.memberEmail}>{selectedMember.email}</Text>
-                    </View>
-                  </View>
-                  <TouchableOpacity onPress={() => setSelectedMember(null)}>
-                    <X size={20} color="#64748B" />
-                  </TouchableOpacity>
-                </View>
+      {/* Shared Anchored Venture Switcher & Quick Create Venture */}
+      <VentureSwitcherModal
+        visible={showVenturePicker}
+        anchor={dropdownAnchor}
+        ventures={ventures.map((v) => ({
+          id: v.name,
+          name: v.venture_name || v.name,
+          stage: v.stage,
+          sector: v.industry_sector,
+          archived: v.status === 'Archived',
+          raw: v,
+        }))}
+        activeVentureId={activeVenture?.name || null}
+        onClose={() => setShowVenturePicker(false)}
+        onSelect={(item) => {
+          if (item.raw) {
+            handleSelectVenture(item.raw as ApiVenture);
+          }
+        }}
+        onCreateNew={() => setShowCreateVenture(true)}
+      />
 
-                <ScrollView showsVerticalScrollIndicator={false} style={{ marginVertical: 10 }}>
-                  <Text style={styles.inputLabel}>Category</Text>
-                  <TouchableOpacity
-                    style={styles.dropdownBtn}
-                    onPress={() => setShowEditCategoryPicker(!showEditCategoryPicker)}
-                  >
-                    <Text style={styles.dropdownBtnText}>{draftCategory}</Text>
-                    <ChevronDown size={16} color="#64748B" />
-                  </TouchableOpacity>
-
-                  {showEditCategoryPicker && (
-                    <View style={styles.dropdownOptions}>
-                      {Object.keys(CATEGORIES).map((cat) => (
-                        <TouchableOpacity
-                          key={cat}
-                          style={styles.dropdownOption}
-                          onPress={() => {
-                            setDraftCategory(cat);
-                            setShowEditCategoryPicker(false);
-                            if (CATEGORIES[cat]) {
-                              setDraftPerms(CATEGORIES[cat].perms.slice());
-                            }
-                          }}
-                        >
-                          <Text
-                            style={[
-                              styles.dropdownOptionText,
-                              draftCategory === cat && { fontWeight: '700', color: '#0F0FBD' },
-                            ]}
-                          >
-                            {cat}
-                          </Text>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-                  )}
-
-                  <Text style={styles.categoryDescText}>{CATEGORIES[draftCategory]?.desc}</Text>
-
-                  <Text style={[styles.inputLabel, { marginTop: 14 }]}>Access scope</Text>
-                  <View style={styles.pillsRow}>
-                    <TouchableOpacity
-                      style={[styles.pill, draftScope === 'area' && styles.pillActive]}
-                      onPress={() => setDraftScope('area')}
-                    >
-                      <Text style={[styles.pillText, draftScope === 'area' && styles.pillTextActive]}>
-                        Assigned work only
-                      </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[styles.pill, draftScope === 'all' && styles.pillActive]}
-                      onPress={() => setDraftScope('all')}
-                    >
-                      <Text style={[styles.pillText, draftScope === 'all' && styles.pillTextActive]}>
-                        Entire venture
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-
-                  {draftScope === 'area' ? (
-                    <View style={{ marginTop: 12 }}>
-                      <Text style={styles.inputLabel}>Assigned tasks</Text>
-                      {ALL_TASKS.map((t) => {
-                        const isAssigned = draftTasks.includes(t);
-                        return (
-                          <TouchableOpacity
-                            key={t}
-                            style={styles.taskToggleRow}
-                            onPress={() => toggleDraftTask(t)}
-                          >
-                            <View style={[styles.checkbox, isAssigned && styles.checkboxActive]}>
-                              {isAssigned && <Check size={13} color="#FFFFFF" strokeWidth={3} />}
-                            </View>
-                            <Text style={styles.taskToggleText}>{t}</Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-                  ) : (
-                    <View style={styles.scopeNote}>
-                      <Text style={styles.scopeNoteText}>
-                        This person can work on every item in the venture, within the permissions below.
-                      </Text>
-                    </View>
-                  )}
-                </ScrollView>
-
-                <View style={styles.manageModalActions}>
-                  <TouchableOpacity
-                    style={styles.primaryModalBtn}
-                    onPress={handleSaveAccess}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={styles.primaryModalBtnText}>Save access</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.cancelBtn}
-                    onPress={handleResetAccessToCategory}
-                  >
-                    <Text style={styles.cancelBtnText}>Reset to category</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.removeMemberBtn}
-                    onPress={handleRemoveMember}
-                  >
-                    <Trash2 size={14} color="#B91C1C" style={{ marginRight: 4 }} />
-                    <Text style={styles.removeMemberText}>Remove</Text>
-                  </TouchableOpacity>
-                </View>
-              </>
-            )}
-          </View>
-        </TouchableOpacity>
-      </Modal>
+      <QuickCreateVentureModal
+        visible={showCreateVenture}
+        onClose={() => setShowCreateVenture(false)}
+        onCreated={(created) => {
+          setVentures((prev) => [created, ...prev.filter((v) => v.name !== created.name)]);
+          handleSelectVenture(created);
+        }}
+      />
     </SafeAreaView>
   );
 };
@@ -761,484 +684,334 @@ export const TeamCollaborationScreen = ({ route }: any) => {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#F6F6F8', // var(--bg) from HTML
-  },
-  container: {
-    flex: 1,
-    backgroundColor: '#F6F6F8',
+    backgroundColor: '#F8FAFC',
   },
   scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: 18,
+    padding: 16,
   },
-  header: {
-    marginBottom: 14,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: '#0F172A',
-    fontFamily: typography.fontFamily.display,
-    letterSpacing: -0.5,
-  },
-  subtitle: {
-    fontSize: 13,
-    color: '#64748B',
-    fontWeight: '500',
-    marginTop: 4,
-    lineHeight: 18,
-  },
-  actionsRow: {
-    marginTop: 12,
-  },
-  primaryBtn: {
+  breadcrumbBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start',
-    backgroundColor: '#0F0FBD',
-    paddingVertical: 9,
-    paddingHorizontal: 16,
-    borderRadius: 10,
-  },
-  primaryBtnText: {
-    color: '#FFFFFF',
-    fontWeight: '600',
-    fontSize: 13,
-  },
-  kpiGrid: {
-    flexDirection: 'row',
+    justifyContent: 'space-between',
     flexWrap: 'wrap',
-    gap: 10,
+    gap: 8,
     marginBottom: 16,
   },
-  kpiCard: {
-    width: '48%',
-    flexGrow: 1,
+  breadcrumbPathText: {
+    fontSize: 12,
+    color: '#64748B',
+  },
+  breadcrumbActiveText: {
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  venturePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    borderRadius: 14,
-    padding: 14,
+    borderRadius: 20,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    gap: 6,
   },
-  kpiTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  kpiIconBox: {
-    width: 34,
-    height: 34,
-    borderRadius: 8,
-    backgroundColor: '#EEF2FF',
+  ventureAvatar: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#0F0FBD',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  kpiValue: {
-    fontSize: 20,
+  ventureAvatarText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  venturePillName: {
+    fontSize: 12,
     fontWeight: '700',
     color: '#0F172A',
-    marginTop: 10,
+    maxWidth: 95,
   },
-  kpiLabel: {
-    fontSize: 12,
-    color: '#64748B',
-    marginTop: 2,
-  },
-  tag: {
+  stageTag: {
+    paddingHorizontal: 6,
     paddingVertical: 2,
-    paddingHorizontal: 8,
-    borderRadius: 99,
+    borderRadius: 6,
   },
-  tagText: {
-    fontSize: 10.5,
+  stageTagText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  sectionGap: {
+    gap: 16,
+  },
+  pageHeader: {
+    gap: 6,
+  },
+  pageTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#0F172A',
+    letterSpacing: -0.4,
+  },
+  pageSubtitle: {
+    fontSize: 13,
+    color: '#64748B',
+    lineHeight: 19,
+  },
+  inviteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    backgroundColor: '#0F0FBD',
+    paddingVertical: 11,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    marginTop: 6,
+  },
+  inviteBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  disabledBtn: {
+    opacity: 0.5,
+  },
+  readOnlyPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#F1F5F9',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 6,
+  },
+  readOnlyPillText: {
+    flex: 1,
+    fontSize: 12,
     fontWeight: '600',
+    color: '#475569',
+    lineHeight: 17,
+  },
+  centerCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  loadingText: {
+    fontSize: 13,
+    color: '#64748B',
+    marginTop: 4,
+  },
+  emptyIconCircle: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  emptyTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0F172A',
+    textAlign: 'center',
+  },
+  emptyBody: {
+    fontSize: 13,
+    color: '#64748B',
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  accentBtn: {
+    marginTop: 8,
+    backgroundColor: '#FF6B00',
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: 10,
+  },
+  accentBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  metricsGrid: {
+    gap: 10,
+  },
+  metricsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  metricCard: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 14,
+  },
+  metricIconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
+  },
+  metricLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#64748B',
+    marginBottom: 2,
+  },
+  metricValue: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginBottom: 2,
+  },
+  metricHint: {
+    fontSize: 11,
+    color: '#94A3B8',
   },
   card: {
     backgroundColor: '#FFFFFF',
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    borderRadius: 16,
-    padding: 16,
+    overflow: 'hidden',
   },
   cardHeaderRow: {
-    marginBottom: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
   },
   cardTitle: {
-    fontSize: 16,
-    fontWeight: '700',
+    fontSize: 15,
+    fontWeight: '800',
     color: '#0F172A',
   },
   cardSubtitle: {
-    fontSize: 12,
+    fontSize: 11,
     color: '#64748B',
-    marginTop: 2,
   },
-  membersList: {
-    gap: 14,
-  },
-  memberItem: {
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-    paddingBottom: 14,
-  },
-  memberTop: {
-    flexDirection: 'row',
+  noMembersFooter: {
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    paddingHorizontal: 16,
+    paddingVertical: 20,
     alignItems: 'center',
   },
-  memberAvatar: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#2E2ED9',
+  noMembersText: {
+    fontSize: 13,
+    color: '#64748B',
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  accessCard: {
+    padding: 16,
+    gap: 12,
+  },
+  accessList: {
+    gap: 12,
+  },
+  accessItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  accessIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  memberAvatarText: {
+  accessText: {
+    flex: 1,
     fontSize: 13,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  memberName: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  memberEmail: {
-    fontSize: 12,
-    color: '#64748B',
-    marginTop: 1,
-  },
-  statusPill: {
-    paddingVertical: 2,
-    paddingHorizontal: 8,
-    borderRadius: 99,
-  },
-  statusPillText: {
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  memberMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 6,
-  },
-  metaLabel: {
-    fontSize: 12,
-    color: '#64748B',
-  },
-  metaValue: {
-    fontSize: 12,
-    fontWeight: '600',
     color: '#334155',
+    lineHeight: 19,
   },
-  tasksBox: {
-    backgroundColor: '#F8FAFC',
-    borderRadius: 8,
-    padding: 8,
-    marginTop: 6,
-  },
-  tasksBoxHeading: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: '#475569',
-    marginBottom: 2,
-  },
-  taskLine: {
-    fontSize: 12,
-    color: '#475569',
-    marginTop: 1,
-  },
-  memberFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 10,
-  },
-  accessSummaryText: {
-    fontSize: 12,
-    color: '#64748B',
-  },
-  fullAccessText: {
-    fontSize: 12,
-    color: '#64748B',
-    fontStyle: 'italic',
-  },
-  manageAccessBtn: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 8,
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-  },
-  manageAccessBtnText: {
-    fontSize: 12,
-    fontWeight: '600',
+  accessBold: {
+    fontWeight: '800',
     color: '#0F172A',
-  },
-  accessLevelsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    marginTop: 6,
-  },
-  accessLevelItem: {
-    width: '48%',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 8,
-    padding: 8,
-  },
-  accessLevelName: {
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  accessLevelDesc: {
-    fontSize: 11,
-    color: '#64748B',
-    marginTop: 2,
-  },
-  roleCategoriesList: {
-    gap: 10,
-  },
-  categoryCard: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 14,
-    padding: 14,
-  },
-  categoryCardName: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  categoryCardDesc: {
-    fontSize: 12,
-    color: '#475569',
-    marginVertical: 6,
-    lineHeight: 18,
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
     justifyContent: 'center',
-    alignItems: 'center',
-    padding: 16,
-  },
-  modalCard: {
-    width: '100%',
-    maxWidth: 520,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
     padding: 20,
   },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
+  confirmCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 20,
   },
-  modalTitle: {
+  confirmTitle: {
     fontSize: 17,
-    fontWeight: '700',
+    fontWeight: '800',
     color: '#0F172A',
   },
-  modalSubtitle: {
-    fontSize: 12,
-    color: '#64748B',
-    marginBottom: 12,
-    lineHeight: 18,
-  },
-  inputLabel: {
-    fontSize: 12,
-    fontWeight: '600',
+  confirmDesc: {
+    fontSize: 13,
     color: '#475569',
-    marginTop: 8,
-    marginBottom: 4,
+    marginTop: 6,
+    lineHeight: 19,
   },
-  textInput: {
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 9,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+  confirmSub: {
     fontSize: 13,
-    color: '#0F172A',
-  },
-  dropdownBtn: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 9,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-  },
-  dropdownBtnText: {
-    fontSize: 13,
-    color: '#0F172A',
-  },
-  dropdownOptions: {
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 9,
-    marginTop: 4,
-    backgroundColor: '#FFFFFF',
-    overflow: 'hidden',
-  },
-  dropdownOption: {
-    paddingVertical: 9,
-    paddingHorizontal: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F8FAFC',
-  },
-  dropdownOptionText: {
-    fontSize: 13,
-    color: '#334155',
-  },
-  categoryDescText: {
-    fontSize: 11.5,
     color: '#64748B',
-    marginTop: 4,
+    marginTop: 10,
   },
-  pillsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 4,
-  },
-  pill: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 99,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    backgroundColor: '#FFFFFF',
-  },
-  pillActive: {
-    backgroundColor: '#0F0FBD',
-    borderColor: '#0F0FBD',
-  },
-  pillText: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: '#475569',
-  },
-  pillTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '600',
-  },
-  taskToggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 6,
-  },
-  checkbox: {
-    width: 20,
-    height: 20,
-    borderRadius: 6,
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 8,
-  },
-  checkboxActive: {
-    backgroundColor: '#2E2ED9',
-    borderColor: '#2E2ED9',
-  },
-  taskToggleText: {
-    fontSize: 12.5,
-    color: '#334155',
-    flex: 1,
-  },
-  scopeNote: {
-    backgroundColor: '#FFFBEB',
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-    borderRadius: 8,
-    padding: 8,
-    marginTop: 8,
-  },
-  scopeNoteText: {
-    fontSize: 12,
-    color: '#92400E',
-  },
-  modalActions: {
+  confirmFooter: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
     gap: 10,
     marginTop: 18,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
-  },
-  manageModalActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 16,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
-    flexWrap: 'wrap',
   },
   cancelBtn: {
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-    borderRadius: 8,
     borderWidth: 1,
     borderColor: '#E2E8F0',
     backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
   },
   cancelBtnText: {
-    fontSize: 12.5,
-    fontWeight: '600',
-    color: '#475569',
-  },
-  primaryModalBtn: {
-    backgroundColor: '#0F0FBD',
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderRadius: 8,
-  },
-  primaryModalBtnText: {
-    fontSize: 12.5,
-    fontWeight: '600',
-    color: '#FFFFFF',
-  },
-  removeMemberBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 8,
-  },
-  removeMemberText: {
-    fontSize: 12.5,
-    fontWeight: '600',
-    color: '#B91C1C',
-  },
-  toastContainer: {
-    position: 'absolute',
-    bottom: 24,
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#0F172A',
-    paddingVertical: 10,
-    paddingHorizontal: 18,
-    borderRadius: 12,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    elevation: 8,
-    zIndex: 100,
-  },
-  toastText: {
-    color: '#FFFFFF',
-    fontWeight: '600',
     fontSize: 13,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  dangerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#DC2626',
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+  },
+  dangerBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });

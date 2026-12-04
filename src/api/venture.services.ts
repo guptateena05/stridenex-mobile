@@ -16,6 +16,10 @@ export interface ApiVenture {
   active_template?: string | null;
   creation?: string;
   modified?: string;
+  /** The signed-in student's access: "Owner" | "Editor" | "Viewer". */
+  my_permission?: string | null;
+  /** 1 when the venture is owned by someone else and shared with this student. */
+  is_shared?: number | boolean | null;
 }
 
 export interface ApiStoryChapter {
