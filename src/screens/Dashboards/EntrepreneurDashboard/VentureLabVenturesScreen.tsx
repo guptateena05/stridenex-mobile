@@ -706,6 +706,10 @@ export const VentureLabVenturesScreen = () => {
             style={styles.createBtn}
             onPress={() => {
               setActiveMenuId(null);
+              setFormName('');
+              setFormSector('Agriculture & Agro Products');
+              setFormArchetype('');
+              setFormDesc('');
               setShowCreateModal(true);
             }}
             activeOpacity={0.85}
@@ -787,7 +791,13 @@ export const VentureLabVenturesScreen = () => {
             </Text>
             <TouchableOpacity
               style={styles.createBtn}
-              onPress={() => setShowCreateModal(true)}
+              onPress={() => {
+                setFormName('');
+                setFormSector('Agriculture & Agro Products');
+                setFormArchetype('');
+                setFormDesc('');
+                setShowCreateModal(true);
+              }}
               activeOpacity={0.85}
             >
               <Plus size={16} color="#FFFFFF" strokeWidth={2.5} />
@@ -962,7 +972,19 @@ export const VentureLabVenturesScreen = () => {
       </ScrollView>
 
       {/* 1. CREATE NEW VENTURE MODAL */}
-      <Modal visible={showCreateModal} transparent animationType="fade">
+      <Modal
+        visible={showCreateModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (submitting) return;
+          setShowCreateModal(false);
+          setFormName('');
+          setFormSector('Agriculture & Agro Products');
+          setFormArchetype('');
+          setFormDesc('');
+        }}
+      >
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
@@ -970,7 +992,17 @@ export const VentureLabVenturesScreen = () => {
                 <Text style={styles.modalTitle}>Create New Venture</Text>
                 <Text style={styles.modalSubtitle}>Give your venture a name and a clear starting problem.</Text>
               </View>
-              <TouchableOpacity onPress={() => setShowCreateModal(false)} style={{ padding: 4 }}>
+              <TouchableOpacity
+                onPress={() => {
+                  setShowCreateModal(false);
+                  setFormName('');
+                  setFormSector('Agriculture & Agro Products');
+                  setFormArchetype('');
+                  setFormDesc('');
+                }}
+                disabled={submitting}
+                style={{ padding: 4 }}
+              >
                 <X size={20} color="#64748B" />
               </TouchableOpacity>
             </View>
@@ -1011,7 +1043,13 @@ export const VentureLabVenturesScreen = () => {
             <View style={styles.modalActions}>
               <TouchableOpacity
                 style={styles.cancelBtn}
-                onPress={() => setShowCreateModal(false)}
+                onPress={() => {
+                  setShowCreateModal(false);
+                  setFormName('');
+                  setFormSector('Agriculture & Agro Products');
+                  setFormArchetype('');
+                  setFormDesc('');
+                }}
                 disabled={submitting}
               >
                 <Text style={styles.cancelBtnText}>Cancel</Text>

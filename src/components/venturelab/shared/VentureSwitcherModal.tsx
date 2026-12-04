@@ -258,6 +258,8 @@ export const QuickCreateVentureModal = ({
       setDescription('');
       setError(null);
       setSaving(false);
+      setSectorModalOpen(false);
+      setSectorSearch('');
       if (sectors.length === 0) {
         loadSectors(1, '', false);
       }

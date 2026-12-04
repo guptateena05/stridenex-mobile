@@ -876,7 +876,12 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
         animationType="fade"
         onRequestClose={() => {
           setShowCreateModal(false);
+          setNewVentureName('');
+          setNewVentureSector('Agriculture & Agro Products');
           setNewVentureArchetype('');
+          setNewVentureDesc('');
+          setIsSelectingSector(false);
+          setSectorSearch('');
         }}
       >
         <View style={styles.modalBackdrop}>
@@ -891,7 +896,12 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
               <TouchableOpacity
                 onPress={() => {
                   setShowCreateModal(false);
+                  setNewVentureName('');
+                  setNewVentureSector('Agriculture & Agro Products');
                   setNewVentureArchetype('');
+                  setNewVentureDesc('');
+                  setIsSelectingSector(false);
+                  setSectorSearch('');
                 }}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
@@ -957,7 +967,12 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
                 style={styles.cancelBtn}
                 onPress={() => {
                   setShowCreateModal(false);
+                  setNewVentureName('');
+                  setNewVentureSector('Agriculture & Agro Products');
                   setNewVentureArchetype('');
+                  setNewVentureDesc('');
+                  setIsSelectingSector(false);
+                  setSectorSearch('');
                 }}
               >
                 <Text style={styles.cancelBtnText}>Cancel</Text>

@@ -51,6 +51,7 @@ import {
   QuickCreateVentureModal,
   DropdownAnchor,
 } from '../../../components/venturelab/shared/VentureSwitcherModal';
+import { VentureEmptyState } from '../../../components/venturelab/shared/VentureEmptyState';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -500,8 +501,10 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
   // Active venture info
   const [ventureList, setVentureList] = useState<ApiVenture[]>([]);
   const [currentVentureId, setCurrentVentureId] = useState<string>('');
-  const [currentVentureName, setCurrentVentureName] = useState<string>('Test');
+  const [currentVentureName, setCurrentVentureName] = useState<string>('');
   const [currentVentureStage, setCurrentVentureStage] = useState<string>('Story');
+  const [venturesLoading, setVenturesLoading] = useState<boolean>(true);
+  const [venturesError, setVenturesError] = useState<string | null>(null);
   const [showVenturePicker, setShowVenturePicker] = useState<boolean>(false);
   const [dropdownAnchor, setDropdownAnchor] = useState<DropdownAnchor | null>(null);
   const [showCreateVenture, setShowCreateVenture] = useState<boolean>(false);
@@ -577,13 +580,14 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
   }, []);
 
   const targetVentureId = route?.params?.ventureId;
-  const targetVentureName = route?.params?.ventureName;
 
   // Load active venture and story chapters in parallel
   const loadActiveVentureAndChapters = useCallback(async () => {
     if (isFetchingRef.current) return;
     isFetchingRef.current = true;
     try {
+      setVenturesLoading(true);
+      setVenturesError(null);
       setLoadingChapters(true);
       const [resp, chapters] = await Promise.all([
         getVentures(),
@@ -595,33 +599,38 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
       setStoryChapters(chList);
 
       let targetId = targetVentureId || (await AsyncStorage.getItem('activeVentureId'));
-      let targetName = targetVentureName || (await AsyncStorage.getItem('activeVentureName'));
 
       if (Array.isArray(resp) && resp.length > 0) {
         setVentureList(resp);
-        const matched = resp.find((v: ApiVenture) => v.name === targetId) || resp[0];
+        const matched =
+          resp.find((v: ApiVenture) => v.name === targetId) ||
+          resp.find((v: ApiVenture) => v.status !== 'Archived') ||
+          resp[0];
         targetId = matched.name;
-        targetName = matched.venture_name || matched.name;
+        const targetName = matched.venture_name || matched.name;
         setCurrentVentureId(targetId);
         setCurrentVentureName(targetName);
         setCurrentVentureStage(matched.stage || 'Story');
         await AsyncStorage.setItem('activeVentureId', targetId);
         await AsyncStorage.setItem('activeVentureName', targetName);
-      } else if (targetId) {
-        setCurrentVentureId(targetId);
-        if (targetName) setCurrentVentureName(targetName);
-      }
-
-      if (targetId) {
         await loadVentureAnswers(targetId, chList);
+      } else {
+        setVentureList([]);
+        setCurrentVentureId('');
+        setCurrentVentureName('');
+        setChapterDrafts({});
+        setWizardOpen(false);
+        await AsyncStorage.multiRemove(['activeVentureId', 'activeVentureName']).catch(() => {});
       }
-    } catch (err) {
+    } catch (err: any) {
       console.warn('Error loading active venture and chapters:', err);
+      setVenturesError(err?.message || 'Couldn’t load your ventures');
     } finally {
+      setVenturesLoading(false);
       setLoadingChapters(false);
       isFetchingRef.current = false;
     }
-  }, [targetVentureId, targetVentureName, loadVentureAnswers]);
+  }, [targetVentureId, loadVentureAnswers]);
 
   useFocusEffect(
     useCallback(() => {
@@ -915,6 +924,27 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
   const currentBlockItems = currentChapter ? chapterDrafts[currentChapter.name]?.points || [] : [];
   const currentChoiceChips = currentChapter ? parseChoiceChips(currentChapter.default_choice_chips) : (currentBlockMeta?.suggestions || []);
   const canAdvance = currentBlockItems.length > 0;
+
+  if (!currentVentureId) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['bottom']}>
+        <VentureEmptyState
+          mode={venturesLoading ? 'loading' : venturesError ? 'error' : 'empty'}
+          error={venturesError}
+          onRetry={loadActiveVentureAndChapters}
+          onCreate={() => setShowCreateVenture(true)}
+        />
+        <QuickCreateVentureModal
+          visible={showCreateVenture}
+          onClose={() => setShowCreateVenture(false)}
+          onCreated={(created) => {
+            setVentureList((prev) => [created, ...prev.filter((v) => v.name !== created.name)]);
+            handleSelectVenture(created);
+          }}
+        />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['bottom']}>

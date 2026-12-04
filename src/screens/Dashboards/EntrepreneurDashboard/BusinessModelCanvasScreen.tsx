@@ -68,6 +68,7 @@ import {
   QuickCreateVentureModal,
   DropdownAnchor,
 } from '../../../components/venturelab/shared/VentureSwitcherModal';
+import { VentureEmptyState } from '../../../components/venturelab/shared/VentureEmptyState';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -475,19 +476,22 @@ export const BusinessModelCanvasScreen = () => {
     if (isFetchingRef.current) return;
     isFetchingRef.current = true;
     try {
+      setLoading(true);
+      setError(null);
       const resp = await getVentures();
       let targetId = route?.params?.ventureId || (await AsyncStorage.getItem('activeVentureId'));
 
       if (Array.isArray(resp) && resp.length > 0) {
         setVentures(resp);
-        const matched = resp.find((v: ApiVenture) => v.name === targetId) || resp[0];
+        const matched =
+          resp.find((v: ApiVenture) => v.name === targetId) ||
+          resp.find((v: ApiVenture) => v.status !== 'Archived') ||
+          resp[0];
         targetId = matched.name;
         setActiveVenture(matched);
         await AsyncStorage.setItem('activeVentureId', matched.name);
         await AsyncStorage.setItem('activeVentureName', matched.venture_name || matched.name);
-      }
 
-      if (targetId) {
         await loadCanvasForVenture(targetId);
         if (route?.params?.triggerReveal) {
           navigation.setParams?.({ triggerReveal: false });
@@ -503,9 +507,17 @@ export const BusinessModelCanvasScreen = () => {
             }
           }, 260);
         }
+      } else {
+        setVentures([]);
+        setActiveVenture(null);
+        setCanvasData(null);
+        setLoading(false);
+        await AsyncStorage.multiRemove(['activeVentureId', 'activeVentureName']).catch(() => {});
       }
-    } catch (err) {
+    } catch (err: any) {
       console.warn('Error initializing Canvas screen:', err);
+      setError(err?.message || 'Couldn’t load your ventures');
+      setLoading(false);
     } finally {
       isFetchingRef.current = false;
     }
@@ -919,11 +931,44 @@ export const BusinessModelCanvasScreen = () => {
 
   if (!activeVenture && loading) {
     return (
-      <SafeAreaView style={styles.safeArea}>
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="small" color="#0F0FBD" />
-          <Text style={styles.loadingText}>Loading your canvas…</Text>
-        </View>
+      <SafeAreaView style={styles.safeArea} edges={['bottom']}>
+        <VentureEmptyState mode="loading" />
+      </SafeAreaView>
+    );
+  }
+
+  if (!activeVenture && error) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['bottom']}>
+        <VentureEmptyState mode="error" error={error} onRetry={initialize} />
+      </SafeAreaView>
+    );
+  }
+
+  if (!activeVenture) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['bottom']}>
+        <VentureEmptyState mode="empty" onCreate={() => setShowCreateVenture(true)} />
+        <QuickCreateVentureModal
+          visible={showCreateVenture}
+          onClose={() => setShowCreateVenture(false)}
+          onCreated={(created) => {
+            setVentures((prev) => [created, ...prev.filter((v) => v.name !== created.name)]);
+            setActiveVenture(created);
+            const parent = navigation.getParent?.();
+            if (parent) {
+              parent.navigate('ModuleTabs', {
+                screen: 'Discovery',
+                params: { ventureId: created.name, ventureName: created.venture_name || created.name },
+              });
+            } else {
+              navigation.navigate('Discovery', {
+                ventureId: created.name,
+                ventureName: created.venture_name || created.name,
+              });
+            }
+          }}
+        />
       </SafeAreaView>
     );
   }

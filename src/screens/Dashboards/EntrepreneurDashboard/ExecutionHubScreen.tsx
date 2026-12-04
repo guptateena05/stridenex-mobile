@@ -22,7 +22,6 @@ import {
   ChevronDown,
   Columns3,
   Flag,
-  Folder,
   Inbox,
   Layers,
   List,
@@ -78,6 +77,7 @@ import {
   VentureSwitcherModal,
   type DropdownAnchor,
 } from '@/components/venturelab/shared/VentureSwitcherModal';
+import { VentureEmptyState } from '@/components/venturelab/shared/VentureEmptyState';
 
 const TASKS_VIEW_KEY = 'stridenex:venturelab:tasks-list-view';
 
@@ -212,8 +212,12 @@ export const ExecutionHubScreen = () => {
         await loadExecutionForVenture(matched.name);
       } else {
         setVentures([]);
+        activeVentureIdRef.current = '';
         setActiveVenture(null);
+        setMilestones([]);
+        setTasks([]);
         setLoading(false);
+        await AsyncStorage.multiRemove(['activeVentureId', 'activeVentureName']).catch(() => {});
       }
     } catch (e) {
       setError(errMsg(e));
@@ -571,10 +575,7 @@ export const ExecutionHubScreen = () => {
   if (!activeVenture && loading) {
     return (
       <SafeAreaView style={styles.safeArea} edges={['bottom']}>
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="small" color="#0F0FBD" />
-          <Text style={styles.loadingText}>Loading your roadmap…</Text>
-        </View>
+        <VentureEmptyState mode="loading" />
       </SafeAreaView>
     );
   }
@@ -582,21 +583,26 @@ export const ExecutionHubScreen = () => {
   if (!activeVenture && !loading && !error) {
     return (
       <SafeAreaView style={styles.safeArea} edges={['bottom']}>
-        <View style={styles.centerContainer}>
-          <Folder size={40} color="#CBD5E1" />
-          <Text style={styles.emptyTitle}>No Ventures Found</Text>
-          <Text style={styles.emptySub}>Create a venture first to plan your Execution Hub.</Text>
-          <TouchableOpacity
-            style={styles.retryBtn}
-            onPress={() => {
-              const parent = navigation.getParent();
-              if (parent) parent.navigate('ModuleTabs', { screen: 'My Ventures' });
-              else navigation.navigate('My Ventures');
-            }}
-          >
-            <Text style={styles.retryBtnText}>Go to My Ventures</Text>
-          </TouchableOpacity>
-        </View>
+        <VentureEmptyState mode="empty" onCreate={() => setShowCreateVenture(true)} />
+        <QuickCreateVentureModal
+          visible={showCreateVenture}
+          onClose={() => setShowCreateVenture(false)}
+          onCreated={async (created) => {
+            setVentures((prev) => [created, ...prev]);
+            const parent = navigation.getParent();
+            if (parent) {
+              parent.navigate('ModuleTabs', {
+                screen: 'Discovery',
+                params: { ventureId: created.name, ventureName: created.venture_name },
+              });
+            } else {
+              navigation.navigate('Discovery', {
+                ventureId: created.name,
+                ventureName: created.venture_name,
+              });
+            }
+          }}
+        />
       </SafeAreaView>
     );
   }
@@ -604,14 +610,7 @@ export const ExecutionHubScreen = () => {
   if (error && !activeVenture) {
     return (
       <SafeAreaView style={styles.safeArea} edges={['bottom']}>
-        <View style={styles.centerContainer}>
-          <AlertTriangle size={36} color="#DC2626" />
-          <Text style={styles.errorTitle}>Couldn’t load the Execution Hub</Text>
-          <Text style={styles.errorSub}>{error}</Text>
-          <TouchableOpacity style={styles.retryBtn} onPress={initialize}>
-            <Text style={styles.retryBtnText}>Try again</Text>
-          </TouchableOpacity>
-        </View>
+        <VentureEmptyState mode="error" error={error} onRetry={initialize} />
       </SafeAreaView>
     );
   }

@@ -27,8 +27,10 @@ import {
   XCircle,
   Clock,
   Check,
-  CheckCheck
+  CheckCheck,
+  Search
 } from 'lucide-react-native';
+import { VentureGlobalSearch } from '@/components/venturelab/shared/VentureGlobalSearch';
 import { useNavigation, DrawerActions } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { WebView } from 'react-native-webview';
@@ -918,110 +920,146 @@ export const DashboardHeader = ({
   };
 
   const isVentureLabHeader = role === 'Entrepreneur' || title === 'VentureLab';
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  const handleSearchNavigate = (
+    tab: string,
+    params?: { ventureId?: string; ventureName?: string }
+  ) => {
+    try {
+      navigation.navigate('ModuleTabs', { screen: tab, params });
+    } catch {
+      navigation.navigate(tab, params);
+    }
+  };
 
   return (
-    <View
-      style={[
-        styles.container,
-        {
-          paddingTop: Math.max(insets.top, 10),
-          height: 70 + insets.top,
-          ...(isVentureLabHeader ? { paddingHorizontal: 14 } : {}),
-        },
-      ]}
-    >
-      <View style={styles.leftSection}>
-        {title === 'VentureLab' && role !== 'Entrepreneur' && (
-          <TouchableOpacity
-            style={styles.ventureBackBtn}
-            onPress={() => {
-              const parent = navigation.getParent();
-              if (parent) {
-                parent.navigate('ModuleTabs');
-              } else if (navigation.canGoBack()) {
-                navigation.goBack();
-              } else {
-                navigation.navigate('ModuleTabs');
-              }
-            }}
-            activeOpacity={0.7}
-          >
-            <ChevronLeft color={colors.navy} size={22} />
-          </TouchableOpacity>
-        )}
+    <View style={styles.container}>
+      <View
+        style={[
+          styles.topBarRow,
+          {
+            paddingTop: Math.max(insets.top, 10),
+            height: 70 + insets.top,
+            ...(isVentureLabHeader ? { paddingHorizontal: 12 } : { paddingHorizontal: spacing.lg }),
+          },
+        ]}
+      >
+        <View style={styles.leftSection}>
+          {title === 'VentureLab' && role !== 'Entrepreneur' && (
+            <TouchableOpacity
+              style={styles.ventureBackBtn}
+              onPress={() => {
+                const parent = navigation.getParent();
+                if (parent) {
+                  parent.navigate('ModuleTabs');
+                } else if (navigation.canGoBack()) {
+                  navigation.goBack();
+                } else {
+                  navigation.navigate('ModuleTabs');
+                }
+              }}
+              activeOpacity={0.7}
+            >
+              <ChevronLeft color={colors.navy} size={22} />
+            </TouchableOpacity>
+          )}
 
-        {showMenu ? (
-          <TouchableOpacity
-            style={[styles.menuBtn, isVentureLabHeader && styles.menuBtnCompact]}
-            onPress={openDrawer}
-            activeOpacity={0.7}
-          >
-            <Menu color={colors.navy} size={isVentureLabHeader ? 22 : 24} />
-          </TouchableOpacity>
-        ) : navigation.canGoBack() && (
-          <TouchableOpacity
-            style={styles.backBtn}
-            onPress={() => navigation.goBack()}
-            activeOpacity={0.7}
-          >
-            <ChevronLeft color={colors.navy} size={24} />
-          </TouchableOpacity>
-        )}
+          {showMenu ? (
+            <TouchableOpacity
+              style={[styles.menuBtn, isVentureLabHeader && styles.menuBtnCompact]}
+              onPress={openDrawer}
+              activeOpacity={0.7}
+            >
+              <Menu color={colors.navy} size={isVentureLabHeader ? 22 : 24} />
+            </TouchableOpacity>
+          ) : navigation.canGoBack() && (
+            <TouchableOpacity
+              style={styles.backBtn}
+              onPress={() => navigation.goBack()}
+              activeOpacity={0.7}
+            >
+              <ChevronLeft color={colors.navy} size={24} />
+            </TouchableOpacity>
+          )}
 
-        <View style={[styles.brandRow, isVentureLabHeader && styles.brandRowCompact]}>
-          <Image
-            source={Logo}
-            style={styles.logoImage}
-            resizeMode="contain"
-          />
+          <View style={[styles.brandRow, isVentureLabHeader && styles.brandRowCompact]}>
+            <Image
+              source={Logo}
+              style={styles.logoImage}
+              resizeMode="contain"
+            />
+            {isVentureLabHeader && (
+              <View style={styles.ventureBadge}>
+                <Text style={styles.ventureBadgeText} numberOfLines={1}>
+                  VENTURELAB
+                </Text>
+              </View>
+            )}
+          </View>
+        </View>
+
+        <View style={styles.rightSection}>
           {isVentureLabHeader && (
-            <View style={styles.ventureBadge}>
-              <Text style={styles.ventureBadgeText} numberOfLines={1}>
-                VENTURELAB
-              </Text>
-            </View>
+            <TouchableOpacity
+              style={[styles.iconBtn, styles.iconBtnCompact]}
+              onPress={() => setSearchOpen((prev) => !prev)}
+              activeOpacity={0.7}
+              accessibilityLabel={searchOpen ? 'Close search' : 'Search ventures, canvas and tasks'}
+            >
+              {searchOpen ? (
+                <X color={colors.navy} size={20} />
+              ) : (
+                <Search color={colors.navy} size={20} />
+              )}
+            </TouchableOpacity>
+          )}
+
+          <TouchableOpacity
+            style={[styles.iconBtn, isVentureLabHeader && styles.iconBtnCompact]}
+            onPress={toggleNotifications}
+            activeOpacity={0.7}
+          >
+            {unreadCount > 0 ? (
+              <BellRing color={colors.navy} size={22} />
+            ) : (
+              <Bell color={colors.navy} size={22} />
+            )}
+            {unreadCount > 0 && (
+              <View
+                style={[
+                  styles.unreadBadge,
+                  unreadCount > 99 && { minWidth: 32, right: -8 }
+                ]}
+              >
+                <Text
+                  style={styles.unreadBadgeText}
+                  allowFontScaling={false}
+                >
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </Text>
+              </View>
+            )}
+          </TouchableOpacity>
+
+          {isVentureLabHeader && (
+            <TouchableOpacity
+              style={styles.ventureAvatarBtn}
+              onPress={openDrawer}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.ventureAvatarText}>AM</Text>
+            </TouchableOpacity>
           )}
         </View>
       </View>
 
-      <View style={styles.rightSection}>
-        <TouchableOpacity
-          style={[styles.iconBtn, isVentureLabHeader && styles.iconBtnCompact]}
-          onPress={toggleNotifications}
-          activeOpacity={0.7}
-        >
-          {unreadCount > 0 ? (
-            <BellRing color={colors.navy} size={22} />
-          ) : (
-            <Bell color={colors.navy} size={22} />
-          )}
-          {unreadCount > 0 && (
-            <View
-              style={[
-                styles.unreadBadge,
-                unreadCount > 99 && { minWidth: 32, right: -8 }
-              ]}
-            >
-              <Text
-                style={styles.unreadBadgeText}
-                allowFontScaling={false}
-              >
-                {unreadCount > 99 ? '99+' : unreadCount}
-              </Text>
-            </View>
-          )}
-        </TouchableOpacity>
-
-        {isVentureLabHeader && (
-          <TouchableOpacity
-            style={styles.ventureAvatarBtn}
-            onPress={openDrawer}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.ventureAvatarText}>AM</Text>
-          </TouchableOpacity>
-        )}
-      </View>
+      {isVentureLabHeader && searchOpen && (
+        <VentureGlobalSearch
+          onClose={() => setSearchOpen(false)}
+          onNavigateTab={handleSearchNavigate}
+        />
+      )}
 
       {/* Notifications Popover Dropdown Modal */}
       <Modal
@@ -1174,11 +1212,6 @@ export const DashboardHeader = ({
 const styles = StyleSheet.create({
   container: {
     backgroundColor: 'rgba(255, 255, 255, 0.95)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
     borderBottomLeftRadius: 32,
     borderBottomRightRadius: 32,
     elevation: 8,
@@ -1187,6 +1220,12 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 12,
     zIndex: 10,
+  },
+  topBarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: spacing.sm,
   },
   ventureBackBtn: {
     padding: 2,
@@ -1205,8 +1244,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 107, 0, 0.05)',
   },
   menuBtnCompact: {
-    marginRight: 6,
-    padding: 6,
+    marginRight: 4,
+    padding: 5,
   },
   leftSection: {
     flexDirection: 'row',
@@ -1256,7 +1295,7 @@ const styles = StyleSheet.create({
     overflow: 'visible',
   },
   iconBtnCompact: {
-    padding: 5,
+    padding: 4,
     marginLeft: 0,
   },
   ventureAvatarBtn: {
@@ -1266,7 +1305,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#EEF2FF',
     alignItems: 'center',
     justifyContent: 'center',
-    marginLeft: 6,
+    marginLeft: 4,
     borderWidth: 1,
     borderColor: '#C7D2FE',
   },
