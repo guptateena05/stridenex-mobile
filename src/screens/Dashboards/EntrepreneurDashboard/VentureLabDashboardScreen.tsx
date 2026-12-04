@@ -29,6 +29,7 @@ import {
   Circle,
   X,
   Search,
+  Users,
 } from 'lucide-react-native';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import {
@@ -39,12 +40,26 @@ import {
   ApiVenture,
 } from '../../../api/venture.services';
 import { executionService } from '../../../api/execution.services';
+import { teamService, toPermission, type VenturePermission } from '../../../api/team.services';
 import { useToast } from '../../../context/ToastContext';
 import {
   VentureSwitcherModal,
   DropdownAnchor,
 } from '../../../components/venturelab/shared/VentureSwitcherModal';
 import { ArchetypeSelectField } from '../../../components/venturelab/shared/ArchetypeSelectField';
+import {
+  PendingInvitesBanner,
+  ReadOnlyAccessBanner,
+  SharedVentureBadge,
+} from '../../../components/venturelab/shared/VentureBanners';
+import {
+  computeJourneySteps,
+  formatOwnershipFooter,
+  formatShortDayMonth,
+  summarizeRoadmap,
+  weightedVentureProgress,
+  type RoadmapSummary,
+} from '../../../components/venturelab/shared/ventureProgress';
 
 interface VentureItem {
   id: string;
@@ -53,10 +68,14 @@ interface VentureItem {
   sector: string;
   description: string;
   progress: number;
-  nextStep: string;
   updatedTime: string;
   studentOwner?: string;
   archived?: boolean;
+  myPermission: VenturePermission;
+  isShared: boolean;
+  collaboratorsCount?: number;
+  roadmap?: RoadmapSummary;
+  raw?: ApiVenture;
 }
 
 const DEFAULT_SECTORS = [
@@ -127,6 +146,7 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
 
   // Metrics
   const [completedMilestonesCount, setCompletedMilestonesCount] = useState<number>(0);
+  const [invitationsCount, setInvitationsCount] = useState<number>(0);
 
   // Create Modal state
   const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
@@ -203,29 +223,44 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
     loadUserName();
   }, [loadUserName]);
 
-  // Load all ventures
+  // Load all ventures + invitations + live roadmap & collaborator counts matching Web c16f525 / 36c0ebc
   const loadVentures = async (targetVentureId?: string) => {
     let liveVentures: ApiVenture[] = [];
     try {
-      const apiList = await getVentures();
+      const [apiList, invites] = await Promise.all([
+        getVentures(),
+        teamService.getMyInvitations().catch(() => []),
+      ]);
+      setInvitationsCount(invites.length);
+
       if (Array.isArray(apiList) && apiList.length > 0) {
         const live = apiList.filter((v) => v.status !== 'Archived');
         liveVentures = live;
         const archived = apiList.filter((v) => v.status === 'Archived');
         setArchivedCount(archived.length);
 
-        const mapped: VentureItem[] = live.map((v) => ({
-          id: v.name,
-          name: v.venture_name || v.name,
-          stage: v.stage || 'Discovery',
-          sector: v.industry_sector || 'General',
-          description: v.tagline || '',
-          progress: Math.round(Number(v.overall_progress || 0)),
-          nextStep: 'Assumption Mapping · Week 1',
-          updatedTime: formatRelativeTime(v.modified || v.creation),
-          studentOwner: v.student_owner || '',
-          archived: false,
-        }));
+        const mapped: VentureItem[] = live.map((v) => {
+          const perm = toPermission(v.my_permission) ?? 'Owner';
+          const fallbackProgress = weightedVentureProgress({ stage: v.stage });
+          const rawProgress =
+            typeof v.overall_progress === 'number' && Number.isFinite(v.overall_progress)
+              ? Math.round(v.overall_progress)
+              : fallbackProgress;
+          return {
+            id: v.name,
+            name: v.venture_name || v.name,
+            stage: v.stage || 'Discovery',
+            sector: v.industry_sector || 'General',
+            description: v.tagline || '',
+            progress: rawProgress,
+            updatedTime: formatRelativeTime(v.modified || v.creation),
+            studentOwner: v.student_owner || '',
+            archived: false,
+            myPermission: perm,
+            isShared: !!Number(v.is_shared) || perm !== 'Owner',
+            raw: v,
+          };
+        });
 
         setVentures(mapped);
 
@@ -246,19 +281,55 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
       console.warn('Error fetching ventures in Dashboard:', err);
     }
 
-    // Load completed milestones across active ventures using Execution Hub API (get_venture_milestones?venture=...)
     if (liveVentures.length === 0) {
       setCompletedMilestonesCount(0);
       return;
     }
+
     try {
-      const lists = await Promise.all(
-        liveVentures.map((v) => executionService.getMilestones(v.name).catch(() => []))
+      const extras = await Promise.all(
+        liveVentures.map(async (v) => {
+          const [milestonesRes, tasksRes, teamRes] = await Promise.allSettled([
+            executionService.getMilestones(v.name),
+            executionService.getTasks({ venture: v.name }),
+            teamService.getTeamMembers(v.name),
+          ]);
+          const milestones = milestonesRes.status === 'fulfilled' ? milestonesRes.value : [];
+          const tasks = tasksRes.status === 'fulfilled' ? tasksRes.value.tasks : [];
+          const roadmap = summarizeRoadmap(milestones, tasks);
+          const collaboratorsCount =
+            teamRes.status === 'fulfilled'
+              ? teamRes.value.data.filter((m) => m.invitation_status === 'Accepted').length
+              : undefined;
+          return { id: v.name, rawOverall: v.overall_progress, stage: v.stage, roadmap, collaboratorsCount };
+        })
       );
-      const completed = lists
-        .flat()
-        .filter((m) => m.status === 'Completed').length;
-      setCompletedMilestonesCount(completed);
+
+      const byId = new Map(extras.map((e) => [e.id, e]));
+      const totalDoneMilestones = extras.reduce((n, e) => n + e.roadmap.milestonesDone, 0);
+      setCompletedMilestonesCount(totalDoneMilestones);
+
+      setVentures((prev) =>
+        prev.map((item) => {
+          const ext = byId.get(item.id);
+          if (!ext) return item;
+          const computed = weightedVentureProgress({
+            stage: ext.stage,
+            roadmap: ext.roadmap,
+            collaboratorsCount: ext.collaboratorsCount,
+          });
+          const nextProgress =
+            typeof ext.rawOverall === 'number' && Number.isFinite(ext.rawOverall)
+              ? Math.round(ext.rawOverall)
+              : computed;
+          return {
+            ...item,
+            roadmap: ext.roadmap,
+            collaboratorsCount: ext.collaboratorsCount ?? item.collaboratorsCount,
+            progress: nextProgress,
+          };
+        })
+      );
     } catch {
       setCompletedMilestonesCount(0);
     }
@@ -291,53 +362,21 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
     return Math.round(total / ventures.length);
   }, [ventures]);
 
-  // Dynamic Startup Journey steps matching web utils.ts journeySteps()
+  // Dynamic Startup Journey steps matching Web c16f525 utils.ts journeySteps()
   const computedJourney = useMemo(() => {
-    if (!activeVenture) {
-      return {
-        completedCount: 0,
-        steps: [
-          { key: 'discover', title: '1. Discover Your Idea', desc: 'Capture the problem, audience and solution.', status: 'In Progress', screen: 'Discovery' },
-          { key: 'model', title: '2. Define Business Model', desc: 'Fill all 9 blocks of the canvas.', status: 'Upcoming', screen: 'Canvas' },
-          { key: 'execution', title: '3. Execution Roadmap', desc: 'Work through milestones and tasks.', status: 'Upcoming', screen: 'Execution' },
-          { key: 'team', title: '4. Team & Collaboration', desc: 'Bring co-founders and mentors on board.', status: 'Upcoming', screen: 'Team' },
-        ],
-      };
-    }
-
-    const st = activeVenture.stage || 'Discovery';
-    const p = activeVenture.progress || 0;
-
-    const discoveryDone = st !== 'Discovery' || p >= 20;
-    const canvasDone = ['Validation', 'Development', 'Canvas', 'Launch', 'Launch Ready'].includes(st) || p >= 50;
-    const roadmapDone = ['Launch', 'Launch Ready'].includes(st) || (completedMilestonesCount > 0 && p >= 80);
-    const teamDone = p >= 90;
-
-    const flags = [discoveryDone, canvasDone, roadmapDone, teamDone];
-    let blocked = false;
-
-    const base = [
-      { key: 'discover', title: '1. Discover Your Idea', desc: 'Capture the problem, audience and solution.', screen: 'Discovery' },
-      { key: 'model', title: '2. Define Business Model', desc: 'Fill all 9 blocks of the canvas.', screen: 'Canvas' },
-      { key: 'execution', title: '3. Execution Roadmap', desc: 'Work through milestones and tasks.', screen: 'Execution' },
-      { key: 'team', title: '4. Team & Collaboration', desc: 'Bring co-founders and mentors on board.', screen: 'Team' },
-    ];
-
-    let completedCount = 0;
-    const steps = base.map((item, i) => {
-      if (flags[i]) {
-        completedCount++;
-        return { ...item, status: 'Completed' };
-      }
-      if (!blocked) {
-        blocked = true;
-        return { ...item, status: 'In Progress' };
-      }
-      return { ...item, status: 'Upcoming' };
+    const res = computeJourneySteps({
+      stage: activeVenture?.stage,
+      roadmap: activeVenture?.roadmap,
+      collaboratorsCount: activeVenture?.collaboratorsCount,
     });
-
-    return { completedCount, steps };
-  }, [activeVenture, completedMilestonesCount]);
+    return {
+      completedCount: res.completedCount,
+      steps: res.steps.map((s) => ({
+        ...s,
+        status: s.status === 'Done' ? 'Completed' : s.status,
+      })),
+    };
+  }, [activeVenture]);
 
   // Switch active venture
   const handleSelectVenture = async (venture: VentureItem) => {
@@ -418,8 +457,9 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
         sector,
         description: desc,
         progress: 0,
-        nextStep: 'Assumption Mapping · Week 1',
         updatedTime: 'Updated just now',
+        myPermission: 'Owner',
+        isShared: false,
       };
 
       setVentures([created, ...ventures]);
@@ -496,6 +536,17 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
             )}
           </View>
         </View>
+
+        {/* Invitations & Read-Only Banners matching Web */}
+        <PendingInvitesBanner
+          count={invitationsCount}
+          onPressView={() => {
+            const parent = navigation.getParent();
+            if (parent) parent.navigate('ModuleTabs', { screen: 'Team' });
+            else navigation.navigate('Team');
+          }}
+        />
+        {activeVenture?.myPermission === 'Viewer' && <ReadOnlyAccessBanner />}
 
         {/* Page Header: Welcome back, {firstName} 👋 matching Web */}
         <View style={styles.pageHeader}>
@@ -644,7 +695,6 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
                 const isActive = v.id === activeVentureId;
                 const stageColors = getStageBadgeColors(v.stage);
                 const isProgressHigh = v.progress >= 70;
-                const ownerInitials = (v.studentOwner || firstName || 'ST').substring(0, 2).toUpperCase();
 
                 return (
                   <View
@@ -671,7 +721,7 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
                           {isActive && <Text style={styles.activeLabel}>ACTIVE</Text>}
                         </View>
 
-                        {/* Sector & Stage Badges */}
+                        {/* Sector, Stage & Shared Badges */}
                         <View style={styles.tagRow}>
                           {v.sector ? (
                             <View style={styles.sectorBadge}>
@@ -683,6 +733,7 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
                               {v.stage}
                             </Text>
                           </View>
+                          <SharedVentureBadge myPermission={v.myPermission} isShared={v.isShared} />
                         </View>
                       </View>
                     </View>
@@ -711,19 +762,26 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
                       </View>
                     </View>
 
-                    {/* Next Milestone Box matching Web */}
+                    {/* Next Milestone Box matching Web c16f525 */}
                     <View style={styles.nextMilestoneBox}>
                       <Flag size={14} color="#EA580C" style={{ marginTop: 1 }} />
                       <Text style={styles.nextMilestoneText} numberOfLines={1}>
-                        {v.progress >= 100 ? (
+                        {v.roadmap?.next ? (
+                          <>
+                            Next: <Text style={{ fontWeight: '700' }}>{v.roadmap.next.title}</Text>
+                            {v.roadmap.next.targetDate
+                              ? ` · due ${formatShortDayMonth(v.roadmap.next.targetDate)}`
+                              : ''}
+                          </>
+                        ) : v.roadmap?.milestonesTotal ? (
                           'All milestones complete 🎉'
                         ) : (
-                          <>Next: <Text style={{ fontWeight: '700' }}>{v.stage === 'Discovery' ? 'Problem & Audience' : v.stage === 'Story' ? 'Business Model Canvas' : 'Milestone Roadmap'}</Text> · Week 1</>
+                          'No roadmap yet — start one in the Execution Hub.'
                         )}
                       </Text>
                     </View>
 
-                    {/* Card Footer: Updated time + Owner initials circle + Open Venture button */}
+                    {/* Card Footer: Updated time + Ownership summary + Open Venture button */}
                     <View style={styles.ventureCardFooter}>
                       <View style={styles.updatedTimeRow}>
                         <Calendar size={13} color="#64748B" />
@@ -731,8 +789,14 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
                       </View>
 
                       <View style={styles.footerRightRow}>
-                        <View style={styles.ownerAvatarCircle}>
-                          <Text style={styles.ownerAvatarText}>{ownerInitials}</Text>
+                        <View style={styles.ownershipInline}>
+                          <Users size={12} color="#64748B" />
+                          <Text style={styles.ownershipInlineText} numberOfLines={1}>
+                            {formatOwnershipFooter({
+                              myPermission: v.myPermission,
+                              collaboratorsCount: v.collaboratorsCount,
+                            })}
+                          </Text>
                         </View>
 
                         <TouchableOpacity
@@ -857,6 +921,7 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
           stage: v.stage,
           sector: v.sector,
           archived: v.archived,
+          raw: v.raw,
         }))}
         activeVentureId={activeVentureId}
         onClose={() => setShowVenturePicker(false)}
@@ -1466,18 +1531,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  ownerAvatarCircle: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: '#059669',
+  ownershipInline: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 4,
+    maxWidth: 135,
   },
-  ownerAvatarText: {
+  ownershipInlineText: {
     fontSize: 11,
-    fontWeight: '800',
-    color: '#FFFFFF',
+    fontWeight: '600',
+    color: '#64748B',
   },
   openVentureBtn: {
     flexDirection: 'row',

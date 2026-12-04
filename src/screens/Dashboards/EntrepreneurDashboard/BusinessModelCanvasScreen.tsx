@@ -9,7 +9,6 @@ import {
   Modal,
   ActivityIndicator,
   Clipboard,
-  Dimensions,
   Share,
   Platform,
 } from 'react-native';
@@ -46,7 +45,6 @@ import {
   Wrench,
   Handshake,
   Receipt,
-  Folder,
   AlertTriangle,
   FileText,
   Printer,
@@ -54,7 +52,12 @@ import {
   Share2,
 } from 'lucide-react-native';
 import { useToast } from '../../../context/ToastContext';
-import { getVentures, ApiVenture } from '../../../api/venture.services';
+import { getVentures, getVentureDetails, ApiVenture } from '../../../api/venture.services';
+import { teamService, toPermission } from '../../../api/team.services';
+import {
+  PendingInvitesBanner,
+  ReadOnlyAccessBanner,
+} from '../../../components/venturelab/shared/VentureBanners';
 import {
   canvasService,
   type CanvasNote,
@@ -69,8 +72,6 @@ import {
   DropdownAnchor,
 } from '../../../components/venturelab/shared/VentureSwitcherModal';
 import { VentureEmptyState } from '../../../components/venturelab/shared/VentureEmptyState';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 export type BmcBlockId = 'cs' | 'vp' | 'ch' | 'cr' | 'rs' | 'kr' | 'ka' | 'kp' | 'co';
 
@@ -363,6 +364,7 @@ export const BusinessModelCanvasScreen = () => {
   // Ventures
   const [ventures, setVentures] = useState<ApiVenture[]>([]);
   const [activeVenture, setActiveVenture] = useState<ApiVenture | null>(null);
+  const [invitationsCount, setInvitationsCount] = useState(0);
   const [showVenturePicker, setShowVenturePicker] = useState(false);
   const [dropdownAnchor, setDropdownAnchor] = useState<DropdownAnchor | null>(null);
   const [showCreateVenture, setShowCreateVenture] = useState(false);
@@ -478,7 +480,11 @@ export const BusinessModelCanvasScreen = () => {
     try {
       setLoading(true);
       setError(null);
-      const resp = await getVentures();
+      const [resp, invites] = await Promise.all([
+        getVentures(),
+        teamService.getMyInvitations().catch(() => []),
+      ]);
+      setInvitationsCount(invites.length);
       let targetId = route?.params?.ventureId || (await AsyncStorage.getItem('activeVentureId'));
 
       if (Array.isArray(resp) && resp.length > 0) {
@@ -493,6 +499,14 @@ export const BusinessModelCanvasScreen = () => {
         await AsyncStorage.setItem('activeVentureName', matched.venture_name || matched.name);
 
         await loadCanvasForVenture(targetId);
+        // Sync venture details silently (get_active_canvas / editing can update stage & permission)
+        getVentureDetails(targetId)
+          .then((d) => {
+            if (d?.name) {
+              setActiveVenture((prev) => (prev && prev.name === d.name ? { ...prev, ...d } : prev));
+            }
+          })
+          .catch(() => {});
         if (route?.params?.triggerReveal) {
           navigation.setParams?.({ triggerReveal: false });
           if (revealTimer.current) clearInterval(revealTimer.current);
@@ -541,10 +555,14 @@ export const BusinessModelCanvasScreen = () => {
 
   /* ---------------- Note Actions matching Web ---------------- */
 
+  const canEdit = toPermission(activeVenture?.my_permission) !== 'Viewer';
+  const isReadOnly = !canEdit;
+  const isCanvasReadOnly = !!viewingVersion || !canEdit;
+
   // 1. Add Note (API 2)
   const handleAddNote = async (block: BmcBlockId) => {
     const clean = draftText.trim();
-    if (!activeVenture || !clean || addingBusy) return;
+    if (!activeVenture || !canEdit || !clean || addingBusy) return;
 
     setAddingBusy(true);
     try {
@@ -565,6 +583,13 @@ export const BusinessModelCanvasScreen = () => {
       }
       setDraftText('');
       showToast(`Note added to ${BMC_BLOCKS[block].name}`, 'success');
+      getVentureDetails(activeVenture.name)
+        .then((d) => {
+          if (d?.name) {
+            setActiveVenture((prev) => (prev && prev.name === d.name ? { ...prev, ...d } : prev));
+          }
+        })
+        .catch(() => {});
     } catch (err: any) {
       showToast(`Couldn’t add note: ${err?.message || 'Error'}`, 'error');
     } finally {
@@ -997,6 +1022,17 @@ export const BusinessModelCanvasScreen = () => {
         contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 100 }]}
         showsVerticalScrollIndicator={false}
       >
+        {/* Invitations & Read-Only Banners matching Web */}
+        <PendingInvitesBanner
+          count={invitationsCount}
+          onPressView={() => {
+            const parent = navigation.getParent?.();
+            if (parent) parent.navigate('ModuleTabs', { screen: 'Team' });
+            else navigation.navigate('Team');
+          }}
+        />
+        {isReadOnly && <ReadOnlyAccessBanner />}
+
         {/* Top Hero Card matching Web */}
         <View style={styles.heroCard}>
           <View style={styles.heroTopRow}>
@@ -1048,15 +1084,17 @@ export const BusinessModelCanvasScreen = () => {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.actionButtonsRow}
           >
-            <TouchableOpacity
-              style={[styles.outlineActionBtn, !!viewingVersion && { opacity: 0.5 }]}
-              disabled={!!viewingVersion}
-              onPress={() => setSnapshotOpen(true)}
-              activeOpacity={0.7}
-            >
-              <Camera size={14} color="#0F172A" style={{ marginRight: 6 }} />
-              <Text style={styles.outlineActionBtnText}>Snapshot</Text>
-            </TouchableOpacity>
+            {canEdit && (
+              <TouchableOpacity
+                style={[styles.outlineActionBtn, !!viewingVersion && { opacity: 0.5 }]}
+                disabled={!!viewingVersion}
+                onPress={() => setSnapshotOpen(true)}
+                activeOpacity={0.7}
+              >
+                <Camera size={14} color="#0F172A" style={{ marginRight: 6 }} />
+                <Text style={styles.outlineActionBtnText}>Snapshot</Text>
+              </TouchableOpacity>
+            )}
 
             <TouchableOpacity
               style={styles.outlineActionBtn}
@@ -1082,7 +1120,9 @@ export const BusinessModelCanvasScreen = () => {
               onPress={handleRefineInIdeaDiscovery}
               activeOpacity={0.8}
             >
-              <Text style={styles.refineDiscoveryBtnText}>Refine in Idea Discovery</Text>
+              <Text style={styles.refineDiscoveryBtnText}>
+                {canEdit ? 'Refine in Idea Discovery' : 'View Idea Discovery'}
+              </Text>
               <ArrowRight size={14} color="#FFFFFF" style={{ marginLeft: 6 }} />
             </TouchableOpacity>
           </ScrollView>
@@ -1269,13 +1309,15 @@ export const BusinessModelCanvasScreen = () => {
                 <Text style={styles.backActiveBtnText}>Active Canvas</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity
-                style={styles.restoreActionBtn}
-                onPress={() => setRestoreOpen(true)}
-              >
-                <RotateCcw size={13} color="#FFFFFF" style={{ marginRight: 4 }} />
-                <Text style={styles.restoreActionBtnText}>Restore</Text>
-              </TouchableOpacity>
+              {canEdit && (
+                <TouchableOpacity
+                  style={styles.restoreActionBtn}
+                  onPress={() => setRestoreOpen(true)}
+                >
+                  <RotateCcw size={13} color="#FFFFFF" style={{ marginRight: 4 }} />
+                  <Text style={styles.restoreActionBtnText}>Restore</Text>
+                </TouchableOpacity>
+              )}
             </View>
           </View>
         )}
@@ -1320,7 +1362,7 @@ export const BusinessModelCanvasScreen = () => {
                     </Text>
                   </View>
 
-                  {!viewingVersion && !isAdding && (
+                  {!isCanvasReadOnly && !isAdding && (
                     <TouchableOpacity
                       style={styles.addNoteIconBtn}
                       onPress={() => {
@@ -1340,9 +1382,11 @@ export const BusinessModelCanvasScreen = () => {
 
                 {/* Notes List */}
                 {blockNotes.length === 0 && !isAdding ? (
-                  viewingVersion ? (
+                  isCanvasReadOnly ? (
                     <View style={styles.emptyDashedBox}>
-                      <Text style={styles.emptyDashedText}>Empty in this version</Text>
+                      <Text style={styles.emptyDashedText}>
+                        {viewingVersion ? 'Empty in this version' : 'Empty block'}
+                      </Text>
                     </View>
                   ) : (
                     <TouchableOpacity
@@ -1415,7 +1459,7 @@ export const BusinessModelCanvasScreen = () => {
 
                           <View style={{ flex: 1, paddingVertical: 8, paddingLeft: 12, paddingRight: 8 }}>
                             {/* Note Text */}
-                            {viewingVersion ? (
+                            {isCanvasReadOnly ? (
                               <Text style={styles.noteText}>{note.item_text}</Text>
                             ) : (
                               <TouchableOpacity
@@ -1436,7 +1480,7 @@ export const BusinessModelCanvasScreen = () => {
                                   styles.statusPill,
                                   isAssumption ? styles.statusPillAssumption : styles.statusPillValidated,
                                 ]}
-                                disabled={!!viewingVersion}
+                                disabled={isCanvasReadOnly}
                                 onPress={() => handleToggleAssumption(blockId, note)}
                                 activeOpacity={0.7}
                               >
@@ -1453,17 +1497,19 @@ export const BusinessModelCanvasScreen = () => {
                                 >
                                   {isAssumption ? 'Assumption' : 'Validated'}
                                 </Text>
-                                <Text
-                                  style={[
-                                    styles.statusPillHint,
-                                    isAssumption ? styles.statusPillHintAssumption : styles.statusPillHintValidated,
-                                  ]}
-                                >
-                                  {' '}· {isAssumption ? 'validate' : 'undo'}
-                                </Text>
+                                {!isCanvasReadOnly && (
+                                  <Text
+                                    style={[
+                                      styles.statusPillHint,
+                                      isAssumption ? styles.statusPillHintAssumption : styles.statusPillHintValidated,
+                                    ]}
+                                  >
+                                    {' '}· {isAssumption ? 'validate' : 'undo'}
+                                  </Text>
+                                )}
                               </TouchableOpacity>
 
-                              {!viewingVersion && (
+                              {!isCanvasReadOnly && (
                                 <View style={styles.noteIconsRow}>
                                   <TouchableOpacity
                                     style={styles.noteActionBtn}
@@ -1492,7 +1538,7 @@ export const BusinessModelCanvasScreen = () => {
                 )}
 
                 {/* Inline Add Note Form matching Web */}
-                {!viewingVersion && isAdding && (
+                {!isCanvasReadOnly && isAdding && (
                   <View style={styles.addNoteForm}>
                     <TextInput
                       style={styles.addNoteInput}

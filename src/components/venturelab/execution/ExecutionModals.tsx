@@ -24,6 +24,7 @@ import {
   Plus,
   Square,
   Trash2,
+  User,
   X,
 } from 'lucide-react-native';
 import {
@@ -39,6 +40,8 @@ import {
   type VentureTask,
   type VentureTaskChecklist,
 } from '@/api/execution.services';
+import type { AssignableMember } from '@/api/team.services';
+import type { AssigneeOption } from '@/components/venturelab/shared/ventureProgress';
 import { useToast } from '@/context/ToastContext';
 import {
   dueInfo,
@@ -314,6 +317,7 @@ export type TaskFormValues = Omit<NewTaskPayload, 'venture'>;
 export const TaskFormModal = ({
   open,
   milestones,
+  assignable = [],
   defaultMilestone,
   defaultStatus,
   onClose,
@@ -321,6 +325,7 @@ export const TaskFormModal = ({
 }: {
   open: boolean;
   milestones: VentureMilestone[];
+  assignable?: AssignableMember[];
   defaultMilestone?: string | null;
   defaultStatus?: TaskStatus;
   onClose: () => void;
@@ -335,6 +340,8 @@ export const TaskFormModal = ({
   );
   const [status, setStatus] = useState<TaskStatus>(defaultStatus ?? 'To Do');
   const [priority, setPriority] = useState<TaskPriority>('Medium');
+  const [assignee, setAssignee] = useState<string>('');
+  const [assigneeDropdownOpen, setAssigneeDropdownOpen] = useState(false);
   const [due, setDue] = useState('');
   const [description, setDescription] = useState('');
   const [items, setItems] = useState<string[]>([]);
@@ -355,6 +362,8 @@ export const TaskFormModal = ({
       );
       setStatus(defaultStatus ?? 'To Do');
       setPriority('Medium');
+      setAssignee('');
+      setAssigneeDropdownOpen(false);
       setDue('');
       setDescription('');
       setItems([]);
@@ -390,6 +399,7 @@ export const TaskFormModal = ({
         milestone,
         status,
         priority,
+        assigned_to: assignee || null,
         due_date: due || null,
         description: description.trim() || null,
         checklist: pending.length
@@ -403,6 +413,7 @@ export const TaskFormModal = ({
   };
 
   const selectedMs = milestones.find((m) => m.name === milestone);
+  const selectedAssignee = assignable.find((m) => m.student === assignee);
 
   return (
     <Modal visible={open} transparent animationType="fade" onRequestClose={() => !busy && onClose()}>
@@ -507,6 +518,82 @@ export const TaskFormModal = ({
                 })}
               </View>
             </ScrollView>
+
+            <Text style={styles.label}>Assign to (optional)</Text>
+            <TouchableOpacity
+              style={styles.selectBtn}
+              onPress={() => {
+                setAssigneeDropdownOpen((v) => !v);
+                setMilestoneDropdownOpen(false);
+              }}
+              activeOpacity={0.75}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                <User size={15} color="#64748B" />
+                <Text
+                  style={[styles.selectBtnText, !selectedAssignee && { color: '#64748B' }]}
+                  numberOfLines={1}
+                >
+                  {selectedAssignee
+                    ? `${selectedAssignee.student_name}${selectedAssignee.permission_level === 'Owner' ? ' (Owner)' : ''}`
+                    : 'Unassigned'}
+                </Text>
+              </View>
+              <ChevronDown size={16} color="#64748B" />
+            </TouchableOpacity>
+            {assignable.length > 0 && (
+              <Text style={styles.assigneeHint}>
+                Only the owner and editors can be assigned tasks.
+              </Text>
+            )}
+
+            {assigneeDropdownOpen && (
+              <View style={styles.inlineDropdown}>
+                <ScrollView style={{ maxHeight: 160 }} nestedScrollEnabled>
+                  <TouchableOpacity
+                    style={[styles.inlineDropdownItem, !assignee && styles.inlineDropdownItemActive]}
+                    onPress={() => {
+                      setAssignee('');
+                      setAssigneeDropdownOpen(false);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.inlineDropdownText,
+                        !assignee && { color: '#0F0FBD', fontWeight: '700' },
+                      ]}
+                    >
+                      Unassigned
+                    </Text>
+                    {!assignee && <Check size={14} color="#0F0FBD" />}
+                  </TouchableOpacity>
+                  {assignable.map((m) => (
+                    <TouchableOpacity
+                      key={m.student}
+                      style={[
+                        styles.inlineDropdownItem,
+                        m.student === assignee && styles.inlineDropdownItemActive,
+                      ]}
+                      onPress={() => {
+                        setAssignee(m.student);
+                        setAssigneeDropdownOpen(false);
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.inlineDropdownText,
+                          m.student === assignee && { color: '#0F0FBD', fontWeight: '700' },
+                        ]}
+                      >
+                        {m.student_name}
+                        {m.permission_level ? ` · ${m.permission_level}` : ''}
+                      </Text>
+                      {m.student === assignee && <Check size={14} color="#0F0FBD" />}
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              </View>
+            )}
 
             <Text style={styles.label}>Due date (optional)</Text>
             <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
@@ -649,6 +736,7 @@ export const TaskFormModal = ({
 
 export interface TaskDetailActions {
   onUpdate: (patch: TaskPatch) => Promise<void>;
+  onAssign?: (student: string | null) => Promise<void>;
   onAddItem: (text: string) => Promise<void>;
   onUpdateItem: (
     row: VentureTaskChecklist,
@@ -660,10 +748,12 @@ export interface TaskDetailActions {
 
 const ChecklistRow = ({
   row,
+  readOnly = false,
   onUpdate,
   onDelete,
 }: {
   row: VentureTaskChecklist;
+  readOnly?: boolean;
   onUpdate: TaskDetailActions['onUpdateItem'];
   onDelete: TaskDetailActions['onDeleteItem'];
 }) => {
@@ -677,6 +767,10 @@ const ChecklistRow = ({
   }, [row.checklist_item]);
 
   const save = () => {
+    if (readOnly) {
+      setEditing(false);
+      return;
+    }
     const clean = text.trim();
     setEditing(false);
     if (!clean || clean === row.checklist_item) {
@@ -692,7 +786,9 @@ const ChecklistRow = ({
   return (
     <View style={styles.checklistRow}>
       <TouchableOpacity
+        disabled={readOnly}
         onPress={() =>
+          !readOnly &&
           onUpdate(row, { is_completed: done ? 0 : 1 }).catch((e) =>
             showToast(`Couldn’t update the subtask: ${errMsg(e)}`, 'error')
           )
@@ -706,7 +802,7 @@ const ChecklistRow = ({
         )}
       </TouchableOpacity>
 
-      {editing ? (
+      {editing && !readOnly ? (
         <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <TextInput
             style={[styles.input, { flex: 1, marginTop: 0, paddingVertical: 6 }]}
@@ -734,31 +830,36 @@ const ChecklistRow = ({
         <>
           <TouchableOpacity
             style={{ flex: 1 }}
-            onPress={() => setEditing(true)}
-            activeOpacity={0.7}
+            disabled={readOnly}
+            onPress={() => !readOnly && setEditing(true)}
+            activeOpacity={readOnly ? 1 : 0.7}
           >
             <Text style={[styles.checklistText, done && styles.checklistTextDone]}>
               {row.checklist_item}
             </Text>
           </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.smallIconBtn}
-            onPress={() => setEditing(true)}
-            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-          >
-            <Pencil size={13} color="#94A3B8" />
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.smallIconBtn}
-            onPress={() =>
-              onDelete(row).catch((e) =>
-                showToast(`Couldn’t delete the subtask: ${errMsg(e)}`, 'error')
-              )
-            }
-            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-          >
-            <Trash2 size={13} color="#EF4444" />
-          </TouchableOpacity>
+          {!readOnly && (
+            <>
+              <TouchableOpacity
+                style={styles.smallIconBtn}
+                onPress={() => setEditing(true)}
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              >
+                <Pencil size={13} color="#94A3B8" />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.smallIconBtn}
+                onPress={() =>
+                  onDelete(row).catch((e) =>
+                    showToast(`Couldn’t delete the subtask: ${errMsg(e)}`, 'error')
+                  )
+                }
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              >
+                <Trash2 size={13} color="#EF4444" />
+              </TouchableOpacity>
+            </>
+          )}
         </>
       )}
     </View>
@@ -768,11 +869,15 @@ const ChecklistRow = ({
 export const TaskDetailModal = ({
   task,
   milestone,
+  assignees = [],
+  readOnly = false,
   onClose,
   actions,
 }: {
   task: VentureTask;
   milestone?: VentureMilestone;
+  assignees?: AssigneeOption[];
+  readOnly?: boolean;
   onClose: () => void;
   actions: TaskDetailActions;
 }) => {
@@ -785,10 +890,14 @@ export const TaskDetailModal = ({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const [assigneeOpen, setAssigneeOpen] = useState(false);
+  const [assigneeBusy, setAssigneeBusy] = useState(false);
 
   useEffect(() => {
     setTitle(task.title);
     setDesc(task.description ?? '');
+    setAssigneeOpen(false);
+    setAssigneeBusy(false);
   }, [task.name, task.title, task.description]);
 
   const done = task.checklist.filter((c) => c.is_completed).length;
@@ -796,6 +905,29 @@ export const TaskDetailModal = ({
   const pct = total ? Math.round((done / total) * 100) : 0;
   const due = dueInfo(task.due_date, task.status === 'Done');
   const descDirty = desc.trim() !== (task.description ?? '').trim();
+  const currentAssigneeLabel = task.assigned_to
+    ? assignees.find((a) => a.student === task.assigned_to)?.label ??
+      task.assigned_to_name ??
+      task.assigned_to
+    : 'Unassigned';
+
+  const handleAssign = async (student: string | null) => {
+    if (readOnly || assigneeBusy) return;
+    setAssigneeOpen(false);
+    if ((task.assigned_to ?? null) === student) return;
+    setAssigneeBusy(true);
+    try {
+      if (actions.onAssign) {
+        await actions.onAssign(student);
+      } else {
+        await actions.onUpdate({ assigned_to: student });
+      }
+    } catch (e) {
+      showToast(`Couldn’t reassign the task: ${errMsg(e)}`, 'error');
+    } finally {
+      setAssigneeBusy(false);
+    }
+  };
 
   const update = (patch: TaskPatch, what: string) =>
     actions.onUpdate(patch).catch((e) => showToast(`Couldn’t update the ${what}: ${errMsg(e)}`, 'error'));
@@ -886,6 +1018,7 @@ export const TaskDetailModal = ({
             <TextInput
               style={styles.detailTitleInput}
               value={title}
+              editable={!readOnly}
               onChangeText={(v) => setTitle(v.replace(/\n/g, ' '))}
               maxLength={140}
               multiline
@@ -912,11 +1045,13 @@ export const TaskDetailModal = ({
                   return (
                     <TouchableOpacity
                       key={s}
+                      disabled={readOnly}
                       style={[
                         styles.statusChoiceChip,
                         active && { backgroundColor: '#EEF2FF', borderColor: '#0F0FBD' },
+                        readOnly && !active && { opacity: 0.55 },
                       ]}
-                      onPress={() => s !== task.status && update({ status: s }, 'status')}
+                      onPress={() => !readOnly && s !== task.status && update({ status: s }, 'status')}
                     >
                       <View style={[styles.statusDotSmall, { backgroundColor: STATUS_TONE[s].dot }]} />
                       <Text
@@ -933,20 +1068,99 @@ export const TaskDetailModal = ({
               </View>
             </ScrollView>
 
+            {/* Assignee */}
+            <Text style={[styles.sectionLabel, { marginTop: 16 }]}>ASSIGNEE</Text>
+            {readOnly ? (
+              <View style={[styles.dateBtn, { marginTop: 6 }]}>
+                <User size={15} color="#64748B" />
+                <Text style={[styles.dateBtnText, !task.assigned_to && { color: '#94A3B8' }]}>
+                  {currentAssigneeLabel}
+                </Text>
+              </View>
+            ) : (
+              <>
+                <TouchableOpacity
+                  style={[styles.selectBtn, { marginTop: 6 }]}
+                  disabled={assigneeBusy}
+                  onPress={() => setAssigneeOpen((v) => !v)}
+                  activeOpacity={0.75}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                    <User size={15} color="#64748B" />
+                    <Text
+                      style={[styles.selectBtnText, !task.assigned_to && { color: '#64748B' }]}
+                      numberOfLines={1}
+                    >
+                      {assigneeBusy ? 'Updating…' : currentAssigneeLabel}
+                    </Text>
+                  </View>
+                  <ChevronDown size={16} color="#64748B" />
+                </TouchableOpacity>
+                {assigneeOpen && (
+                  <View style={styles.inlineDropdown}>
+                    <ScrollView style={{ maxHeight: 160 }} nestedScrollEnabled>
+                      <TouchableOpacity
+                        style={[
+                          styles.inlineDropdownItem,
+                          !task.assigned_to && styles.inlineDropdownItemActive,
+                        ]}
+                        onPress={() => handleAssign(null)}
+                      >
+                        <Text
+                          style={[
+                            styles.inlineDropdownText,
+                            !task.assigned_to && { color: '#0F0FBD', fontWeight: '700' },
+                          ]}
+                        >
+                          Unassigned
+                        </Text>
+                        {!task.assigned_to && <Check size={14} color="#0F0FBD" />}
+                      </TouchableOpacity>
+                      {assignees.map((opt) => {
+                        const selected = task.assigned_to === opt.student;
+                        return (
+                          <TouchableOpacity
+                            key={opt.student}
+                            style={[
+                              styles.inlineDropdownItem,
+                              selected && styles.inlineDropdownItemActive,
+                            ]}
+                            onPress={() => handleAssign(opt.student)}
+                          >
+                            <Text
+                              style={[
+                                styles.inlineDropdownText,
+                                selected && { color: '#0F0FBD', fontWeight: '700' },
+                              ]}
+                            >
+                              {opt.label}
+                              {!opt.assignable ? ' · no longer an editor' : ''}
+                            </Text>
+                            {selected && <Check size={14} color="#0F0FBD" />}
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </ScrollView>
+                  </View>
+                )}
+              </>
+            )}
+
             {/* Due date */}
             <Text style={[styles.sectionLabel, { marginTop: 16 }]}>DUE DATE</Text>
             <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 6 }}>
               <TouchableOpacity
                 style={[styles.dateBtn, { flex: 1, marginTop: 0 }]}
-                onPress={() => setDatePickerOpen(true)}
-                activeOpacity={0.75}
+                disabled={readOnly}
+                onPress={() => !readOnly && setDatePickerOpen(true)}
+                activeOpacity={readOnly ? 1 : 0.75}
               >
                 <CalendarDays size={16} color="#64748B" />
                 <Text style={[styles.dateBtnText, !task.due_date && { color: '#94A3B8' }]}>
                   {task.due_date ? fmtDay(task.due_date) : 'No due date'}
                 </Text>
               </TouchableOpacity>
-              {task.due_date ? (
+              {!readOnly && task.due_date ? (
                 <TouchableOpacity
                   style={styles.clearIconBtn}
                   onPress={() => update({ due_date: null }, 'due date')}
@@ -970,13 +1184,15 @@ export const TaskDetailModal = ({
                 return (
                   <TouchableOpacity
                     key={p}
+                    disabled={readOnly}
                     style={[
                       styles.priorityChip,
                       active
                         ? { backgroundColor: tone.bg, borderColor: tone.text, borderWidth: 1.5 }
                         : { backgroundColor: '#FFFFFF', borderColor: '#E2E8F0' },
+                      readOnly && !active && { opacity: 0.55 },
                     ]}
-                    onPress={() => task.priority !== p && update({ priority: p }, 'priority')}
+                    onPress={() => !readOnly && task.priority !== p && update({ priority: p }, 'priority')}
                   >
                     <Text
                       style={[
@@ -996,14 +1212,15 @@ export const TaskDetailModal = ({
             <TextInput
               style={[styles.input, styles.textArea, { minHeight: 96, marginTop: 6 }]}
               value={desc}
+              editable={!readOnly}
               onChangeText={setDesc}
               maxLength={2000}
               multiline
               textAlignVertical="top"
-              placeholder="Add details, links or what “done” looks like…"
+              placeholder={readOnly ? 'No description.' : 'Add details, links or what “done” looks like…'}
               placeholderTextColor="#94A3B8"
             />
-            {descDirty && (
+            {!readOnly && descDirty && (
               <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
                 <TouchableOpacity
                   style={styles.outlineBtnSmall}
@@ -1044,6 +1261,7 @@ export const TaskDetailModal = ({
                   <ChecklistRow
                     key={row.name}
                     row={row}
+                    readOnly={readOnly}
                     onUpdate={actions.onUpdateItem}
                     onDelete={actions.onDeleteItem}
                   />
@@ -1051,34 +1269,43 @@ export const TaskDetailModal = ({
               </View>
             )}
 
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-              <TextInput
-                style={[styles.input, { flex: 1, marginTop: 0 }]}
-                value={newItem}
-                onChangeText={setNewItem}
-                maxLength={200}
-                placeholder="Add a subtask…"
-                placeholderTextColor="#94A3B8"
-                onSubmitEditing={addItem}
-                returnKeyType="done"
-              />
-              <TouchableOpacity
-                style={[styles.addSubtaskBtn, (!newItem.trim() || adding) && { opacity: 0.45 }]}
-                onPress={addItem}
-                disabled={!newItem.trim() || adding}
-              >
-                {adding ? (
-                  <ActivityIndicator size="small" color="#0F0FBD" />
-                ) : (
-                  <Text style={styles.addSubtaskBtnText}>+ Add</Text>
-                )}
-              </TouchableOpacity>
-            </View>
+            {!readOnly && (
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                <TextInput
+                  style={[styles.input, { flex: 1, marginTop: 0 }]}
+                  value={newItem}
+                  onChangeText={setNewItem}
+                  maxLength={200}
+                  placeholder="Add a subtask…"
+                  placeholderTextColor="#94A3B8"
+                  onSubmitEditing={addItem}
+                  returnKeyType="done"
+                />
+                <TouchableOpacity
+                  style={[styles.addSubtaskBtn, (!newItem.trim() || adding) && { opacity: 0.45 }]}
+                  onPress={addItem}
+                  disabled={!newItem.trim() || adding}
+                >
+                  {adding ? (
+                    <ActivityIndicator size="small" color="#0F0FBD" />
+                  ) : (
+                    <Text style={styles.addSubtaskBtnText}>+ Add</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            )}
           </ScrollView>
 
           {/* Footer */}
           <View style={styles.detailFooter}>
-            {task.is_custom ? (
+            {readOnly ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                <Lock size={13} color="#64748B" />
+                <Text style={styles.lockedText} numberOfLines={2}>
+                  View only
+                </Text>
+              </View>
+            ) : task.is_custom ? (
               <TouchableOpacity
                 style={styles.deleteOutlineBtn}
                 onPress={() => setConfirmDelete(true)}
@@ -1102,16 +1329,18 @@ export const TaskDetailModal = ({
         </View>
       </View>
 
-      <DateTimePickerModal
-        isVisible={datePickerOpen}
-        mode="date"
-        date={parseDay(task.due_date) ?? new Date()}
-        onConfirm={(selected) => {
-          setDatePickerOpen(false);
-          update({ due_date: toIsoYmd(selected) }, 'due date');
-        }}
-        onCancel={() => setDatePickerOpen(false)}
-      />
+      {!readOnly && (
+        <DateTimePickerModal
+          isVisible={datePickerOpen}
+          mode="date"
+          date={parseDay(task.due_date) ?? new Date()}
+          onConfirm={(selected) => {
+            setDatePickerOpen(false);
+            update({ due_date: toIsoYmd(selected) }, 'due date');
+          }}
+          onCancel={() => setDatePickerOpen(false)}
+        />
+      )}
 
       {/* Delete Task Confirmation */}
       <Modal
@@ -1935,5 +2164,11 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: '#F1F5F9',
     marginVertical: 4,
+  },
+  assigneeHint: {
+    marginTop: 5,
+    fontSize: 11,
+    color: '#64748B',
+    fontWeight: '500',
   },
 });

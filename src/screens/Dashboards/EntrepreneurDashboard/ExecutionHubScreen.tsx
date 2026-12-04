@@ -17,6 +17,7 @@ import {
   ArrowRightLeft,
   Building2,
   CalendarDays,
+  Check,
   CheckCircle2,
   CheckSquare,
   ChevronDown,
@@ -27,6 +28,7 @@ import {
   List,
   ListChecks,
   ListPlus,
+  Lock,
   Map as MapIcon,
   MoreHorizontal,
   PlayCircle,
@@ -34,11 +36,19 @@ import {
   Rocket,
   Sparkles,
   Target,
+  User,
   X,
 } from 'lucide-react-native';
 import { typography } from '@/theme/typography';
+import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { getVentureDetails, getVentures, type ApiVenture } from '@/api/venture.services';
+import {
+  teamService,
+  toPermission,
+  type AssignableMember,
+  type VenturePermission,
+} from '@/api/team.services';
 import {
   executionService,
   TASK_STATUSES,
@@ -73,6 +83,15 @@ import {
 } from '@/components/venturelab/execution/ExecutionModals';
 import { useVentureArchetypes } from '@/components/venturelab/shared/useVentureArchetypes';
 import {
+  PendingInvitesBanner,
+  ReadOnlyAccessBanner,
+  SharedVentureBadge,
+} from '@/components/venturelab/shared/VentureBanners';
+import {
+  buildAssigneeOptions,
+  recomputeMilestone,
+} from '@/components/venturelab/shared/ventureProgress';
+import {
   QuickCreateVentureModal,
   VentureSwitcherModal,
   type DropdownAnchor,
@@ -81,15 +100,28 @@ import { VentureEmptyState } from '@/components/venturelab/shared/VentureEmptySt
 
 const TASKS_VIEW_KEY = 'stridenex:venturelab:tasks-list-view';
 
+const initialsOf = (label: string): string =>
+  label
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? '')
+    .join('') || '?';
+
 export const ExecutionHubScreen = () => {
   const insets = useSafeAreaInsets();
   const route = useRoute<any>();
   const navigation = useNavigation<any>();
+  const { userName } = useAuth();
   const { showToast } = useToast();
 
   // Venture state
   const [ventures, setVentures] = useState<ApiVenture[]>([]);
   const [activeVenture, setActiveVenture] = useState<ApiVenture | null>(null);
+  const [userEmail, setUserEmail] = useState<string>('');
+  const [currentPermission, setCurrentPermission] = useState<VenturePermission | null>(null);
+  const [assignableMembers, setAssignableMembers] = useState<AssignableMember[]>([]);
+  const [invitationsCount, setInvitationsCount] = useState(0);
   const [showVenturePicker, setShowVenturePicker] = useState(false);
   const [dropdownAnchor, setDropdownAnchor] = useState<DropdownAnchor | null>(null);
   const [showCreateVenture, setShowCreateVenture] = useState(false);
@@ -110,13 +142,20 @@ export const ExecutionHubScreen = () => {
   const [tasks, setTasks] = useState<VentureTask[]>([]);
   const [choice, setChoice] = useState<string | null>(null);
 
+  const effectivePerm: VenturePermission =
+    currentPermission ?? toPermission(activeVenture?.my_permission) ?? 'Owner';
+  const canEdit = effectivePerm !== 'Viewer';
+  const isReadOnly = !canEdit;
+
   // Solution types are needed straight away when the venture has no roadmap yet.
   const archetypes = useVentureArchetypes({
-    auto: !loading && !error && !!activeVenture && milestones.length === 0,
+    auto: !loading && !error && !!activeVenture && milestones.length === 0 && canEdit,
   });
 
   // UI state matching Web ExecutionView
   const [filter, setFilter] = useState<string | null>(null);
+  const [assigneeFilter, setAssigneeFilter] = useState<string>('');
+  const [assigneePickerOpen, setAssigneePickerOpen] = useState(false);
   const [listView, setListView] = useState(false);
 
   // Modals
@@ -167,7 +206,7 @@ export const ExecutionHubScreen = () => {
     AsyncStorage.setItem(TASKS_VIEW_KEY, nextIsList ? '1' : '0').catch(() => {});
   }, []);
 
-  // Load milestones & tasks for a venture (APIs 3 & 7)
+  // Load milestones, tasks, permissions & invitations for a venture (APIs 3 & 7 + team)
   const loadExecutionForVenture = useCallback(async (ventureId: string, isPull = false) => {
     if (!ventureId) return;
     if (isPull) setRefreshing(true);
@@ -175,13 +214,22 @@ export const ExecutionHubScreen = () => {
     setError(null);
 
     try {
-      const [msList, tasksRes] = await Promise.all([
+      const [msList, tasksRes, teamRes, invites] = await Promise.all([
         executionService.getMilestones(ventureId),
         executionService.getTasks({ venture: ventureId }),
+        teamService.getTeamMembers(ventureId).catch(() => null),
+        teamService.getMyInvitations().catch(() => []),
       ]);
       if (activeVentureIdRef.current !== ventureId) return;
       setMilestones(msList);
       setTasks(tasksRes.tasks);
+      if (teamRes) {
+        setCurrentPermission(teamRes.my_permission);
+        setAssignableMembers(teamRes.assignable_members ?? []);
+      } else {
+        setAssignableMembers([]);
+      }
+      setInvitationsCount(Array.isArray(invites) ? invites.length : 0);
     } catch (e) {
       if (activeVentureIdRef.current !== ventureId) return;
       setError(errMsg(e));
@@ -191,11 +239,40 @@ export const ExecutionHubScreen = () => {
     }
   }, []);
 
+  const syncMilestones = useCallback((ventureId: string) => {
+    executionService
+      .getMilestones(ventureId)
+      .then((ms) => {
+        if (activeVentureIdRef.current === ventureId) setMilestones(ms);
+      })
+      .catch(() => {});
+  }, []);
+
+  const syncStage = useCallback((ventureId?: string) => {
+    const id = ventureId || activeVentureIdRef.current;
+    if (!id) return;
+    getVentureDetails(id)
+      .then((details) => {
+        if (!details || !details.name) return;
+        if (activeVentureIdRef.current === details.name) {
+          setActiveVenture((prev) => (prev ? { ...prev, ...details } : details));
+        }
+        setVentures((prev) =>
+          prev.map((v) => (v.name === details.name ? { ...v, ...details } : v))
+        );
+      })
+      .catch(() => {});
+  }, []);
+
   const initialize = useCallback(async () => {
     if (isFetchingRef.current) return;
     isFetchingRef.current = true;
     try {
-      const resp = await getVentures();
+      const [resp, storedEmail] = await Promise.all([
+        getVentures(),
+        AsyncStorage.getItem('userEmail').catch(() => null),
+      ]);
+      if (storedEmail) setUserEmail(storedEmail);
       const targetId = route?.params?.ventureId || (await AsyncStorage.getItem('activeVentureId'));
 
       if (Array.isArray(resp) && resp.length > 0) {
@@ -204,19 +281,25 @@ export const ExecutionHubScreen = () => {
         const prevId = activeVentureIdRef.current;
         activeVentureIdRef.current = matched.name;
         setActiveVenture(matched);
+        setCurrentPermission(toPermission(matched.my_permission));
         await AsyncStorage.setItem('activeVentureId', matched.name);
         await AsyncStorage.setItem('activeVentureName', matched.venture_name || matched.name);
         if (prevId !== matched.name) {
           setFilter(null);
+          setAssigneeFilter('');
         }
         await loadExecutionForVenture(matched.name);
       } else {
         setVentures([]);
         activeVentureIdRef.current = '';
         setActiveVenture(null);
+        setCurrentPermission(null);
+        setAssignableMembers([]);
         setMilestones([]);
         setTasks([]);
         setLoading(false);
+        const invites = await teamService.getMyInvitations().catch(() => []);
+        setInvitationsCount(Array.isArray(invites) ? invites.length : 0);
         await AsyncStorage.multiRemove(['activeVentureId', 'activeVentureName']).catch(() => {});
       }
     } catch (e) {
@@ -239,7 +322,10 @@ export const ExecutionHubScreen = () => {
     if (ven.name === activeVenture?.name) return;
     activeVentureIdRef.current = ven.name;
     setActiveVenture(ven);
+    setCurrentPermission(toPermission(ven.my_permission));
+    setAssignableMembers([]);
     setFilter(null);
+    setAssigneeFilter('');
     setOpenTaskId(null);
     setChoice(null);
     setPickerOpen(false);
@@ -309,7 +395,7 @@ export const ExecutionHubScreen = () => {
 
   // API 4 & 5: Create / Update Milestone
   const handleSubmitMilestone = async (v: MilestoneFormValues) => {
-    if (!activeVenture) return;
+    if (!activeVenture || !canEdit) return;
     if (milestoneForm?.milestone) {
       const m = milestoneForm.milestone;
       await handleUpdateMilestone(m, v);
@@ -329,6 +415,7 @@ export const ExecutionHubScreen = () => {
       } else {
         await loadExecutionForVenture(activeVenture.name);
       }
+      syncStage(activeVenture.name);
       showToast('Milestone added', 'success');
     }
     setMilestoneForm(null);
@@ -338,6 +425,7 @@ export const ExecutionHubScreen = () => {
     m: VentureMilestone,
     patch: { title?: string; target_date?: string; status?: MilestoneStatus; completion_percent?: number }
   ) => {
+    if (!canEdit) return;
     const body = { ...patch };
     if (patch.status && patch.completion_percent === undefined) {
       const pct = percentForMilestoneStatus(patch.status, m.completion_percent);
@@ -351,6 +439,7 @@ export const ExecutionHubScreen = () => {
     try {
       const saved = await executionService.updateMilestone({ name: m.name, ...body });
       if (saved) put(saved);
+      syncStage(m.venture);
     } catch (e) {
       put(m);
       throw e;
@@ -370,7 +459,7 @@ export const ExecutionHubScreen = () => {
 
   // API 6: Delete Milestone
   const confirmDeleteMilestone = async () => {
-    if (!deletingMilestone || !activeVenture) return;
+    if (!deletingMilestone || !activeVenture || !canEdit) return;
     setDeleteMilestoneBusy(true);
     try {
       await executionService.deleteMilestone(deletingMilestone.name);
@@ -378,6 +467,7 @@ export const ExecutionHubScreen = () => {
       if (filter === deletingMilestone.name) setFilter(null);
       showToast('Milestone deleted', 'success');
       setDeletingMilestone(null);
+      syncStage(activeVenture.name);
       // Sync tasks in case backend removed or unlinked tasks on that milestone
       executionService
         .getTasks({ venture: activeVenture.name })
@@ -392,7 +482,7 @@ export const ExecutionHubScreen = () => {
 
   // API 8: Create Task
   const handleCreateTask = async (v: TaskFormValues) => {
-    if (!activeVenture) return;
+    if (!activeVenture || !canEdit) return;
     const status = v.status ?? 'Backlog';
     const order = tasks
       .filter((t) => t.status === status)
@@ -406,7 +496,20 @@ export const ExecutionHubScreen = () => {
     };
     const created = await executionService.createTask(payload);
     if (created.name) {
-      setTasks((prev) => [...prev, created]);
+      const assignedLabel = created.assigned_to
+        ? assigneeOptions.find((a) => a.student === created.assigned_to)?.label ??
+          created.assigned_to_name ??
+          created.assigned_to
+        : null;
+      const hydrated = assignedLabel ? { ...created, assigned_to_name: assignedLabel } : created;
+      const nextTasks = [...tasks, hydrated];
+      setTasks(nextTasks);
+      const msId = hydrated.milestone || v.milestone;
+      if (msId) {
+        setMilestones((ms) => recomputeMilestone(msId, nextTasks, ms));
+      }
+      syncMilestones(activeVenture.name);
+      syncStage(activeVenture.name);
     } else {
       await loadExecutionForVenture(activeVenture.name);
     }
@@ -419,22 +522,54 @@ export const ExecutionHubScreen = () => {
     setTasks((prev) => prev.map((t) => (t.name === name ? fn(t) : t)));
 
   const handleUpdateTask = async (task: VentureTask, patch: TaskPatch) => {
+    if (!canEdit) return;
     const before = tasks.find((t) => t.name === task.name) ?? task;
-    setTaskRow(task.name, (t) => ({ ...t, ...patch }));
+    const optimisticTasks = tasks.map((t) => (t.name === task.name ? { ...t, ...patch } : t));
+    setTasks(optimisticTasks);
+    if ('status' in patch && task.milestone) {
+      setMilestones((ms) => recomputeMilestone(task.milestone, optimisticTasks, ms));
+    }
     try {
       const saved = await inOrder(task.name, () => executionService.updateTask(task.name, patch));
-      if (saved) setTaskRow(task.name, (t) => ({ ...saved, checklist: t.checklist }));
+      if (saved) {
+        setTaskRow(task.name, (t) => ({
+          ...saved,
+          assigned_to_name: saved.assigned_to ? saved.assigned_to_name ?? t.assigned_to_name : null,
+          checklist: t.checklist,
+        }));
+      }
+      if ('status' in patch) {
+        syncMilestones(task.venture);
+        syncStage(task.venture);
+      }
     } catch (e) {
-      setTaskRow(task.name, (t) => ({
-        ...t,
-        ...Object.fromEntries(Object.keys(patch).map((k) => [k, before[k as keyof VentureTask]])),
-      }));
+      const rolledBack = tasks.map((t) =>
+        t.name === task.name
+          ? {
+              ...t,
+              ...Object.fromEntries(Object.keys(patch).map((k) => [k, before[k as keyof VentureTask]])),
+            }
+          : t
+      );
+      setTasks(rolledBack);
+      if ('status' in patch && task.milestone) {
+        setMilestones((ms) => recomputeMilestone(task.milestone, rolledBack, ms));
+      }
       throw e;
     }
   };
 
+  const handleAssignTask = async (task: VentureTask, student: string | null) => {
+    if (!canEdit) return;
+    const label = student
+      ? assigneeOptions.find((a) => a.student === student)?.label ?? student
+      : null;
+    await handleUpdateTask(task, { assigned_to: student });
+    setTaskRow(task.name, (t) => ({ ...t, assigned_to: student, assigned_to_name: label }));
+  };
+
   const handleMoveTask = (task: VentureTask, nextStatus: TaskStatus) => {
-    if (task.status === nextStatus) return;
+    if (!canEdit || task.status === nextStatus) return;
     const order = tasks
       .filter((t) => t.status === nextStatus && t.name !== task.name)
       .reduce((max, t) => Math.max(max, t.order_in_column + 1), 0);
@@ -450,8 +585,15 @@ export const ExecutionHubScreen = () => {
 
   // API 10: Delete Task
   const handleDeleteTask = async (task: VentureTask) => {
+    if (!canEdit) return;
     await inOrder(task.name, () => executionService.deleteTask(task.name));
-    setTasks((prev) => prev.filter((t) => t.name !== task.name));
+    const nextTasks = tasks.filter((t) => t.name !== task.name);
+    setTasks(nextTasks);
+    if (task.milestone) {
+      setMilestones((ms) => recomputeMilestone(task.milestone, nextTasks, ms));
+    }
+    syncMilestones(task.venture);
+    syncStage(task.venture);
   };
 
   // APIs 11, 12, 13: Checklist CRUD
@@ -529,12 +671,60 @@ export const ExecutionHubScreen = () => {
     };
   }, [milestones, tasks]);
 
+  const assigneeOptions = useMemo(
+    () => buildAssigneeOptions(assignableMembers, tasks),
+    [assignableMembers, tasks]
+  );
+
+  const assigneeLabels = useMemo(
+    () => Object.fromEntries(assigneeOptions.map((o) => [o.student, o.label])),
+    [assigneeOptions]
+  );
+
+  const myAssigneeIds = useMemo(() => {
+    const ids = new Set<string>();
+    const lowerEmail = userEmail.trim().toLowerCase();
+    for (const m of assignableMembers) {
+      if (
+        (lowerEmail && m.student_email?.toLowerCase() === lowerEmail) ||
+        (userName && (m.student === userName || m.student_name === userName))
+      ) {
+        ids.add(m.student);
+      }
+    }
+    return ids;
+  }, [assignableMembers, userEmail, userName]);
+
   const hasRoadmap = milestones.length > 0;
   const selectedMilestone = filter ? milestones.find((m) => m.name === filter) ?? null : null;
-  const shownTasks = useMemo(
+  const milestoneTasks = useMemo(
     () => (selectedMilestone ? tasks.filter((t) => t.milestone === selectedMilestone.name) : tasks),
     [selectedMilestone, tasks]
   );
+  const shownTasks = useMemo(() => {
+    if (!assigneeFilter) return milestoneTasks;
+    if (assigneeFilter === '__me__') {
+      return milestoneTasks.filter(
+        (t) =>
+          (!!t.assigned_to && myAssigneeIds.has(t.assigned_to)) ||
+          (!!userName && (t.assigned_to === userName || t.assigned_to_name === userName))
+      );
+    }
+    if (assigneeFilter === '__unassigned__') {
+      return milestoneTasks.filter((t) => !t.assigned_to);
+    }
+    return milestoneTasks.filter((t) => t.assigned_to === assigneeFilter);
+  }, [milestoneTasks, assigneeFilter, myAssigneeIds, userName]);
+
+  const assigneeFilterLabel = useMemo(() => {
+    if (!assigneeFilter) return 'All assignees';
+    if (assigneeFilter === '__me__') return 'Assigned to me';
+    if (assigneeFilter === '__unassigned__') return 'Unassigned';
+    return assigneeLabels[assigneeFilter] || assigneeFilter;
+  }, [assigneeFilter, assigneeLabels]);
+
+  const showAssigneeFilter =
+    assigneeOptions.length > 0 || tasks.some((t) => Boolean(t.assigned_to));
 
   const taskCountsByMilestone = useMemo(() => {
     const acc: Record<string, number> = {};
@@ -583,6 +773,18 @@ export const ExecutionHubScreen = () => {
   if (!activeVenture && !loading && !error) {
     return (
       <SafeAreaView style={styles.safeArea} edges={['bottom']}>
+        {invitationsCount > 0 && (
+          <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
+            <PendingInvitesBanner
+              count={invitationsCount}
+              onPressView={() => {
+                const parent = navigation.getParent();
+                if (parent) parent.navigate('ModuleTabs', { screen: 'Team' });
+                else navigation.navigate('Team');
+              }}
+            />
+          </View>
+        )}
         <VentureEmptyState mode="empty" onCreate={() => setShowCreateVenture(true)} />
         <QuickCreateVentureModal
           visible={showCreateVenture}
@@ -630,6 +832,17 @@ export const ExecutionHubScreen = () => {
           />
         }
       >
+        {/* Banners matching Web */}
+        <PendingInvitesBanner
+          count={invitationsCount}
+          onPressView={() => {
+            const parent = navigation.getParent();
+            if (parent) parent.navigate('ModuleTabs', { screen: 'Team' });
+            else navigation.navigate('Team');
+          }}
+        />
+        {isReadOnly && <ReadOnlyAccessBanner />}
+
         {/* Top Hero Card matching Web ExecutionView */}
         <View style={styles.heroCard}>
           <View style={styles.heroTop}>
@@ -657,6 +870,12 @@ export const ExecutionHubScreen = () => {
                   {activeVenture?.stage || 'Discovery'}
                 </Text>
               </View>
+              {activeVenture?.is_shared ? (
+                <SharedVentureBadge
+                  myPermission={effectivePerm}
+                  isShared={activeVenture?.is_shared}
+                />
+              ) : null}
             </View>
 
             {activeVenture?.tagline ? (
@@ -664,56 +883,58 @@ export const ExecutionHubScreen = () => {
             ) : null}
 
             {/* Action Buttons matching Web ExecutionView */}
-            <View style={styles.actionsGrid}>
-              {hasRoadmap && (
+            {canEdit && (
+              <View style={styles.actionsGrid}>
+                {hasRoadmap && (
+                  <TouchableOpacity
+                    style={[
+                      styles.outlineActionBtn,
+                      stats.templateApplied && styles.outlineActionBtnDisabled,
+                    ]}
+                    onPress={openPicker}
+                    disabled={stats.templateApplied}
+                    activeOpacity={0.75}
+                  >
+                    {stats.templateApplied ? (
+                      <CheckCircle2 size={14} color="#059669" style={{ marginRight: 6 }} />
+                    ) : (
+                      <MapIcon size={14} color="#0F172A" style={{ marginRight: 6 }} />
+                    )}
+                    <Text
+                      style={[
+                        styles.outlineActionBtnText,
+                        stats.templateApplied && { color: '#475569' },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {stats.templateApplied ? 'Roadmap generated' : 'Generate Roadmap'}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+
                 <TouchableOpacity
-                  style={[
-                    styles.outlineActionBtn,
-                    stats.templateApplied && styles.outlineActionBtnDisabled,
-                  ]}
-                  onPress={openPicker}
-                  disabled={stats.templateApplied}
+                  style={[styles.outlineActionBtn, !hasRoadmap && { flex: 0, width: '100%' }]}
+                  onPress={() => setMilestoneForm({})}
                   activeOpacity={0.75}
                 >
-                  {stats.templateApplied ? (
-                    <CheckCircle2 size={14} color="#059669" style={{ marginRight: 6 }} />
-                  ) : (
-                    <MapIcon size={14} color="#0F172A" style={{ marginRight: 6 }} />
-                  )}
-                  <Text
-                    style={[
-                      styles.outlineActionBtnText,
-                      stats.templateApplied && { color: '#475569' },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {stats.templateApplied ? 'Roadmap generated' : 'Generate Roadmap'}
+                  <Plus size={14} color="#0F172A" style={{ marginRight: 5 }} />
+                  <Text style={styles.outlineActionBtnText} numberOfLines={1}>
+                    Custom Milestone
                   </Text>
                 </TouchableOpacity>
-              )}
 
-              <TouchableOpacity
-                style={[styles.outlineActionBtn, !hasRoadmap && { flex: 0, width: '100%' }]}
-                onPress={() => setMilestoneForm({})}
-                activeOpacity={0.75}
-              >
-                <Plus size={14} color="#0F172A" style={{ marginRight: 5 }} />
-                <Text style={styles.outlineActionBtnText} numberOfLines={1}>
-                  Custom Milestone
-                </Text>
-              </TouchableOpacity>
-
-              {hasRoadmap && (
-                <TouchableOpacity
-                  style={styles.newTaskBtn}
-                  onPress={() => setTaskForm({ open: true })}
-                  activeOpacity={0.8}
-                >
-                  <ListPlus size={15} color="#FFFFFF" style={{ marginRight: 6 }} />
-                  <Text style={styles.newTaskBtnText}>New Task</Text>
-                </TouchableOpacity>
-              )}
-            </View>
+                {hasRoadmap && (
+                  <TouchableOpacity
+                    style={styles.newTaskBtn}
+                    onPress={() => setTaskForm({ open: true })}
+                    activeOpacity={0.8}
+                  >
+                    <ListPlus size={15} color="#FFFFFF" style={{ marginRight: 6 }} />
+                    <Text style={styles.newTaskBtnText}>New Task</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
           </View>
         </View>
 
@@ -799,6 +1020,19 @@ export const ExecutionHubScreen = () => {
             </TouchableOpacity>
           </View>
         ) : !hasRoadmap ? (
+          isReadOnly ? (
+            <View style={styles.emptyBoardCard}>
+              <View style={styles.emptyBoardIcon}>
+                <Lock size={20} color="#64748B" />
+              </View>
+              <Text style={styles.emptyBoardTitle}>No execution roadmap yet</Text>
+              <Text style={styles.emptyBoardSub}>
+                {activeVenture?.venture_name || activeVenture?.name || 'This venture'} doesn’t have
+                any milestones yet. You have read-only access, so only the venture owner or an
+                editor can initialize a roadmap or create milestones.
+              </Text>
+            </View>
+          ) : (
           /* State A: No Roadmap Yet -> Initialize Your Execution Roadmap + Archetype Picker */
           <View style={styles.onboardSection}>
             <View style={styles.onboardCard}>
@@ -854,6 +1088,7 @@ export const ExecutionHubScreen = () => {
               />
             </View>
           </View>
+          )
         ) : (
           /* State B: Roadmap Strip + Task Board */
           <View style={{ gap: 18 }}>
@@ -942,13 +1177,15 @@ export const ExecutionHubScreen = () => {
                           </Text>
                         </View>
 
-                        <TouchableOpacity
-                          style={styles.msMenuBtn}
-                          onPress={() => setMenuMilestone(m)}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        >
-                          <MoreHorizontal size={18} color="#64748B" />
-                        </TouchableOpacity>
+                        {canEdit && (
+                          <TouchableOpacity
+                            style={styles.msMenuBtn}
+                            onPress={() => setMenuMilestone(m)}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          >
+                            <MoreHorizontal size={18} color="#64748B" />
+                          </TouchableOpacity>
+                        )}
                       </View>
 
                       <View style={styles.msBadgesRow}>
@@ -994,7 +1231,7 @@ export const ExecutionHubScreen = () => {
                         </View>
                       </View>
 
-                      {nextStatus && (
+                      {canEdit && nextStatus && (
                         <TouchableOpacity
                           style={[
                             styles.msQuickBtn,
@@ -1049,40 +1286,76 @@ export const ExecutionHubScreen = () => {
                   )}
                 </View>
 
-                {/* Board / List View Toggle */}
-                <View style={styles.viewToggleGroup}>
-                  <TouchableOpacity
-                    style={[styles.viewToggleBtn, !listView && styles.viewToggleBtnActive]}
-                    onPress={() => toggleListView(false)}
-                    activeOpacity={0.75}
-                  >
-                    <Columns3 size={14} color={!listView ? '#0F172A' : '#64748B'} />
-                    <Text
-                      style={[
-                        styles.viewToggleText,
-                        !listView && styles.viewToggleTextActive,
-                      ]}
+                {/* Board / List View Toggle & Assignee Filter */}
+                <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                  <View style={styles.viewToggleGroup}>
+                    <TouchableOpacity
+                      style={[styles.viewToggleBtn, !listView && styles.viewToggleBtnActive]}
+                      onPress={() => toggleListView(false)}
+                      activeOpacity={0.75}
                     >
-                      Board
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.viewToggleBtn, listView && styles.viewToggleBtnActive]}
-                    onPress={() => toggleListView(true)}
-                    activeOpacity={0.75}
-                  >
-                    <List size={14} color={listView ? '#0F172A' : '#64748B'} />
-                    <Text
-                      style={[
-                        styles.viewToggleText,
-                        listView && styles.viewToggleTextActive,
-                      ]}
+                      <Columns3 size={14} color={!listView ? '#0F172A' : '#64748B'} />
+                      <Text
+                        style={[
+                          styles.viewToggleText,
+                          !listView && styles.viewToggleTextActive,
+                        ]}
+                      >
+                        Board
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.viewToggleBtn, listView && styles.viewToggleBtnActive]}
+                      onPress={() => toggleListView(true)}
+                      activeOpacity={0.75}
                     >
-                      List
-                    </Text>
-                  </TouchableOpacity>
+                      <List size={14} color={listView ? '#0F172A' : '#64748B'} />
+                      <Text
+                        style={[
+                          styles.viewToggleText,
+                          listView && styles.viewToggleTextActive,
+                        ]}
+                      >
+                        List
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
               </View>
+
+              {showAssigneeFilter && (
+                <View style={styles.assigneeFilterRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.assigneeFilterBtn,
+                      !!assigneeFilter && styles.assigneeFilterBtnActive,
+                    ]}
+                    onPress={() => setAssigneePickerOpen(true)}
+                    activeOpacity={0.75}
+                  >
+                    <User size={13} color={assigneeFilter ? '#0F0FBD' : '#64748B'} />
+                    <Text
+                      style={[
+                        styles.assigneeFilterText,
+                        !!assigneeFilter && styles.assigneeFilterTextActive,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {assigneeFilterLabel}
+                    </Text>
+                    <ChevronDown size={13} color={assigneeFilter ? '#0F0FBD' : '#94A3B8'} />
+                  </TouchableOpacity>
+                  {!!assigneeFilter && (
+                    <TouchableOpacity
+                      style={styles.assigneeClearBtn}
+                      onPress={() => setAssigneeFilter('')}
+                    >
+                      <X size={12} color="#64748B" />
+                      <Text style={styles.assigneeClearText}>Reset</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              )}
 
               {/* Empty Board Callout (Board view only — List view renders its own empty state) */}
               {!listView && shownTasks.length === 0 && (
@@ -1091,22 +1364,36 @@ export const ExecutionHubScreen = () => {
                     <Inbox size={20} color="#64748B" />
                   </View>
                   <Text style={styles.emptyBoardTitle}>
-                    {selectedMilestone
+                    {assigneeFilter && milestoneTasks.length > 0
+                      ? 'No tasks match this assignee filter'
+                      : selectedMilestone
                       ? `No tasks in “${selectedMilestone.title}” yet`
                       : 'No tasks yet'}
                   </Text>
                   <Text style={styles.emptyBoardSub}>
-                    Break your milestones into small, doable tasks and move them across the board as
-                    you go.
+                    {assigneeFilter && milestoneTasks.length > 0
+                      ? 'Reset the assignee filter to view all tasks on the board.'
+                      : 'Break your milestones into small, doable tasks and move them across the board as you go.'}
                   </Text>
-                  <TouchableOpacity
-                    style={styles.emptyBoardBtn}
-                    onPress={() => setTaskForm({ open: true, status: 'To Do' })}
-                    activeOpacity={0.8}
-                  >
-                    <Plus size={14} color="#FFFFFF" />
-                    <Text style={styles.emptyBoardBtnText}>Add a task</Text>
-                  </TouchableOpacity>
+                  {assigneeFilter && milestoneTasks.length > 0 ? (
+                    <TouchableOpacity
+                      style={styles.emptyBoardBtn}
+                      onPress={() => setAssigneeFilter('')}
+                      activeOpacity={0.8}
+                    >
+                      <X size={14} color="#FFFFFF" />
+                      <Text style={styles.emptyBoardBtnText}>Reset filter</Text>
+                    </TouchableOpacity>
+                  ) : canEdit ? (
+                    <TouchableOpacity
+                      style={styles.emptyBoardBtn}
+                      onPress={() => setTaskForm({ open: true, status: 'To Do' })}
+                      activeOpacity={0.8}
+                    >
+                      <Plus size={14} color="#FFFFFF" />
+                      <Text style={styles.emptyBoardBtnText}>Add a task</Text>
+                    </TouchableOpacity>
+                  ) : null}
                 </View>
               )}
 
@@ -1122,6 +1409,8 @@ export const ExecutionHubScreen = () => {
                   onOpen={(t) => setOpenTaskId(t.name)}
                   onMove={(t) => setMovingTask(t)}
                   onAdd={(s) => setTaskForm({ open: true, status: s })}
+                  readOnly={isReadOnly}
+                  assigneeLabels={assigneeLabels}
                 />
               ) : (
                 <ScrollView
@@ -1190,13 +1479,15 @@ export const ExecutionHubScreen = () => {
                                     )}
                                   </View>
 
-                                  <TouchableOpacity
-                                    style={styles.moveIconBtn}
-                                    onPress={() => setMovingTask(t)}
-                                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                                  >
-                                    <ArrowRightLeft size={14} color="#64748B" />
-                                  </TouchableOpacity>
+                                  {canEdit && (
+                                    <TouchableOpacity
+                                      style={styles.moveIconBtn}
+                                      onPress={() => setMovingTask(t)}
+                                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                    >
+                                      <ArrowRightLeft size={14} color="#64748B" />
+                                    </TouchableOpacity>
+                                  )}
                                 </View>
 
                                 <Text
@@ -1215,7 +1506,7 @@ export const ExecutionHubScreen = () => {
                                   </View>
                                 )}
 
-                                {(t.due_date || t.checklist.length > 0) && (
+                                {(t.due_date || t.checklist.length > 0 || t.assigned_to) && (
                                   <View style={styles.taskCardFooter}>
                                     {t.due_date ? (
                                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
@@ -1248,6 +1539,24 @@ export const ExecutionHubScreen = () => {
                                         </Text>
                                       </View>
                                     )}
+                                    {t.assigned_to && (() => {
+                                      const aName =
+                                        assigneeLabels[t.assigned_to] ||
+                                        t.assigned_to_name ||
+                                        t.assigned_to;
+                                      return (
+                                        <View style={styles.assigneeChip}>
+                                          <View style={styles.assigneeAvatar}>
+                                            <Text style={styles.assigneeAvatarText}>
+                                              {initialsOf(aName)}
+                                            </Text>
+                                          </View>
+                                          <Text style={styles.assigneeChipText} numberOfLines={1}>
+                                            {aName}
+                                          </Text>
+                                        </View>
+                                      );
+                                    })()}
                                   </View>
                                 )}
                               </TouchableOpacity>
@@ -1256,14 +1565,16 @@ export const ExecutionHubScreen = () => {
                         </View>
                       )}
 
-                      <TouchableOpacity
-                        style={styles.kanbanAddBtn}
-                        onPress={() => setTaskForm({ open: true, status })}
-                        activeOpacity={0.75}
-                      >
-                        <Plus size={14} color="#64748B" />
-                        <Text style={styles.kanbanAddText}>Add</Text>
-                      </TouchableOpacity>
+                      {canEdit && (
+                        <TouchableOpacity
+                          style={styles.kanbanAddBtn}
+                          onPress={() => setTaskForm({ open: true, status })}
+                          activeOpacity={0.75}
+                        >
+                          <Plus size={14} color="#64748B" />
+                          <Text style={styles.kanbanAddText}>Add</Text>
+                        </TouchableOpacity>
+                      )}
                     </View>
                   ))}
                 </ScrollView>
@@ -1284,8 +1595,9 @@ export const ExecutionHubScreen = () => {
       />
 
       <TaskFormModal
-        open={!!taskForm?.open}
+        open={!!taskForm?.open && canEdit}
         milestones={milestones}
+        assignable={assignableMembers}
         defaultMilestone={filter}
         defaultStatus={taskForm?.status}
         onClose={() => setTaskForm(null)}
@@ -1297,9 +1609,12 @@ export const ExecutionHubScreen = () => {
           key={detailTask.name}
           task={detailTask}
           milestone={detailTask.milestone ? milestonesByName[detailTask.milestone] : undefined}
+          assignees={assigneeOptions}
+          readOnly={isReadOnly}
           onClose={() => setOpenTaskId(null)}
           actions={{
             onUpdate: (patch) => handleUpdateTask(detailTask, patch),
+            onAssign: (student) => handleAssignTask(detailTask, student),
             onAddItem: (text) => handleAddChecklistItem(detailTask, text),
             onUpdateItem: (row, patch) => handleUpdateChecklistItem(detailTask, row, patch),
             onDeleteItem: (row) => handleDeleteChecklistItem(detailTask, row),
@@ -1416,6 +1731,64 @@ export const ExecutionHubScreen = () => {
           }
         }}
       />
+
+      {/* Assignee Filter Modal */}
+      <Modal
+        visible={assigneePickerOpen}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setAssigneePickerOpen(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <TouchableOpacity
+            style={StyleSheet.absoluteFill}
+            activeOpacity={1}
+            onPress={() => setAssigneePickerOpen(false)}
+          />
+          <View style={styles.assigneeModalCard}>
+            <View style={styles.assigneeModalHeader}>
+              <Text style={styles.assigneeModalTitle}>Filter by Assignee</Text>
+              <TouchableOpacity onPress={() => setAssigneePickerOpen(false)}>
+                <X size={18} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={{ maxHeight: 320 }}>
+              {[
+                { value: '', label: 'All assignees' },
+                { value: '__me__', label: 'Assigned to me' },
+                { value: '__unassigned__', label: 'Unassigned' },
+                ...assigneeOptions.map((o) => ({
+                  value: o.student,
+                  label: o.assignable ? o.label : `${o.label} (no longer an editor)`,
+                })),
+              ].map((opt) => {
+                const selected = assigneeFilter === opt.value;
+                return (
+                  <TouchableOpacity
+                    key={opt.value || '__all__'}
+                    style={[styles.assigneeModalRow, selected && styles.assigneeModalRowActive]}
+                    onPress={() => {
+                      setAssigneeFilter(opt.value);
+                      setAssigneePickerOpen(false);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.assigneeModalRowText,
+                        selected && { color: '#0F0FBD', fontWeight: '700' },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                    {selected && <Check size={16} color="#0F0FBD" />}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -2340,5 +2713,126 @@ const styles = StyleSheet.create({
     color: '#64748B',
     marginTop: 3,
     lineHeight: 17,
+  },
+  assigneeFilterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 12,
+  },
+  assigneeFilterBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    maxWidth: 240,
+  },
+  assigneeFilterBtnActive: {
+    borderColor: '#0F0FBD',
+    backgroundColor: '#EEF2FF',
+  },
+  assigneeFilterText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#334155',
+    flexShrink: 1,
+  },
+  assigneeFilterTextActive: {
+    color: '#0F0FBD',
+    fontWeight: '700',
+  },
+  assigneeClearBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#F1F5F9',
+  },
+  assigneeClearText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  assigneeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#DBEAFE',
+    borderRadius: 99,
+    paddingLeft: 3,
+    paddingRight: 7,
+    paddingVertical: 2,
+    maxWidth: 140,
+  },
+  assigneeAvatar: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: '#0F0FBD',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  assigneeAvatarText: {
+    fontSize: 8.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  assigneeChipText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#1E40AF',
+    flexShrink: 1,
+  },
+  assigneeModalCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    paddingVertical: 10,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.16,
+    shadowRadius: 14,
+    elevation: 10,
+  },
+  assigneeModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  assigneeModalTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  assigneeModalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F8FAFC',
+  },
+  assigneeModalRowActive: {
+    backgroundColor: '#EEF2FF',
+  },
+  assigneeModalRowText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: '#1E293B',
   },
 });

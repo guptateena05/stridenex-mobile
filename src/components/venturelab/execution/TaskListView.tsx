@@ -52,6 +52,8 @@ export const TaskListView = ({
   onOpen,
   onMove,
   onAdd,
+  readOnly = false,
+  assigneeLabels,
 }: {
   tasks: VentureTask[];
   milestones: VentureMilestone[];
@@ -61,6 +63,8 @@ export const TaskListView = ({
   onOpen: (t: VentureTask) => void;
   onMove: (t: VentureTask) => void;
   onAdd: (s: TaskStatus) => void;
+  readOnly?: boolean;
+  assigneeLabels?: Record<string, string>;
 }) => {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<TaskStatus | ''>('');
@@ -270,14 +274,16 @@ export const TaskListView = ({
             )}
           </View>
 
-          <TouchableOpacity
-            style={styles.addTaskLink}
-            onPress={() => onAdd(status || 'To Do')}
-            activeOpacity={0.75}
-          >
-            <Plus size={14} color="#0F0FBD" />
-            <Text style={styles.addTaskLinkText}>Add task</Text>
-          </TouchableOpacity>
+          {!readOnly && (
+            <TouchableOpacity
+              style={styles.addTaskLink}
+              onPress={() => onAdd(status || 'To Do')}
+              activeOpacity={0.75}
+            >
+              <Plus size={14} color="#0F0FBD" />
+              <Text style={styles.addTaskLinkText}>Add task</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </View>
 
@@ -294,12 +300,12 @@ export const TaskListView = ({
             <TouchableOpacity style={styles.emptyOutlineBtn} onPress={clearAll}>
               <Text style={styles.emptyOutlineBtnText}>Clear filters</Text>
             </TouchableOpacity>
-          ) : (
+          ) : !readOnly ? (
             <TouchableOpacity style={styles.emptyPrimaryBtn} onPress={() => onAdd('To Do')}>
               <Plus size={14} color="#FFFFFF" />
               <Text style={styles.emptyPrimaryBtnText}>Add a task</Text>
             </TouchableOpacity>
-          )}
+          ) : null}
         </View>
       ) : (
         <View>
@@ -309,6 +315,17 @@ export const TaskListView = ({
             const pTone = PRIORITY_TONE[t.priority];
             const ms = showMilestone && t.milestone ? milestonesByName[t.milestone] : undefined;
             const chkDone = t.checklist.filter((c) => c.is_completed).length;
+            const assigneeName = t.assigned_to
+              ? assigneeLabels?.[t.assigned_to] || t.assigned_to_name || t.assigned_to
+              : null;
+            const assigneeInitials = assigneeName
+              ? assigneeName
+                  .trim()
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((p) => p[0]?.toUpperCase() ?? '')
+                  .join('') || '?'
+              : '';
 
             return (
               <TouchableOpacity
@@ -405,17 +422,30 @@ export const TaskListView = ({
                         </Text>
                       </View>
                     )}
+
+                    {assigneeName && (
+                      <View style={styles.assigneeChip}>
+                        <View style={styles.assigneeAvatar}>
+                          <Text style={styles.assigneeAvatarText}>{assigneeInitials}</Text>
+                        </View>
+                        <Text style={styles.assigneeChipText} numberOfLines={1}>
+                          {assigneeName}
+                        </Text>
+                      </View>
+                    )}
                   </View>
                 </View>
 
                 {/* Move Action */}
-                <TouchableOpacity
-                  style={styles.moveIconBtn}
-                  onPress={() => onMove(t)}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                >
-                  <ArrowRightLeft size={15} color="#64748B" />
-                </TouchableOpacity>
+                {!readOnly && (
+                  <TouchableOpacity
+                    style={styles.moveIconBtn}
+                    onPress={() => onMove(t)}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <ArrowRightLeft size={15} color="#64748B" />
+                  </TouchableOpacity>
+                )}
               </TouchableOpacity>
             );
           })}
@@ -786,6 +816,38 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontWeight: '700',
     color: '#475569',
+  },
+  assigneeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#DBEAFE',
+    borderRadius: 99,
+    paddingLeft: 3,
+    paddingRight: 7,
+    paddingVertical: 2,
+    maxWidth: 140,
+  },
+  assigneeAvatar: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: '#0F0FBD',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  assigneeAvatarText: {
+    fontSize: 8.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  assigneeChipText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#1E40AF',
+    flexShrink: 1,
   },
   moveIconBtn: {
     padding: 6,

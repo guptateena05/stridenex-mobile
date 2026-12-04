@@ -79,7 +79,10 @@ export interface VentureTask {
   title: string;
   status: TaskStatus;
   priority: TaskPriority;
+  /** Student id of the assignee (Owner or an accepted Editor), or null. */
   assigned_to: string | null;
+  /** Display name of the assignee, or null. */
+  assigned_to_name?: string | null;
   due_date: string | null;
   description: string | null;
   order_in_column: number;
@@ -180,7 +183,8 @@ const toTask = (t: Partial<VentureTask>): VentureTask => ({
   priority: (TASK_PRIORITIES as readonly string[]).includes(t.priority as string)
     ? (t.priority as TaskPriority)
     : "Medium",
-  assigned_to: t.assigned_to ?? null,
+  assigned_to: t.assigned_to || null,
+  assigned_to_name: t.assigned_to_name || null,
   due_date: t.due_date ?? null,
   description: t.description ?? null,
   order_in_column: num(t.order_in_column),

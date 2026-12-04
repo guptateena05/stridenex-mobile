@@ -52,6 +52,11 @@ import {
   DropdownAnchor,
 } from '../../../components/venturelab/shared/VentureSwitcherModal';
 import { VentureEmptyState } from '../../../components/venturelab/shared/VentureEmptyState';
+import { teamService, toPermission, type VenturePermission } from '../../../api/team.services';
+import {
+  PendingInvitesBanner,
+  ReadOnlyAccessBanner,
+} from '../../../components/venturelab/shared/VentureBanners';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -503,6 +508,8 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
   const [currentVentureId, setCurrentVentureId] = useState<string>('');
   const [currentVentureName, setCurrentVentureName] = useState<string>('');
   const [currentVentureStage, setCurrentVentureStage] = useState<string>('Story');
+  const [currentPermission, setCurrentPermission] = useState<VenturePermission>('Owner');
+  const [invitationsCount, setInvitationsCount] = useState<number>(0);
   const [venturesLoading, setVenturesLoading] = useState<boolean>(true);
   const [venturesError, setVenturesError] = useState<string | null>(null);
   const [showVenturePicker, setShowVenturePicker] = useState<boolean>(false);
@@ -562,6 +569,8 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
       if (details) {
         if (details.venture_name) setCurrentVentureName(details.venture_name);
         if (details.stage) setCurrentVentureStage(details.stage);
+        const perm = toPermission(details.my_permission);
+        if (perm) setCurrentPermission(perm);
 
         const rows = Array.isArray(details.story_answers) ? details.story_answers : [];
         const chList =
@@ -589,10 +598,12 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
       setVenturesLoading(true);
       setVenturesError(null);
       setLoadingChapters(true);
-      const [resp, chapters] = await Promise.all([
+      const [resp, chapters, invites] = await Promise.all([
         getVentures(),
         getStoryChapters(),
+        teamService.getMyInvitations().catch(() => []),
       ]);
+      setInvitationsCount(invites.length);
 
       const chList = (Array.isArray(chapters) && chapters.length > 0) ? chapters : DEFAULT_STORY_CHAPTERS;
       storyChaptersRef.current = chList;
@@ -611,6 +622,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
         setCurrentVentureId(targetId);
         setCurrentVentureName(targetName);
         setCurrentVentureStage(matched.stage || 'Story');
+        setCurrentPermission(toPermission(matched.my_permission) ?? 'Owner');
         await AsyncStorage.setItem('activeVentureId', targetId);
         await AsyncStorage.setItem('activeVentureName', targetName);
         await loadVentureAnswers(targetId, chList);
@@ -618,6 +630,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
         setVentureList([]);
         setCurrentVentureId('');
         setCurrentVentureName('');
+        setCurrentPermission('Owner');
         setChapterDrafts({});
         setWizardOpen(false);
         await AsyncStorage.multiRemove(['activeVentureId', 'activeVentureName']).catch(() => {});
@@ -644,6 +657,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
     setCurrentVentureId(venture.name);
     setCurrentVentureName(venture.venture_name || venture.name);
     setCurrentVentureStage(venture.stage || 'Story');
+    setCurrentPermission(toPermission(venture.my_permission) ?? 'Owner');
     await AsyncStorage.setItem('activeVentureId', venture.name);
     await AsyncStorage.setItem('activeVentureName', venture.venture_name || venture.name);
 
@@ -733,9 +747,11 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
     return answers;
   };
 
+  const isReadOnly = currentPermission === 'Viewer';
+
   // Save current step answer to backend via update_venture matching Web discoveryStory.services.ts
   const saveStepAnswerToBackend = async (stepNum?: number) => {
-    if (!currentVentureId) return;
+    if (!currentVentureId || isReadOnly) return;
     try {
       const answers = buildStoryAnswers();
       if (answers.length === 0) return;
@@ -766,12 +782,20 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
       if (stepNum) {
         showToast(`Saved Step ${stepNum} answer`, 'success');
       }
+
+      // Sync venture stage in case saving story answers advanced stage to Story (matching Web c16f525)
+      getVentureDetails(currentVentureId)
+        .then((d) => {
+          if (d?.stage) setCurrentVentureStage(d.stage);
+        })
+        .catch(() => {});
     } catch (err) {
       console.warn(`Error auto-saving step answer:`, err);
     }
   };
 
   const handleAddCanvasItem = (blockId: BmcBlockId, text: string, _isChip: boolean = false) => {
+    if (isReadOnly) return;
     const ch = getChapterForStep(wizardStep);
     if (!ch) return;
     const clean = text.trim();
@@ -792,6 +816,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
   };
 
   const handleRemoveCanvasItem = (blockId: BmcBlockId, index: number) => {
+    if (isReadOnly) return;
     const ch = getChapterForStep(wizardStep);
     if (!ch) return;
 
@@ -809,6 +834,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
 
   // Build canvas & finalize story answers matching Web DiscoveryView.tsx
   const handleBuildCanvas = async () => {
+    if (isReadOnly) return;
     if (!currentVentureId) {
       Alert.alert('No Venture', 'Please select a venture before building canvas.');
       return;
@@ -923,7 +949,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
   const currentBlockMeta = currentBlockId ? BMC_BLOCKS[currentBlockId] : null;
   const currentBlockItems = currentChapter ? chapterDrafts[currentChapter.name]?.points || [] : [];
   const currentChoiceChips = currentChapter ? parseChoiceChips(currentChapter.default_choice_chips) : (currentBlockMeta?.suggestions || []);
-  const canAdvance = currentBlockItems.length > 0;
+  const canAdvance = isReadOnly || currentBlockItems.length > 0;
 
   if (!currentVentureId) {
     return (
@@ -986,6 +1012,16 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
           </View>
         </View>
 
+        <PendingInvitesBanner
+          count={invitationsCount}
+          onPressView={() => {
+            const parent = navigation.getParent();
+            if (parent) parent.navigate('ModuleTabs', { screen: 'Team' });
+            else navigation.navigate('Team');
+          }}
+        />
+        {isReadOnly && <ReadOnlyAccessBanner />}
+
         {/* Page Header matching Web */}
         <View style={styles.pageHeader}>
           <View style={styles.pageHeaderLeft}>
@@ -995,16 +1031,29 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
             </Text>
           </View>
 
-          <TouchableOpacity
-            style={styles.primaryOrangeBtn}
-            onPress={() => openAt(started ? reach : 1)}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.primaryOrangeBtnText}>
-              {started ? 'Continue discovery' : 'Start guided discovery'}
-            </Text>
-            <ArrowRight size={16} color="#FFFFFF" style={{ marginLeft: 6 }} />
-          </TouchableOpacity>
+          {isReadOnly ? (
+            started ? (
+              <TouchableOpacity
+                style={styles.viewStoryOutlineBtn}
+                onPress={() => openAt(1)}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.viewStoryOutlineBtnText}>View story</Text>
+                <ArrowRight size={16} color="#0F172A" style={{ marginLeft: 6 }} />
+              </TouchableOpacity>
+            ) : null
+          ) : (
+            <TouchableOpacity
+              style={styles.primaryOrangeBtn}
+              onPress={() => openAt(started ? reach : 1)}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.primaryOrangeBtnText}>
+                {started ? 'Continue discovery' : 'Start guided discovery'}
+              </Text>
+              <ArrowRight size={16} color="#FFFFFF" style={{ marginLeft: 6 }} />
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* 2 Main Cards: Stacked for Mobile matching Web */}
@@ -1532,7 +1581,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                   const s = idx + 1;
                   const done = isStepDone(s);
                   const active = s === wizardStep;
-                  const canJump = s <= reach;
+                  const canJump = isReadOnly || s <= reach;
                   return (
                     <TouchableOpacity
                       key={s}
@@ -1624,52 +1673,58 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
               {/* Steps 1 to N: Story Chapters */}
               {wizardStep >= 1 && wizardStep <= totalChapters && currentBlockId && (
                 <View style={styles.stepBlockContainer}>
-                  {/* Input Row */}
-                  <View style={styles.addInputRow}>
-                    <TextInput
-                      style={styles.answerTextInput}
-                      value={itemDraft}
-                      onChangeText={setItemDraft}
-                      placeholder={currentBlockMeta?.placeholder || 'Type an answer…'}
-                      placeholderTextColor="#94A3B8"
-                      maxLength={120}
-                      onSubmitEditing={() => handleAddCanvasItem(currentBlockId, itemDraft)}
-                    />
-                    <TouchableOpacity
-                      style={[
-                        styles.addBtn,
-                        !itemDraft.trim() && styles.addBtnDisabled,
-                      ]}
-                      disabled={!itemDraft.trim()}
-                      onPress={() => handleAddCanvasItem(currentBlockId, itemDraft)}
-                    >
-                      <Text style={styles.addBtnText}>+ Add</Text>
-                    </TouchableOpacity>
-                  </View>
+                  {/* Input Row (editors/owners only) */}
+                  {!isReadOnly && (
+                    <View style={styles.addInputRow}>
+                      <TextInput
+                        style={styles.answerTextInput}
+                        value={itemDraft}
+                        onChangeText={setItemDraft}
+                        placeholder={currentBlockMeta?.placeholder || 'Type an answer…'}
+                        placeholderTextColor="#94A3B8"
+                        maxLength={120}
+                        onSubmitEditing={() => handleAddCanvasItem(currentBlockId, itemDraft)}
+                      />
+                      <TouchableOpacity
+                        style={[
+                          styles.addBtn,
+                          !itemDraft.trim() && styles.addBtnDisabled,
+                        ]}
+                        disabled={!itemDraft.trim()}
+                        onPress={() => handleAddCanvasItem(currentBlockId, itemDraft)}
+                      >
+                        <Text style={styles.addBtnText}>+ Add</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
 
                   {/* Added items list */}
                   <View style={styles.itemsWrap}>
                     {currentBlockItems.length === 0 ? (
                       <Text style={styles.noItemsText}>
-                        No answers yet — add at least one to continue.
+                        {isReadOnly
+                          ? 'No answers in this chapter yet.'
+                          : 'No answers yet — add at least one to continue.'}
                       </Text>
                     ) : (
                       currentBlockItems.map((item, idx) => (
                         <View key={idx} style={styles.itemChip}>
                           <Text style={styles.itemChipText}>{item}</Text>
-                          <TouchableOpacity
-                            onPress={() => handleRemoveCanvasItem(currentBlockId, idx)}
-                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                          >
-                            <X size={14} color="#0F0FBD" />
-                          </TouchableOpacity>
+                          {!isReadOnly && (
+                            <TouchableOpacity
+                              onPress={() => handleRemoveCanvasItem(currentBlockId, idx)}
+                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            >
+                              <X size={14} color="#0F0FBD" />
+                            </TouchableOpacity>
+                          )}
                         </View>
                       ))
                     )}
                   </View>
 
-                  {/* Suggestions Chips from default_choice_chips */}
-                  {currentChoiceChips.length > 0 && (
+                  {/* Suggestions Chips from default_choice_chips (editors/owners only) */}
+                  {!isReadOnly && currentChoiceChips.length > 0 && (
                     <View style={styles.suggestionsContainer}>
                       <Text style={styles.suggestionsLabel}>Suggestions — tap to add</Text>
                       <View style={styles.suggestionsWrap}>
@@ -1700,13 +1755,15 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                     </View>
                   )}
 
-                  {/* Amber info callout */}
-                  <View style={styles.amberCalloutBox}>
-                    <Info size={16} color="#C2410C" style={{ marginTop: 1 }} />
-                    <Text style={styles.amberCalloutText}>
-                      Suggestions are starting points. Replace them with what you actually know, then validate with real customers.
-                    </Text>
-                  </View>
+                  {/* Amber info callout (editors/owners only) */}
+                  {!isReadOnly && (
+                    <View style={styles.amberCalloutBox}>
+                      <Info size={16} color="#C2410C" style={{ marginTop: 1 }} />
+                      <Text style={styles.amberCalloutText}>
+                        Suggestions are starting points. Replace them with what you actually know, then validate with real customers.
+                      </Text>
+                    </View>
+                  )}
                 </View>
               )}
 
@@ -1845,7 +1902,9 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                   ]}
                   disabled={!canAdvance}
                   onPress={() => {
-                    saveStepAnswerToBackend(wizardStep);
+                    if (!isReadOnly) {
+                      saveStepAnswerToBackend(wizardStep);
+                    }
                     setWizardStep((prev) => Math.min(lastStep, prev + 1));
                     setItemDraft('');
                   }}
@@ -1854,6 +1913,13 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
                     {wizardStep === totalChapters ? 'See my story' : 'Next'}
                   </Text>
                   <ArrowRight size={16} color="#FFFFFF" />
+                </TouchableOpacity>
+              ) : isReadOnly ? (
+                <TouchableOpacity
+                  style={styles.viewStoryOutlineBtn}
+                  onPress={() => setWizardOpen(false)}
+                >
+                  <Text style={styles.viewStoryOutlineBtnText}>Close</Text>
                 </TouchableOpacity>
               ) : (
                 <TouchableOpacity
@@ -2016,6 +2082,23 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  viewStoryOutlineBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    paddingVertical: 11,
+    paddingHorizontal: 16,
+    alignSelf: 'flex-start',
+  },
+  viewStoryOutlineBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0F172A',
   },
 
   /* Cards Container */

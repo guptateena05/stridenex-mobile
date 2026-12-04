@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   View,
@@ -11,7 +11,6 @@ import {
   Alert,
   RefreshControl,
   ActivityIndicator,
-  FlatList,
   Animated
 } from 'react-native';
 import { useSafeAreaInsets, SafeAreaView } from 'react-native-safe-area-context';
@@ -31,7 +30,8 @@ import {
   FolderSearch,
   Trash2,
   Search,
-  ArrowLeft
+  Flag,
+  Users,
 } from 'lucide-react-native';
 import {
   getVentures,
@@ -43,8 +43,21 @@ import {
   MasterPagination,
   ApiVenture
 } from '../../../api/venture.services';
+import { executionService } from '../../../api/execution.services';
+import { teamService, toPermission, type VenturePermission } from '../../../api/team.services';
 import { useToast } from '../../../context/ToastContext';
 import { ArchetypeSelectField } from '../../../components/venturelab/shared/ArchetypeSelectField';
+import {
+  PendingInvitesBanner,
+  SharedVentureBadge,
+} from '../../../components/venturelab/shared/VentureBanners';
+import {
+  formatOwnershipFooter,
+  formatShortDayMonth,
+  summarizeRoadmap,
+  weightedVentureProgress,
+  type RoadmapSummary,
+} from '../../../components/venturelab/shared/ventureProgress';
 
 interface VentureItem {
   id: string;
@@ -60,6 +73,10 @@ interface VentureItem {
   isActive?: boolean;
   studentOwner?: string;
   createdOn?: string;
+  myPermission: VenturePermission;
+  isShared: boolean;
+  collaboratorsCount?: number;
+  roadmap?: RoadmapSummary;
 }
 
 const STAGE_BADGE_STYLE: Record<string, { bg: string; text: string; ring: string }> = {
@@ -187,11 +204,11 @@ export const VentureLabVenturesScreen = () => {
 
   // Modals state
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [invitationsCount, setInvitationsCount] = useState(0);
 
   // Venture Details Bottomsheet state
   const [detailsVenture, setDetailsVenture] = useState<VentureItem | null>(null);
   const [showDetailsSheet, setShowDetailsSheet] = useState<boolean>(false);
-  const [loadingDetails, setLoadingDetails] = useState<boolean>(false);
 
   // Edit Venture Modal state
   const [showEditModal, setShowEditModal] = useState(false);
@@ -231,8 +248,6 @@ export const VentureLabVenturesScreen = () => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-
-  const stagesList = ['Discovery', 'Ideation', 'Validation', 'Development', 'Launch Ready'] as const;
 
   // Global Toast
   const { showToast } = useToast();
@@ -317,6 +332,12 @@ export const VentureLabVenturesScreen = () => {
 
   const mapApiVenture = (v: ApiVenture): VentureItem => {
     const rawStage = v.stage || 'Discovery';
+    const perm = toPermission(v.my_permission) ?? 'Owner';
+    const fallbackProgress = weightedVentureProgress({ stage: rawStage });
+    const rawProgress =
+      typeof v.overall_progress === 'number' && Number.isFinite(v.overall_progress)
+        ? Math.round(v.overall_progress)
+        : fallbackProgress;
 
     const teamInitials = v.student_owner
       ? [v.student_owner.split('@')[0].slice(0, 2).toUpperCase()]
@@ -328,26 +349,35 @@ export const VentureLabVenturesScreen = () => {
       sector: v.industry_sector || 'Agriculture & Agro Products',
       archetype: v.archetype ?? null,
       stage: rawStage,
-      progress: Math.round(Number(v.overall_progress || 0)),
+      progress: rawProgress,
       updatedTime: formatTimeAgo(v.modified || v.creation || v.created_on),
       description: v.tagline || `Startup venture in ${rawStage} stage.`,
       team: teamInitials,
       archived: v.status === 'Archived',
       studentOwner: v.student_owner,
       createdOn: v.created_on || v.creation || undefined,
+      myPermission: perm,
+      isShared: !!Number(v.is_shared) || perm !== 'Owner',
     };
   };
 
   /**
-   * 1. GET VENTURES API INTEGRATION
+   * 1. GET VENTURES API INTEGRATION + live roadmap & collaborator counts matching Web c16f525 / 36c0ebc
    */
   const loadVentures = async (isRefresh = false) => {
+    let rawList: ApiVenture[] = [];
     try {
       if (isRefresh) setRefreshing(true);
       else setLoading(true);
 
-      const apiList = await getVentures();
+      const [apiList, invites] = await Promise.all([
+        getVentures(),
+        teamService.getMyInvitations().catch(() => []),
+      ]);
+      setInvitationsCount(invites.length);
+
       if (Array.isArray(apiList)) {
+        rawList = apiList;
         const mapped = apiList.map(mapApiVenture);
         setVentures(mapped);
         if (mapped.length > 0) {
@@ -365,11 +395,60 @@ export const VentureLabVenturesScreen = () => {
       setLoading(false);
       setRefreshing(false);
     }
+
+    const activeRows = rawList.filter((v) => v.status !== 'Archived');
+    if (activeRows.length === 0) return;
+    try {
+      const extras = await Promise.all(
+        activeRows.map(async (v) => {
+          const [milestonesRes, tasksRes, teamRes] = await Promise.allSettled([
+            executionService.getMilestones(v.name),
+            executionService.getTasks({ venture: v.name }),
+            teamService.getTeamMembers(v.name),
+          ]);
+          const milestones = milestonesRes.status === 'fulfilled' ? milestonesRes.value : [];
+          const tasks = tasksRes.status === 'fulfilled' ? tasksRes.value.tasks : [];
+          const roadmap = summarizeRoadmap(milestones, tasks);
+          const collaboratorsCount =
+            teamRes.status === 'fulfilled'
+              ? teamRes.value.data.filter((m) => m.invitation_status === 'Accepted').length
+              : undefined;
+          return { id: v.name, rawOverall: v.overall_progress, stage: v.stage, roadmap, collaboratorsCount };
+        })
+      );
+      const byId = new Map(extras.map((e) => [e.id, e]));
+      setVentures((prev) =>
+        prev.map((item) => {
+          const ext = byId.get(item.id);
+          if (!ext) return item;
+          const computed = weightedVentureProgress({
+            stage: ext.stage,
+            roadmap: ext.roadmap,
+            collaboratorsCount: ext.collaboratorsCount,
+          });
+          const nextProgress =
+            typeof ext.rawOverall === 'number' && Number.isFinite(ext.rawOverall)
+              ? Math.round(ext.rawOverall)
+              : computed;
+          return {
+            ...item,
+            roadmap: ext.roadmap,
+            collaboratorsCount: ext.collaboratorsCount ?? item.collaboratorsCount,
+            progress: nextProgress,
+          };
+        })
+      );
+    } catch {
+      /* optional enrichment */
+    }
   };
+
+  const loadVenturesRef = useRef(loadVentures);
+  loadVenturesRef.current = loadVentures;
 
   useFocusEffect(
     useCallback(() => {
-      loadVentures();
+      loadVenturesRef.current();
     }, [])
   );
 
@@ -392,7 +471,7 @@ export const VentureLabVenturesScreen = () => {
    */
   const handleOpenVenture = async (venture: VentureItem) => {
     setActiveMenuId(null);
-    if (venture.archived) {
+    if (venture.archived && venture.myPermission !== 'Viewer') {
       handleArchiveToggle(venture);
     }
     setActiveVentureId(venture.id);
@@ -405,7 +484,6 @@ export const VentureLabVenturesScreen = () => {
     showToast(`Opened "${venture.name}"`, 'info');
 
     try {
-      setLoadingDetails(true);
       const details = await getVentureDetails(venture.id);
       if (details) {
         setDetailsVenture((prev) =>
@@ -420,14 +498,13 @@ export const VentureLabVenturesScreen = () => {
                 progress: Math.round(Number(details.overall_progress ?? prev.progress)),
                 studentOwner: details.student_owner || prev.studentOwner,
                 createdOn: details.created_on || details.creation || prev.createdOn,
+                myPermission: toPermission(details.my_permission) ?? prev.myPermission,
               }
             : prev
         );
       }
     } catch (err) {
       console.warn("Error getting venture details:", err);
-    } finally {
-      setLoadingDetails(false);
     }
   };
 
@@ -435,6 +512,7 @@ export const VentureLabVenturesScreen = () => {
    * OPEN EDIT VENTURE MODAL
    */
   const handleOpenEdit = (venture: VentureItem) => {
+    if (venture.myPermission === 'Viewer') return;
     setActiveMenuId(null);
     setEditingVenture(venture);
     setEditName(venture.name);
@@ -532,6 +610,7 @@ export const VentureLabVenturesScreen = () => {
    * Matches Web: sends status: 'Archived' | 'Active' via PUT
    */
   const handleArchiveToggle = async (venture: VentureItem) => {
+    if (venture.myPermission === 'Viewer') return;
     setActiveMenuId(null);
     const willArchive = !venture.archived;
     const newStatus = willArchive ? 'Archived' : 'Active';
@@ -561,6 +640,7 @@ export const VentureLabVenturesScreen = () => {
    * Matches Web: Opens dedicated confirmation modal and calls deleteVenture
    */
   const handleOpenDelete = (venture: VentureItem) => {
+    if (venture.myPermission !== 'Owner') return;
     setActiveMenuId(null);
     setShowEditModal(false);
     setDeletingVenture(venture);
@@ -627,6 +707,8 @@ export const VentureLabVenturesScreen = () => {
         description: desc || 'A new startup venture in Discovery stage.',
         team: ['AK'],
         archived: false,
+        myPermission: 'Owner',
+        isShared: false,
       };
 
       setVentures((prev) => [created, ...prev]);
@@ -691,6 +773,15 @@ export const VentureLabVenturesScreen = () => {
             <Text style={styles.breadcrumbActive}>My Ventures</Text>
           </View>
         </View>
+
+        <PendingInvitesBanner
+          count={invitationsCount}
+          onPressView={() => {
+            const parent = navigation.getParent();
+            if (parent) parent.navigate('ModuleTabs', { screen: 'Team' });
+            else navigation.navigate('Team');
+          }}
+        />
 
         {/* Page Header */}
         <View style={styles.pageHeader}>
@@ -812,6 +903,8 @@ export const VentureLabVenturesScreen = () => {
               const isMenuOpen = activeMenuId === v.id;
               const stageStyle = getStageBadgeStyle(v.stage);
               const isProgressHigh = v.progress >= 70;
+              const isOwner = v.myPermission === 'Owner';
+              const canEdit = v.myPermission !== 'Viewer';
 
               return (
                 <View
@@ -847,6 +940,7 @@ export const VentureLabVenturesScreen = () => {
                             <Text style={styles.archivedBadgeText}>Archived</Text>
                           </View>
                         )}
+                        <SharedVentureBadge myPermission={v.myPermission} isShared={v.isShared} />
                       </View>
                     </View>
 
@@ -860,42 +954,52 @@ export const VentureLabVenturesScreen = () => {
                     </TouchableOpacity>
                   </View>
 
-                  {/* 3-dots Dropdown Menu matching Web */}
+                  {/* 3-dots Dropdown Menu matching Web VentureCard permission gates */}
                   {isMenuOpen && (
                     <View style={styles.dropdownMenu}>
-                      <TouchableOpacity style={styles.dropdownItem} onPress={() => handleOpenEdit(v)}>
-                        <Pencil size={14} color="#0F172A" style={{ marginRight: 8 }} />
-                        <Text style={styles.dropdownItemText}>Edit Details</Text>
-                      </TouchableOpacity>
+                      {canEdit && (
+                        <TouchableOpacity style={styles.dropdownItem} onPress={() => handleOpenEdit(v)}>
+                          <Pencil size={14} color="#0F172A" style={{ marginRight: 8 }} />
+                          <Text style={styles.dropdownItemText}>Edit Details</Text>
+                        </TouchableOpacity>
+                      )}
                       <TouchableOpacity style={styles.dropdownItem} onPress={() => handleDuplicate(v)}>
                         <Copy size={14} color="#0F172A" style={{ marginRight: 8 }} />
                         <Text style={styles.dropdownItemText}>Duplicate</Text>
                       </TouchableOpacity>
-                      <View style={styles.dropdownDivider} />
-                      <TouchableOpacity
-                        style={styles.dropdownItem}
-                        onPress={() => handleArchiveToggle(v)}
-                      >
-                        {v.archived ? (
-                          <>
-                            <ArchiveRestore size={14} color="#0F172A" style={{ marginRight: 8 }} />
-                            <Text style={styles.dropdownItemText}>Restore</Text>
-                          </>
-                        ) : (
-                          <>
-                            <Archive size={14} color="#D97706" style={{ marginRight: 8 }} />
-                            <Text style={[styles.dropdownItemText, { color: '#D97706' }]}>Archive</Text>
-                          </>
-                        )}
-                      </TouchableOpacity>
-                      <View style={styles.dropdownDivider} />
-                      <TouchableOpacity
-                        style={[styles.dropdownItem, { borderBottomWidth: 0 }]}
-                        onPress={() => handleOpenDelete(v)}
-                      >
-                        <Trash2 size={14} color="#DC2626" style={{ marginRight: 8 }} />
-                        <Text style={[styles.dropdownItemText, { color: '#DC2626' }]}>Delete Venture</Text>
-                      </TouchableOpacity>
+                      {canEdit && (
+                        <>
+                          <View style={styles.dropdownDivider} />
+                          <TouchableOpacity
+                            style={styles.dropdownItem}
+                            onPress={() => handleArchiveToggle(v)}
+                          >
+                            {v.archived ? (
+                              <>
+                                <ArchiveRestore size={14} color="#0F172A" style={{ marginRight: 8 }} />
+                                <Text style={styles.dropdownItemText}>Restore</Text>
+                              </>
+                            ) : (
+                              <>
+                                <Archive size={14} color="#D97706" style={{ marginRight: 8 }} />
+                                <Text style={[styles.dropdownItemText, { color: '#D97706' }]}>Archive</Text>
+                              </>
+                            )}
+                          </TouchableOpacity>
+                        </>
+                      )}
+                      {isOwner && (
+                        <>
+                          <View style={styles.dropdownDivider} />
+                          <TouchableOpacity
+                            style={[styles.dropdownItem, { borderBottomWidth: 0 }]}
+                            onPress={() => handleOpenDelete(v)}
+                          >
+                            <Trash2 size={14} color="#DC2626" style={{ marginRight: 8 }} />
+                            <Text style={[styles.dropdownItemText, { color: '#DC2626' }]}>Delete Venture</Text>
+                          </TouchableOpacity>
+                        </>
+                      )}
                     </View>
                   )}
 
@@ -923,26 +1027,43 @@ export const VentureLabVenturesScreen = () => {
                     </View>
                   </View>
 
+                  {/* Next Milestone Box matching Web c16f525 */}
+                  {!v.archived && (
+                    <View style={styles.nextMilestoneBox}>
+                      <Flag size={13} color="#EA580C" />
+                      <Text style={styles.nextMilestoneText} numberOfLines={1}>
+                        {v.roadmap?.next ? (
+                          <>
+                            Next: <Text style={{ fontWeight: '700' }}>{v.roadmap.next.title}</Text>
+                            {v.roadmap.next.targetDate
+                              ? ` · due ${formatShortDayMonth(v.roadmap.next.targetDate)}`
+                              : ''}
+                          </>
+                        ) : v.roadmap?.milestonesTotal ? (
+                          'All milestones complete 🎉'
+                        ) : (
+                          'No roadmap yet — start one in the Execution Hub.'
+                        )}
+                      </Text>
+                    </View>
+                  )}
+
                   {/* Timestamp with Calendar icon matching Web */}
                   <View style={styles.timestampRow}>
                     <Calendar size={13} color="#64748B" style={{ marginRight: 5 }} />
                     <Text style={styles.timestampText}>Updated {v.updatedTime}</Text>
                   </View>
 
-                  {/* Footer: Team Avatars Stack & Open Venture Action matching Web */}
+                  {/* Footer: Ownership / Collaborators & Open Venture Action matching Web 36c0ebc */}
                   <View style={styles.cardFooter}>
-                    <View style={styles.avatarStack}>
-                      {v.team.map((initials, idx) => (
-                        <View
-                          key={idx}
-                          style={[
-                            styles.avatarCircle,
-                            { marginLeft: idx > 0 ? -8 : 0, zIndex: 10 - idx },
-                          ]}
-                        >
-                          <Text style={styles.avatarText}>{initials}</Text>
-                        </View>
-                      ))}
+                    <View style={styles.ownershipInline}>
+                      <Users size={13} color="#64748B" />
+                      <Text style={styles.ownershipInlineText} numberOfLines={1}>
+                        {formatOwnershipFooter({
+                          myPermission: v.myPermission,
+                          collaboratorsCount: v.collaboratorsCount,
+                        })}
+                      </Text>
                     </View>
 
                     <TouchableOpacity
@@ -1125,7 +1246,7 @@ export const VentureLabVenturesScreen = () => {
 
             {/* Action Buttons: Delete Venture (Left) and Cancel/Save (Right) */}
             <View style={[styles.modalActions, { justifyContent: 'space-between', alignItems: 'center' }]}>
-              {editingVenture && (
+              {editingVenture && editingVenture.myPermission === 'Owner' && (
                 <TouchableOpacity
                   style={styles.modalDeleteBtn}
                   onPress={() => handleOpenDelete(editingVenture)}
@@ -1473,20 +1594,22 @@ export const VentureLabVenturesScreen = () => {
 
             {/* Bottom Sheet Actions */}
             <View style={styles.sheetActionsRow}>
-              <TouchableOpacity
-                style={styles.sheetEditBtn}
-                onPress={() => {
-                  if (detailsVenture) {
-                    const target = detailsVenture;
-                    setShowDetailsSheet(false);
-                    setDetailsVenture(null);
-                    handleOpenEdit(target);
-                  }
-                }}
-              >
-                <Pencil size={15} color="#0F172A" />
-                <Text style={styles.sheetEditBtnText}>Edit Details</Text>
-              </TouchableOpacity>
+              {detailsVenture?.myPermission !== 'Viewer' && (
+                <TouchableOpacity
+                  style={styles.sheetEditBtn}
+                  onPress={() => {
+                    if (detailsVenture) {
+                      const target = detailsVenture;
+                      setShowDetailsSheet(false);
+                      setDetailsVenture(null);
+                      handleOpenEdit(target);
+                    }
+                  }}
+                >
+                  <Pencil size={15} color="#0F172A" />
+                  <Text style={styles.sheetEditBtnText}>Edit Details</Text>
+                </TouchableOpacity>
+              )}
 
               <TouchableOpacity
                 style={styles.sheetContinueBtn}
@@ -1510,7 +1633,11 @@ export const VentureLabVenturesScreen = () => {
                   }
                 }}
               >
-                <Text style={styles.sheetContinueBtnText}>Continue to Discovery</Text>
+                <Text style={styles.sheetContinueBtnText}>
+                  {detailsVenture?.myPermission === 'Viewer'
+                    ? 'View Discovery'
+                    : 'Continue to Discovery'}
+                </Text>
                 <ArrowRight size={15} color="#FFFFFF" />
               </TouchableOpacity>
             </View>
@@ -1865,6 +1992,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 10,
   },
+  nextMilestoneBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    marginTop: 10,
+  },
+  nextMilestoneText: {
+    flex: 1,
+    fontSize: 11,
+    color: '#C2410C',
+  },
   timestampText: {
     fontSize: 12,
     color: '#64748B',
@@ -1880,24 +2024,17 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
   },
-  avatarStack: {
+  ownershipInline: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 5,
+    flex: 1,
+    minWidth: 0,
   },
-  avatarCircle: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: '#0F0FBD',
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarText: {
-    color: '#FFFFFF',
-    fontSize: 9,
-    fontWeight: '800',
+  ownershipInlineText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#64748B',
   },
   footerBtnsRow: {
     flexDirection: 'row',

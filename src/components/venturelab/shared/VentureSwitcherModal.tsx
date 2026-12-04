@@ -136,7 +136,14 @@ export const VentureSwitcherModal = ({
             }
             renderItem={({ item }) => {
               const selected = item.id === activeVentureId;
-              const sub = [item.sector, item.stage].filter(Boolean).join(' · ');
+              const perm = item.raw?.my_permission;
+              const isShared = !!Number(item.raw?.is_shared) || (!!perm && perm !== 'Owner');
+              const sharedTag = isShared
+                ? perm === 'Viewer'
+                  ? 'Shared · Read Only'
+                  : 'Shared · Editor'
+                : null;
+              const sub = [sharedTag, item.sector, item.stage].filter(Boolean).join(' · ');
               return (
                 <TouchableOpacity
                   style={[styles.ventureRow, selected && styles.ventureRowActive]}
@@ -297,6 +304,8 @@ export const QuickCreateVentureModal = ({
         industry_sector: sector.trim() || null,
         archetype: res?.archetype ?? (archetype || null),
         overall_progress: 0,
+        my_permission: res?.my_permission ?? 'Owner',
+        is_shared: res?.is_shared ?? 0,
       };
 
       await AsyncStorage.setItem('activeVentureId', newId);
