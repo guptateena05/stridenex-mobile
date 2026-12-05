@@ -281,6 +281,22 @@ const NotificationHtmlView = ({
   );
 };
 
+const computeUserInitials = (rawName?: string | null): string => {
+  const clean = (rawName || '')
+    .trim()
+    .replace(/^(dr|mr|ms|mrs|prof)\.?\s+/i, '')
+    .replace(/[._-]+/g, ' ');
+  if (!clean) return 'U';
+  const letters = clean
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((part) => part[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+  return letters || 'U';
+};
+
 export const DashboardHeader = ({
   title,
   showMenu = true
@@ -288,7 +304,7 @@ export const DashboardHeader = ({
   title?: string;
   showMenu?: boolean;
 }) => {
-  const { logout, role, isAuthenticated } = useAuth();
+  const { logout, role, isAuthenticated, userFullName, userName } = useAuth();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
 
@@ -921,6 +937,61 @@ export const DashboardHeader = ({
 
   const isVentureLabHeader = role === 'Entrepreneur' || title === 'VentureLab';
   const [searchOpen, setSearchOpen] = useState(false);
+  const [resolvedUserInitials, setResolvedUserInitials] = useState<string>(() => {
+    const valid = userFullName && userFullName !== 'Test User' ? userFullName : '';
+    if (valid) return computeUserInitials(valid);
+    if (userName) return computeUserInitials(userName.split('@')[0]);
+    return 'U';
+  });
+
+  useEffect(() => {
+    let mounted = true;
+    const resolveInitials = async () => {
+      const cleanFull = userFullName && userFullName !== 'Test User' ? userFullName.trim() : '';
+      if (cleanFull) {
+        if (mounted) setResolvedUserInitials(computeUserInitials(cleanFull));
+        return;
+      }
+      try {
+        const [first, last, storedFull, storedUser, storedEmail] = await AsyncStorage.multiGet([
+          'userFirstName',
+          'userLastName',
+          'userFullName',
+          'userName',
+          'userEmail',
+        ]);
+        const firstVal = first?.[1]?.trim() || '';
+        const lastVal = last?.[1]?.trim() || '';
+        if (firstVal && firstVal !== 'Test') {
+          if (mounted) setResolvedUserInitials(computeUserInitials(`${firstVal} ${lastVal}`.trim()));
+          return;
+        }
+        const fullVal = storedFull?.[1]?.trim() || '';
+        if (fullVal && fullVal !== 'Test User') {
+          if (mounted) setResolvedUserInitials(computeUserInitials(fullVal));
+          return;
+        }
+        const handleSource =
+          userName ||
+          storedUser?.[1]?.trim() ||
+          storedEmail?.[1]?.trim() ||
+          '';
+        if (handleSource) {
+          if (mounted) setResolvedUserInitials(computeUserInitials(handleSource.split('@')[0]));
+          return;
+        }
+      } catch {
+        // Ignore storage read failure and fall back cleanly
+      }
+      if (mounted) {
+        setResolvedUserInitials(computeUserInitials(userName ? userName.split('@')[0] : 'User'));
+      }
+    };
+    resolveInitials();
+    return () => {
+      mounted = false;
+    };
+  }, [userFullName, userName]);
 
   const handleSearchNavigate = (
     tab: string,
@@ -1048,7 +1119,7 @@ export const DashboardHeader = ({
               onPress={openDrawer}
               activeOpacity={0.7}
             >
-              <Text style={styles.ventureAvatarText}>AM</Text>
+              <Text style={styles.ventureAvatarText}>{resolvedUserInitials}</Text>
             </TouchableOpacity>
           )}
         </View>

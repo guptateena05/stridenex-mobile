@@ -522,11 +522,27 @@ export const VentureLabVenturesScreen = () => {
     setShowEditModal(true);
   };
 
+  const hasEditChanges = (() => {
+    if (!editingVenture) return false;
+    const origName = (editingVenture.name || '').trim();
+    const origSector = editingVenture.sector || 'Agriculture & Agro Products';
+    const origArchetype = editingVenture.archetype || '';
+    const origDesc = (editingVenture.description || '').trim();
+    return (
+      editName.trim() !== origName ||
+      editSector !== origSector ||
+      (editArchetype || '') !== origArchetype ||
+      editDesc.trim() !== origDesc
+    );
+  })();
+  const canSaveEdit = hasEditChanges && editName.trim().length > 0 && !savingEdit;
+
   /**
    * 4. UPDATE VENTURE API INTEGRATION (EDIT VENTURE)
    * Matches Web: Sends name, venture_name, tagline, industry_sector, archetype via PUT
    */
   const handleSaveEdit = async () => {
+    if (!hasEditChanges) return;
     if (!editName.trim() || !editingVenture) {
       Alert.alert('Required', 'Please enter a venture name.');
       return;
@@ -792,9 +808,9 @@ export const VentureLabVenturesScreen = () => {
             </Text>
           </View>
 
-          {/* Single Orange Accent Button matching Web */}
+          {/* Single Orange Accent Button spanning full header width cleanly */}
           <TouchableOpacity
-            style={styles.createBtn}
+            style={[styles.createBtn, styles.headerCreateBtn]}
             onPress={() => {
               setActiveMenuId(null);
               setFormName('');
@@ -1244,42 +1260,44 @@ export const VentureLabVenturesScreen = () => {
               />
             </ScrollView>
 
-            {/* Action Buttons: Delete Venture (Left) and Cancel/Save (Right) */}
-            <View style={[styles.modalActions, { justifyContent: 'space-between', alignItems: 'center' }]}>
-              {editingVenture && editingVenture.myPermission === 'Owner' && (
+            {/* Action Buttons: Cancel/Save cleanly aligned inside modal, Delete Venture in separated Owner row */}
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={() => {
+                  setShowEditModal(false);
+                  setEditingVenture(null);
+                }}
+                disabled={savingEdit}
+              >
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.submitBtn, !canSaveEdit && styles.submitBtnDisabled]}
+                onPress={handleSaveEdit}
+                disabled={!canSaveEdit}
+              >
+                {savingEdit ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.submitBtnText}>Save Changes</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+
+            {editingVenture && editingVenture.myPermission === 'Owner' && (
+              <View style={styles.editModalDangerRow}>
                 <TouchableOpacity
                   style={styles.modalDeleteBtn}
                   onPress={() => handleOpenDelete(editingVenture)}
+                  disabled={savingEdit}
                 >
                   <Trash2 size={14} color="#DC2626" />
                   <Text style={styles.modalDeleteBtnText}>Delete Venture</Text>
                 </TouchableOpacity>
-              )}
-
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <TouchableOpacity
-                  style={styles.cancelBtn}
-                  onPress={() => {
-                    setShowEditModal(false);
-                    setEditingVenture(null);
-                  }}
-                >
-                  <Text style={styles.cancelBtnText}>Cancel</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.submitBtn, savingEdit && { opacity: 0.7 }]}
-                  onPress={handleSaveEdit}
-                  disabled={savingEdit}
-                >
-                  {savingEdit ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.submitBtnText}>Save Changes</Text>
-                  )}
-                </TouchableOpacity>
               </View>
-            </View>
+            )}
           </View>
         </View>
       </Modal>
@@ -1700,7 +1718,11 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 16,
     borderRadius: 10,
-    alignSelf: 'flex-start',
+    alignSelf: 'center',
+  },
+  headerCreateBtn: {
+    alignSelf: 'stretch',
+    paddingVertical: 11,
   },
   createBtnText: {
     color: '#FFFFFF',
@@ -2134,6 +2156,7 @@ const styles = StyleSheet.create({
     padding: 20,
     width: '100%',
     maxWidth: 420,
+    maxHeight: '88%',
   },
   modalHeader: {
     flexDirection: 'row',
@@ -2231,10 +2254,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  submitBtnDisabled: {
+    opacity: 0.45,
+  },
   submitBtnText: {
     fontSize: 13,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  editModalDangerRow: {
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    alignItems: 'flex-start',
   },
   modalDeleteBtn: {
     flexDirection: 'row',

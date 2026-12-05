@@ -41,9 +41,25 @@ import {
   HelpCircle
 } from 'lucide-react-native';
 
+const computeInitials = (rawName?: string | null, fallback = 'SN'): string => {
+  const clean = (rawName || '')
+    .trim()
+    .replace(/^(dr|mr|ms|mrs|prof)\.?\s+/i, '')
+    .replace(/[._-]+/g, ' ');
+  if (!clean) return fallback;
+  const letters = clean
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((part) => part[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+  return letters || fallback;
+};
+
 export const CustomDrawerContent = (props: DrawerContentComponentProps & { isIncomplete?: boolean; hideJobs?: boolean; hasActivePlan?: boolean | null }) => {
   const insets = useSafeAreaInsets();
-  const { userFullName, role, logout } = useAuth();
+  const { userFullName, userName, role, logout } = useAuth();
   const { checkingLms, showUpgradeModal, setShowUpgradeModal, handleOpenLmsStudio } = useLmsAccess();
 
   const [studentPlanActive, setStudentPlanActive] = useState<boolean | null>(props.hasActivePlan ?? null);
@@ -84,12 +100,21 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
           if (isMounted) setDisplayName(name);
           return;
         }
+        const storedHandle =
+          userName ||
+          (await AsyncStorage.getItem('userName')) ||
+          (await AsyncStorage.getItem('userEmail')) ||
+          '';
+        if (storedHandle) {
+          if (isMounted) setDisplayName(storedHandle.split('@')[0]);
+          return;
+        }
       }
       if (isMounted) setDisplayName(userFullName && userFullName !== 'Test User' ? userFullName : '');
     };
     resolveDisplayName();
     return () => { isMounted = false; };
-  }, [userFullName]);
+  }, [userFullName, userName]);
 
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
@@ -178,7 +203,7 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
           {isEntrepreneurDrawer ? (
             <View style={[styles.avatar, { backgroundColor: '#EEF2FF', borderColor: '#C7D2FE', borderWidth: 2 }]}>
               <Text style={{ fontSize: 22, fontWeight: '900', color: '#4F46E5' }}>
-                {role === 'Entrepreneur' ? 'AM' : (displayName ? displayName.slice(0, 2).toUpperCase() : 'SN')}
+                {computeInitials(displayName, 'F')}
               </Text>
             </View>
           ) : (
@@ -188,7 +213,7 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
           )}
           <View style={styles.profileInfo}>
             <Text style={styles.name} numberOfLines={1}>
-              {role === 'Entrepreneur' ? (displayName || 'Arjun Mehta') : (displayName || (userFullName && userFullName !== 'Test User' ? userFullName : '') || 'User')}
+              {displayName || (userFullName && userFullName !== 'Test User' ? userFullName : '') || (role === 'Entrepreneur' ? 'Founder' : 'User')}
             </Text>
             <View style={[
               styles.roleBadge,
