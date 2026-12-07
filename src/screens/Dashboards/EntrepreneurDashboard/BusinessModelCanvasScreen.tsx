@@ -8,6 +8,7 @@ import {
   TextInput,
   Modal,
   ActivityIndicator,
+  AppState,
   Clipboard,
   Share,
   Platform,
@@ -24,6 +25,8 @@ import {
   Download,
   Play,
   ArrowRight,
+  CheckCircle2,
+  Circle,
   History,
   ChevronDown,
   Check,
@@ -31,10 +34,12 @@ import {
   FlaskConical,
   BadgeCheck,
   Eye,
+  PlayCircle,
   RotateCcw,
   Plus,
   Pencil,
   Trash2,
+  Unlink,
   X,
   Users,
   Gift,
@@ -60,6 +65,8 @@ import {
 } from '../../../components/venturelab/shared/VentureBanners';
 import {
   canvasService,
+  type BMCBlockProgress,
+  type BlockStatus,
   type CanvasNote,
   type CanvasNoteBlocks,
   type CanvasVersionSummary,
@@ -404,6 +411,10 @@ export const BusinessModelCanvasScreen = () => {
   const [exportFormat, setExportFormat] = useState<'text' | 'pdf'>('text');
   const [exportingFile, setExportingFile] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [progressModal, setProgressModal] = useState<{
+    blockName: string;
+    progress: BMCBlockProgress;
+  } | null>(null);
 
   // Delete Note Confirmation Modal
   const [pendingDelete, setPendingDelete] = useState<{ block: BmcBlockId; note: CanvasNote } | null>(null);
@@ -428,6 +439,16 @@ export const BusinessModelCanvasScreen = () => {
 
   // Calculate shown notes (viewing historical or active live)
   const shownNotes = viewingNotes ?? notes;
+
+  // Linked-milestone progress per block (live canvas only)
+  const progressByBlock = useMemo(() => {
+    const out: Partial<Record<BmcBlockId, BMCBlockProgress>> = {};
+    for (const [blockName, p] of Object.entries(canvasData?.block_progress ?? {})) {
+      const id = bmcBlockIdByName(blockName);
+      if (id) out[id] = p;
+    }
+    return out;
+  }, [canvasData?.block_progress]);
 
   // Counts & Validation Meter
   const counts = useMemo(() => {
@@ -542,6 +563,26 @@ export const BusinessModelCanvasScreen = () => {
       initialize();
     }, [initialize])
   );
+
+  // Refresh live block_progress whenever the app returns to foreground while viewing BMC
+  useEffect(() => {
+    const ventureId = activeVenture?.name;
+    if (!ventureId) return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      canvasService
+        .getActiveCanvas(ventureId)
+        .then((fresh) => {
+          setCanvasData((prev) =>
+            prev && prev.venture === ventureId
+              ? { ...prev, block_progress: fresh.block_progress }
+              : prev
+          );
+        })
+        .catch(() => {});
+    });
+    return () => sub.remove();
+  }, [activeVenture?.name]);
 
   // Switch Venture
   const handleSelectVenture = async (ven: ApiVenture) => {
@@ -1330,6 +1371,15 @@ export const BusinessModelCanvasScreen = () => {
             const validatedCount = blockNotes.filter((n) => !n.is_assumption).length;
             const isAdding = addingBlockId === blockId;
             const IconComponent = meta.icon;
+            const blockProgress = viewingVersion ? undefined : progressByBlock[blockId];
+            const linkedPct = blockProgress ? Math.round(blockProgress.progress_percent) : 0;
+            const blockStatus: BlockStatus | undefined = blockProgress?.block_status;
+            const barColor =
+              blockStatus === 'Completed'
+                ? '#10B981'
+                : blockStatus === 'In Progress'
+                ? '#0F0FBD'
+                : '#94A3B8';
 
             const isRevealed =
               revealCount === null ? true : index < revealCount;
@@ -1360,6 +1410,45 @@ export const BusinessModelCanvasScreen = () => {
                         <Text style={{ color: '#047857' }}> · {validatedCount} ✓</Text>
                       )}
                     </Text>
+
+                    {blockProgress && (
+                      <View
+                        style={[
+                          styles.blockProgressPill,
+                          blockStatus === 'Unlinked'
+                            ? styles.blockProgressPillUnlinked
+                            : blockStatus === 'Completed'
+                            ? styles.blockProgressPillDone
+                            : blockStatus === 'In Progress'
+                            ? styles.blockProgressPillProgress
+                            : styles.blockProgressPillPending,
+                        ]}
+                      >
+                        {blockStatus === 'Unlinked' ? (
+                          <Unlink size={10} color="#94A3B8" />
+                        ) : blockStatus === 'Completed' ? (
+                          <CheckCircle2 size={10} color="#065F46" />
+                        ) : blockStatus === 'In Progress' ? (
+                          <PlayCircle size={10} color="#0F0FBD" />
+                        ) : (
+                          <Circle size={10} color="#334155" />
+                        )}
+                        <Text
+                          style={[
+                            styles.blockProgressPillText,
+                            blockStatus === 'Unlinked'
+                              ? { color: '#94A3B8', fontWeight: '600' }
+                              : blockStatus === 'Completed'
+                              ? { color: '#065F46' }
+                              : blockStatus === 'In Progress'
+                              ? { color: '#0F0FBD' }
+                              : { color: '#334155' },
+                          ]}
+                        >
+                          {blockStatus === 'Unlinked' ? 'No milestones linked' : blockStatus}
+                        </Text>
+                      </View>
+                    )}
                   </View>
 
                   {!isCanvasReadOnly && !isAdding && (
@@ -1376,6 +1465,34 @@ export const BusinessModelCanvasScreen = () => {
                     </TouchableOpacity>
                   )}
                 </View>
+
+                {blockProgress &&
+                  blockProgress.total_linked > 0 &&
+                  blockProgress.block_status !== 'Unlinked' && (
+                    <View style={styles.blockProgressWrap}>
+                      <View style={styles.blockProgressTrack}>
+                        <View
+                          style={[
+                            styles.blockProgressFill,
+                            { width: `${linkedPct}%`, backgroundColor: barColor },
+                          ]}
+                        />
+                      </View>
+                      <TouchableOpacity
+                        style={styles.blockProgressTrigger}
+                        onPress={() =>
+                          setProgressModal({ blockName: meta.name, progress: blockProgress })
+                        }
+                        activeOpacity={0.7}
+                      >
+                        <Text style={styles.blockProgressTriggerText}>
+                          {blockProgress.completed_linked}/{blockProgress.total_linked} lever
+                          {blockProgress.total_linked === 1 ? '' : 's'} completed ·{' '}
+                          <Text style={{ color: '#94A3B8' }}>{linkedPct}%</Text>
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
 
                 {/* Block Description */}
                 <Text style={styles.blockDescription}>{meta.description}</Text>
@@ -2011,6 +2128,109 @@ export const BusinessModelCanvasScreen = () => {
         }}
         onCreateNew={() => setShowCreateVenture(true)}
       />
+
+      {/* Linked Milestones Popup matching Web CanvasBlockCell */}
+      <Modal
+        visible={progressModal !== null}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setProgressModal(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <TouchableOpacity
+            style={StyleSheet.absoluteFill}
+            activeOpacity={1}
+            onPress={() => setProgressModal(null)}
+          />
+          {progressModal && (
+            <View style={[styles.exportCard, { maxWidth: 420 }]}>
+              <View style={styles.modalHeader}>
+                <View style={{ flex: 1, marginRight: 10 }}>
+                  <Text style={styles.modalTitle}>
+                    {progressModal.blockName}: linked milestones
+                  </Text>
+                  <Text style={[styles.exportSubtitle, { marginTop: 3 }]}>
+                    This block is completed only when every milestone linked to it is completed.
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => setProgressModal(null)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <X size={20} color="#64748B" />
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
+                {progressModal.progress.milestones.map((m, idx) => {
+                  const tone =
+                    m.status === 'Completed'
+                      ? { bg: '#ECFDF5', border: '#A7F3D0', text: '#065F46' }
+                      : m.status === 'In Progress'
+                      ? { bg: '#EFF6FF', border: '#BFDBFE', text: '#0F0FBD' }
+                      : m.status === 'Blocked'
+                      ? { bg: '#FEF2F2', border: '#FECACA', text: '#B91C1C' }
+                      : { bg: '#F1F5F9', border: '#E2E8F0', text: '#334155' };
+                  return (
+                    <View
+                      key={m.name || `${m.title}-${idx}`}
+                      style={[
+                        styles.linkedMsRow,
+                        idx === progressModal.progress.milestones.length - 1 && {
+                          borderBottomWidth: 0,
+                        },
+                      ]}
+                    >
+                      <View style={styles.linkedMsSeqBadge}>
+                        <Text style={styles.linkedMsSeqText}>{m.sequence || '•'}</Text>
+                      </View>
+                      <Text style={styles.linkedMsTitle} numberOfLines={2}>
+                        {m.title}
+                      </Text>
+                      <View
+                        style={[
+                          styles.linkedMsStatusPill,
+                          { backgroundColor: tone.bg, borderColor: tone.border },
+                        ]}
+                      >
+                        <Text style={[styles.linkedMsStatusText, { color: tone.text }]}>
+                          {m.status}
+                        </Text>
+                      </View>
+                      <Text style={styles.linkedMsPctText}>
+                        {Math.round(m.completion_percent)}%
+                      </Text>
+                    </View>
+                  );
+                })}
+              </ScrollView>
+
+              <View style={{ marginTop: 14 }}>
+                <TouchableOpacity
+                  style={styles.openExecutionHubBtn}
+                  onPress={() => {
+                    const ventureId = activeVenture?.name;
+                    setProgressModal(null);
+                    const parent = navigation.getParent?.();
+                    if (parent) {
+                      parent.navigate('ModuleTabs', {
+                        screen: 'Execution',
+                        params: ventureId ? { ventureId } : undefined,
+                      });
+                    } else {
+                      navigation.navigate('Execution', ventureId ? { ventureId } : undefined);
+                    }
+                  }}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.openExecutionHubBtnText}>Open in Execution Hub</Text>
+                  <ArrowRight size={15} color="#FFFFFF" />
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+        </View>
+      </Modal>
 
       <QuickCreateVentureModal
         visible={showCreateVenture}
@@ -3024,6 +3244,120 @@ const styles = StyleSheet.create({
   },
   exportPrimaryBtnText: {
     fontSize: 12.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  blockProgressPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 4,
+    borderRadius: 99,
+    borderWidth: 1,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    marginTop: 5,
+  },
+  blockProgressPillUnlinked: {
+    backgroundColor: '#F8FAFC',
+    borderColor: '#E2E8F0',
+  },
+  blockProgressPillDone: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
+  },
+  blockProgressPillProgress: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#BFDBFE',
+  },
+  blockProgressPillPending: {
+    backgroundColor: '#F1F5F9',
+    borderColor: '#E2E8F0',
+  },
+  blockProgressPillText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  blockProgressWrap: {
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  blockProgressTrack: {
+    height: 6,
+    borderRadius: 99,
+    backgroundColor: '#F1F5F9',
+    overflow: 'hidden',
+  },
+  blockProgressFill: {
+    height: '100%',
+    borderRadius: 99,
+  },
+  blockProgressTrigger: {
+    paddingVertical: 5,
+    alignSelf: 'flex-start',
+  },
+  blockProgressTriggerText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#475569',
+    textDecorationLine: 'underline',
+  },
+  linkedMsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  linkedMsSeqBadge: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  linkedMsSeqText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#334155',
+  },
+  linkedMsTitle: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  linkedMsStatusPill: {
+    borderRadius: 99,
+    borderWidth: 1,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  linkedMsStatusText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  linkedMsPctText: {
+    width: 36,
+    textAlign: 'right',
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  openExecutionHubBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#0F0FBD',
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+  },
+  openExecutionHubBtnText: {
+    fontSize: 13.5,
     fontWeight: '700',
     color: '#FFFFFF',
   },

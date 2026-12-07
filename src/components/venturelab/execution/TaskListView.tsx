@@ -29,7 +29,8 @@ import {
   type VentureMilestone,
   type VentureTask,
 } from '@/api/execution.services';
-import { dueInfo, PRIORITY_TONE, STATUS_TONE } from './executionHelpers';
+import { dueInfo, PRIORITY_TONE, STATUS_TONE, type TaskGate } from './executionHelpers';
+import { GateBadge } from './GateBadge';
 
 type TypeFilter = '' | 'template' | 'custom';
 type ActiveDropdown = 'milestone' | 'status' | 'priority' | 'type' | null;
@@ -52,6 +53,7 @@ export const TaskListView = ({
   onOpen,
   onMove,
   onAdd,
+  gateOf,
   readOnly = false,
   assigneeLabels,
 }: {
@@ -63,6 +65,7 @@ export const TaskListView = ({
   onOpen: (t: VentureTask) => void;
   onMove: (t: VentureTask) => void;
   onAdd: (s: TaskStatus) => void;
+  gateOf?: (t: VentureTask) => TaskGate;
   readOnly?: boolean;
   assigneeLabels?: Record<string, string>;
 }) => {
@@ -384,6 +387,8 @@ export const TaskListView = ({
                         <Text style={styles.templateBadgeText}>Template</Text>
                       </View>
                     )}
+
+                    <GateBadge t={t} gate={gateOf?.(t)} />
 
                     {ms && (
                       <View style={styles.msChip}>

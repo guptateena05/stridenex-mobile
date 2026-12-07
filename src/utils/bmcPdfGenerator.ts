@@ -347,6 +347,17 @@ export function generateBmcPdfBase64(options: GenerateBmcPdfOptions): string {
   ops.push(`(${encodePdfText(footerText)}) Tj`);
   ops.push('ET');
 
+  // Faint diagonal brand watermark (5% opacity centered across A4 landscape page)
+  ops.push('q');
+  ops.push('/GSwm gs');
+  ops.push('BT');
+  ops.push('/F2 110 Tf');
+  ops.push(pdfRgbFill(15, 15, 189));
+  ops.push('0.866 0.500 -0.500 0.866 235 155 Tm');
+  ops.push('(StrideNex) Tj');
+  ops.push('ET');
+  ops.push('Q');
+
   const contentStream = ops.join('\n');
 
   // Assemble PDF 1.4 objects with exact byte offsets
@@ -356,7 +367,7 @@ export function generateBmcPdfBase64(options: GenerateBmcPdfOptions): string {
     // 2: Pages
     '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
     // 3: Page (A4 Landscape 842 x 595)
-    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R >> >> /Contents 7 0 R >>\nendobj\n`,
+    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R >> /ExtGState << /GSwm << /Type /ExtGState /ca 0.05 /CA 0.05 >> >> >> /Contents 7 0 R >>\nendobj\n`,
     // 4: Helvetica Regular
     '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n',
     // 5: Helvetica Bold

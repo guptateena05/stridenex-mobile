@@ -18,6 +18,7 @@ import {
   CheckSquare,
   ChevronDown,
   Flag,
+  Hourglass,
   Lock,
   Minus,
   Pencil,
@@ -31,6 +32,7 @@ import {
   MILESTONE_STATUSES,
   TASK_PRIORITIES,
   TASK_STATUSES,
+  type DependencyInput,
   type MilestoneStatus,
   type NewTaskPayload,
   type TaskPatch,
@@ -41,6 +43,10 @@ import {
   type VentureTaskChecklist,
 } from '@/api/execution.services';
 import type { AssignableMember } from '@/api/team.services';
+import {
+  BMC_BACKEND_BLOCKS,
+  bmcBlockIdByName,
+} from '@/components/venturelab/shared/bmcConstants';
 import type { AssigneeOption } from '@/components/venturelab/shared/ventureProgress';
 import { useToast } from '@/context/ToastContext';
 import {
@@ -52,7 +58,9 @@ import {
   PRIORITY_TONE,
   STATUS_TONE,
   toIsoYmd,
+  type TaskGate,
 } from './executionHelpers';
+import { PrerequisitesField } from './PrerequisitesField';
 
 /* ========================================================================== */
 /* 1. Milestone Form Modal (Create / Edit)                                    */
@@ -63,18 +71,22 @@ export interface MilestoneFormValues {
   target_date: string;
   status?: MilestoneStatus;
   completion_percent?: number;
+  /** Backend block names. */
+  linked_bmc_blocks?: string[];
 }
 
 export const MilestoneFormModal = ({
   open,
   milestone,
   nextSequence,
+  taskCount = 0,
   onClose,
   onSubmit,
 }: {
   open: boolean;
   milestone?: VentureMilestone;
   nextSequence: number;
+  taskCount?: number;
   onClose: () => void;
   onSubmit: (v: MilestoneFormValues) => Promise<void>;
 }) => {
@@ -82,7 +94,8 @@ export const MilestoneFormModal = ({
   const [title, setTitle] = useState(milestone?.title ?? '');
   const [date, setDate] = useState(milestone?.target_date?.slice(0, 10) ?? '');
   const [status, setStatus] = useState<MilestoneStatus>(milestone?.status ?? 'Pending');
-  const [pct, setPct] = useState(milestone?.completion_percent ?? 0);
+  const [pct, setPct] = useState(Math.round(milestone?.completion_percent ?? 0));
+  const [blocks, setBlocks] = useState<string[]>(milestone?.linked_bmc_blocks ?? []);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -92,11 +105,23 @@ export const MilestoneFormModal = ({
       setTitle(milestone?.title ?? '');
       setDate(milestone?.target_date?.slice(0, 10) ?? '');
       setStatus(milestone?.status ?? 'Pending');
-      setPct(milestone?.completion_percent ?? 0);
+      setPct(Math.round(milestone?.completion_percent ?? 0));
+      setBlocks(milestone?.linked_bmc_blocks ?? []);
       setError(null);
       setBusy(false);
     }
   }, [open, milestone]);
+
+  const selectedBlockIds = new Set<string>(
+    blocks.map((b) => bmcBlockIdByName(b) ?? b)
+  );
+  const toggleBlock = (name: string, id: string) => {
+    setBlocks(
+      selectedBlockIds.has(id)
+        ? blocks.filter((b) => bmcBlockIdByName(b) !== id)
+        : [...blocks, name]
+    );
+  };
 
   const handleSave = async () => {
     if (!title.trim()) {
@@ -116,9 +141,10 @@ export const MilestoneFormModal = ({
               title: title.trim(),
               target_date: date,
               status,
-              completion_percent: status === 'Completed' ? 100 : pct,
+              ...(taskCount > 0 ? {} : { completion_percent: status === 'Completed' ? 100 : pct }),
+              linked_bmc_blocks: blocks,
             }
-          : { title: title.trim(), target_date: date }
+          : { title: title.trim(), target_date: date, linked_bmc_blocks: blocks }
       );
     } catch (err) {
       setError(errMsg(err));
@@ -178,6 +204,37 @@ export const MilestoneFormModal = ({
               </Text>
             </TouchableOpacity>
 
+            <Text style={styles.label}>Linked BMC Blocks</Text>
+            <Text style={styles.blockPickerHint}>
+              A block counts as completed only when every milestone linked to it is completed.
+            </Text>
+            <View style={styles.blockPickerWrap}>
+              {BMC_BACKEND_BLOCKS.map(({ id, name }) => {
+                const checked = selectedBlockIds.has(id);
+                return (
+                  <TouchableOpacity
+                    key={id}
+                    style={[
+                      styles.blockChip,
+                      checked ? styles.blockChipActive : styles.blockChipIdle,
+                    ]}
+                    onPress={() => toggleBlock(name, id)}
+                    activeOpacity={0.75}
+                  >
+                    {checked && <Check size={12} color="#FFFFFF" />}
+                    <Text
+                      style={[
+                        styles.blockChipText,
+                        checked && styles.blockChipTextActive,
+                      ]}
+                    >
+                      {name}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
             {editing && (
               <>
                 <Text style={styles.label}>Status</Text>
@@ -214,58 +271,72 @@ export const MilestoneFormModal = ({
                   })}
                 </View>
 
-                <View style={styles.progressHeaderRow}>
-                  <Text style={styles.label}>Progress</Text>
-                  <Text style={styles.progressPctLabel}>{displayPct}%</Text>
-                </View>
-                <View style={styles.progressStepperRow}>
-                  <TouchableOpacity
-                    style={[
-                      styles.stepBtn,
-                      (status === 'Completed' || displayPct <= 0) && { opacity: 0.4 },
-                    ]}
-                    disabled={status === 'Completed' || displayPct <= 0}
-                    onPress={() => setPct((v) => Math.max(0, v - 5))}
-                  >
-                    <Minus size={16} color="#0F172A" />
-                  </TouchableOpacity>
-                  <View style={styles.progressBarTrack}>
-                    <View style={[styles.progressBarFill, { width: `${displayPct}%` }]} />
+                {taskCount > 0 ? (
+                  <View style={styles.pctFromTasksBox}>
+                    <Text style={styles.pctFromTasksText}>
+                      Progress{' '}
+                      <Text style={{ fontWeight: '800', color: '#0F172A' }}>
+                        {Math.round(milestone!.completion_percent)}%
+                      </Text>{' '}
+                      is worked out from its {taskCount} task{taskCount === 1 ? '' : 's'}.
+                    </Text>
                   </View>
-                  <TouchableOpacity
-                    style={[
-                      styles.stepBtn,
-                      (status === 'Completed' || displayPct >= 100) && { opacity: 0.4 },
-                    ]}
-                    disabled={status === 'Completed' || displayPct >= 100}
-                    onPress={() => setPct((v) => Math.min(100, v + 5))}
-                  >
-                    <Plus size={16} color="#0F172A" />
-                  </TouchableOpacity>
-                </View>
-                <View style={styles.presetPctRow}>
-                  {[0, 25, 50, 75, 100].map((v) => (
-                    <TouchableOpacity
-                      key={v}
-                      disabled={status === 'Completed'}
-                      style={[
-                        styles.presetPctChip,
-                        displayPct === v && styles.presetPctChipActive,
-                        status === 'Completed' && { opacity: 0.5 },
-                      ]}
-                      onPress={() => setPct(v)}
-                    >
-                      <Text
+                ) : (
+                  <>
+                    <View style={styles.progressHeaderRow}>
+                      <Text style={styles.label}>Progress</Text>
+                      <Text style={styles.progressPctLabel}>{displayPct}%</Text>
+                    </View>
+                    <View style={styles.progressStepperRow}>
+                      <TouchableOpacity
                         style={[
-                          styles.presetPctText,
-                          displayPct === v && styles.presetPctTextActive,
+                          styles.stepBtn,
+                          (status === 'Completed' || displayPct <= 0) && { opacity: 0.4 },
                         ]}
+                        disabled={status === 'Completed' || displayPct <= 0}
+                        onPress={() => setPct((v) => Math.max(0, v - 5))}
                       >
-                        {v}%
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
+                        <Minus size={16} color="#0F172A" />
+                      </TouchableOpacity>
+                      <View style={styles.progressBarTrack}>
+                        <View style={[styles.progressBarFill, { width: `${displayPct}%` }]} />
+                      </View>
+                      <TouchableOpacity
+                        style={[
+                          styles.stepBtn,
+                          (status === 'Completed' || displayPct >= 100) && { opacity: 0.4 },
+                        ]}
+                        disabled={status === 'Completed' || displayPct >= 100}
+                        onPress={() => setPct((v) => Math.min(100, v + 5))}
+                      >
+                        <Plus size={16} color="#0F172A" />
+                      </TouchableOpacity>
+                    </View>
+                    <View style={styles.presetPctRow}>
+                      {[0, 25, 50, 75, 100].map((v) => (
+                        <TouchableOpacity
+                          key={v}
+                          disabled={status === 'Completed'}
+                          style={[
+                            styles.presetPctChip,
+                            displayPct === v && styles.presetPctChipActive,
+                            status === 'Completed' && { opacity: 0.5 },
+                          ]}
+                          onPress={() => setPct(v)}
+                        >
+                          <Text
+                            style={[
+                              styles.presetPctText,
+                              displayPct === v && styles.presetPctTextActive,
+                            ]}
+                          >
+                            {v}%
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </>
+                )}
               </>
             )}
 
@@ -318,6 +389,7 @@ export const TaskFormModal = ({
   open,
   milestones,
   assignable = [],
+  allTasks = [],
   defaultMilestone,
   defaultStatus,
   onClose,
@@ -326,6 +398,7 @@ export const TaskFormModal = ({
   open: boolean;
   milestones: VentureMilestone[];
   assignable?: AssignableMember[];
+  allTasks?: VentureTask[];
   defaultMilestone?: string | null;
   defaultStatus?: TaskStatus;
   onClose: () => void;
@@ -345,6 +418,7 @@ export const TaskFormModal = ({
   const [due, setDue] = useState('');
   const [description, setDescription] = useState('');
   const [items, setItems] = useState<string[]>([]);
+  const [deps, setDeps] = useState<string[]>([]);
   const [draft, setDraft] = useState('');
   const [milestoneDropdownOpen, setMilestoneDropdownOpen] = useState(false);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
@@ -367,6 +441,7 @@ export const TaskFormModal = ({
       setDue('');
       setDescription('');
       setItems([]);
+      setDeps([]);
       setDraft('');
       setMilestoneDropdownOpen(false);
       setError(null);
@@ -404,6 +479,12 @@ export const TaskFormModal = ({
         description: description.trim() || null,
         checklist: pending.length
           ? pending.map((checklist_item) => ({ checklist_item, is_completed: 0 }))
+          : undefined,
+        dependencies: deps.length
+          ? deps.map((depends_on_task) => ({
+              depends_on_task,
+              dependency_type: 'Finish to Start' as const,
+            }))
           : undefined,
       });
     } catch (err) {
@@ -643,6 +724,18 @@ export const TaskFormModal = ({
               })}
             </View>
 
+            {allTasks.length > 0 && (
+              <PrerequisitesField
+                compact
+                deps={deps.map((depends_on_task) => ({ depends_on_task }))}
+                allTasks={allTasks}
+                milestones={milestones}
+                onAdd={(t) => setDeps((xs) => [...xs, t])}
+                onRemove={(t) => setDeps((xs) => xs.filter((x) => x !== t))}
+                busy={busy}
+              />
+            )}
+
             <Text style={styles.label}>Description (optional)</Text>
             <TextInput
               style={[styles.input, styles.textArea]}
@@ -870,6 +963,10 @@ export const TaskDetailModal = ({
   task,
   milestone,
   assignees = [],
+  allTasks = [],
+  milestones = [],
+  gate,
+  onOpenTask,
   readOnly = false,
   onClose,
   actions,
@@ -877,6 +974,10 @@ export const TaskDetailModal = ({
   task: VentureTask;
   milestone?: VentureMilestone;
   assignees?: AssigneeOption[];
+  allTasks?: VentureTask[];
+  milestones?: VentureMilestone[];
+  gate?: TaskGate;
+  onOpenTask?: (name: string) => void;
   readOnly?: boolean;
   onClose: () => void;
   actions: TaskDetailActions;
@@ -892,12 +993,14 @@ export const TaskDetailModal = ({
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [assigneeOpen, setAssigneeOpen] = useState(false);
   const [assigneeBusy, setAssigneeBusy] = useState(false);
+  const [depsBusy, setDepsBusy] = useState(false);
 
   useEffect(() => {
     setTitle(task.title);
     setDesc(task.description ?? '');
     setAssigneeOpen(false);
     setAssigneeBusy(false);
+    setDepsBusy(false);
   }, [task.name, task.title, task.description]);
 
   const done = task.checklist.filter((c) => c.is_completed).length;
@@ -931,6 +1034,27 @@ export const TaskDetailModal = ({
 
   const update = (patch: TaskPatch, what: string) =>
     actions.onUpdate(patch).catch((e) => showToast(`Couldn’t update the ${what}: ${errMsg(e)}`, 'error'));
+
+  const setStatus = (status: TaskStatus) =>
+    actions.onUpdate({ status }).catch((e) => showToast(errMsg(e), 'error'));
+
+  const currentDeps = (): DependencyInput[] =>
+    task.dependencies.map((d) => ({
+      depends_on_task: d.depends_on_task,
+      ...(d.dependency_type ? { dependency_type: d.dependency_type } : {}),
+    }));
+
+  const saveDeps = async (next: DependencyInput[]) => {
+    if (readOnly || depsBusy) return;
+    setDepsBusy(true);
+    try {
+      await actions.onUpdate({ dependencies: next });
+    } catch (e) {
+      showToast(errMsg(e), 'error');
+    } finally {
+      setDepsBusy(false);
+    }
+  };
 
   const saveTitle = () => {
     const clean = title.trim();
@@ -1051,7 +1175,7 @@ export const TaskDetailModal = ({
                         active && { backgroundColor: '#EEF2FF', borderColor: '#0F0FBD' },
                         readOnly && !active && { opacity: 0.55 },
                       ]}
-                      onPress={() => !readOnly && s !== task.status && update({ status: s }, 'status')}
+                      onPress={() => !readOnly && s !== task.status && setStatus(s)}
                     >
                       <View style={[styles.statusDotSmall, { backgroundColor: STATUS_TONE[s].dot }]} />
                       <Text
@@ -1067,6 +1191,25 @@ export const TaskDetailModal = ({
                 })}
               </View>
             </ScrollView>
+            {task.status !== 'Done' && gate && (gate.blockers.length > 0 || gate.openSubtasks > 0) && (
+              <View style={styles.gateHintRow}>
+                {gate.blockers.length > 0 ? (
+                  <Lock size={12} color="#92400E" style={{ marginTop: 2 }} />
+                ) : (
+                  <Hourglass size={12} color="#92400E" style={{ marginTop: 2 }} />
+                )}
+                <Text style={styles.gateHintText}>
+                  Can’t be Done yet:
+                  {gate.blockers.length > 0
+                    ? ` ${gate.blockers.length} prerequisite${gate.blockers.length === 1 ? '' : 's'} open`
+                    : ''}
+                  {gate.blockers.length > 0 && gate.openSubtasks > 0 ? ' ·' : ''}
+                  {gate.openSubtasks > 0
+                    ? ` ${gate.openSubtasks} subtask${gate.openSubtasks === 1 ? '' : 's'} left`
+                    : ''}
+                </Text>
+              </View>
+            )}
 
             {/* Assignee */}
             <Text style={[styles.sectionLabel, { marginTop: 16 }]}>ASSIGNEE</Text>
@@ -1206,6 +1349,26 @@ export const TaskDetailModal = ({
                 );
               })}
             </View>
+
+            {/* Prerequisites */}
+            <PrerequisitesField
+              self={task.name}
+              deps={task.dependencies}
+              allTasks={allTasks}
+              milestones={milestones}
+              onAdd={(name) =>
+                void saveDeps([
+                  ...currentDeps(),
+                  { depends_on_task: name, dependency_type: 'Finish to Start' },
+                ])
+              }
+              onRemove={(name) =>
+                void saveDeps(currentDeps().filter((d) => d.depends_on_task !== name))
+              }
+              onOpen={onOpenTask}
+              readOnly={readOnly}
+              busy={depsBusy}
+            />
 
             {/* Description */}
             <Text style={[styles.sectionLabel, { marginTop: 18 }]}>DESCRIPTION</Text>
@@ -2170,5 +2333,70 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#64748B',
     fontWeight: '500',
+  },
+  blockPickerHint: {
+    fontSize: 11.5,
+    color: '#64748B',
+    marginTop: 2,
+    marginBottom: 8,
+  },
+  blockPickerWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  blockChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: 99,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  blockChipIdle: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#E2E8F0',
+  },
+  blockChipActive: {
+    backgroundColor: '#7C3AED',
+    borderColor: '#7C3AED',
+  },
+  blockChipText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  blockChipTextActive: {
+    color: '#FFFFFF',
+  },
+  pctFromTasksBox: {
+    marginTop: 12,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  pctFromTasksText: {
+    fontSize: 12,
+    color: '#475569',
+  },
+  gateHintRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    marginTop: 8,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  gateHintText: {
+    flex: 1,
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#92400E',
   },
 });

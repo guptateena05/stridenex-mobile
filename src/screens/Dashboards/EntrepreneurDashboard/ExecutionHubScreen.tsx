@@ -14,8 +14,8 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import {
   AlertTriangle,
+  ArrowRight,
   ArrowRightLeft,
-  Building2,
   CalendarDays,
   Check,
   CheckCircle2,
@@ -25,6 +25,8 @@ import {
   Flag,
   Inbox,
   Layers,
+  LayoutGrid,
+  Link2,
   List,
   ListChecks,
   ListPlus,
@@ -68,8 +70,10 @@ import {
   percentForMilestoneStatus,
   PRIORITY_TONE,
   STATUS_TONE,
+  taskGate,
+  type TaskGate,
 } from '@/components/venturelab/execution/executionHelpers';
-import { ArchetypePickerView } from '@/components/venturelab/execution/ArchetypePickerView';
+import { GateBadge } from '@/components/venturelab/execution/GateBadge';
 import { TaskListView } from '@/components/venturelab/execution/TaskListView';
 import {
   DeleteMilestoneModal,
@@ -81,7 +85,10 @@ import {
   type MilestoneFormValues,
   type TaskFormValues,
 } from '@/components/venturelab/execution/ExecutionModals';
-import { useVentureArchetypes } from '@/components/venturelab/shared/useVentureArchetypes';
+import {
+  bmcShortName,
+  BUSINESS_LEVERS,
+} from '@/components/venturelab/shared/bmcConstants';
 import {
   PendingInvitesBanner,
   ReadOnlyAccessBanner,
@@ -140,17 +147,11 @@ export const ExecutionHubScreen = () => {
   const [error, setError] = useState<string | null>(null);
   const [milestones, setMilestones] = useState<VentureMilestone[]>([]);
   const [tasks, setTasks] = useState<VentureTask[]>([]);
-  const [choice, setChoice] = useState<string | null>(null);
 
   const effectivePerm: VenturePermission =
     currentPermission ?? toPermission(activeVenture?.my_permission) ?? 'Owner';
   const canEdit = effectivePerm !== 'Viewer';
   const isReadOnly = !canEdit;
-
-  // Solution types are needed straight away when the venture has no roadmap yet.
-  const archetypes = useVentureArchetypes({
-    auto: !loading && !error && !!activeVenture && milestones.length === 0 && canEdit,
-  });
 
   // UI state matching Web ExecutionView
   const [filter, setFilter] = useState<string | null>(null);
@@ -327,7 +328,6 @@ export const ExecutionHubScreen = () => {
     setFilter(null);
     setAssigneeFilter('');
     setOpenTaskId(null);
-    setChoice(null);
     setPickerOpen(false);
     setMilestoneForm(null);
     setTaskForm(null);
@@ -340,23 +340,12 @@ export const ExecutionHubScreen = () => {
     await loadExecutionForVenture(ven.name);
   };
 
-  // The student's pick, else the archetype already saved on the venture.
-  const savedArchetype = archetypes.list.some((a) => a.name === activeVenture?.archetype)
-    ? activeVenture?.archetype ?? null
-    : null;
-  const selectedArchetype = choice ?? savedArchetype;
-
-  const openPicker = () => {
-    archetypes.ensureLoaded();
-    setPickerOpen(true);
-  };
-
-  // API 2: Start Execution Process (backend auto-picks template from sector + archetype)
+  // API 2: Start Execution Process (standard 6-business-lever template linked to BMC blocks)
   const startExecution = async () => {
-    if (!selectedArchetype || applyBusy || !activeVenture) return;
+    if (applyBusy || !activeVenture) return;
     setApplyBusy(true);
     try {
-      const res = await executionService.applyRoadmapTemplate(activeVenture.name, selectedArchetype);
+      const res = await executionService.applyRoadmapTemplate(activeVenture.name);
       const [msList, tasksRes] = await Promise.all([
         executionService.getMilestones(activeVenture.name),
         executionService.getTasks({ venture: activeVenture.name }),
@@ -368,25 +357,13 @@ export const ExecutionHubScreen = () => {
       const totalMilestones = res.total_milestones || msList.length;
       const totalTasks = res.total_tasks || tasksRes.tasks.filter((t) => !t.is_custom).length;
       showToast(
-        `Roadmap ready: ${res.template || 'your roadmap'} (${totalMilestones} milestones, ${totalTasks} tasks)`,
+        `6-lever roadmap ready: ${totalMilestones} milestones, ${totalTasks} tasks`,
         'success'
       );
       setPickerOpen(false);
       setFilter(null);
-      // Pick up the venture's saved archetype and active template via get_venture_details
-      getVentureDetails(activeVenture.name)
-        .then((details) => {
-          if (!details || !details.name) return;
-          if (activeVentureIdRef.current === details.name) {
-            setActiveVenture((prev) => (prev ? { ...prev, ...details } : details));
-          }
-          setVentures((prev) =>
-            prev.map((v) => (v.name === details.name ? { ...v, ...details } : v))
-          );
-        })
-        .catch(() => {});
+      syncStage(activeVenture.name);
     } catch (e) {
-      // Keep selection so the student can retry
       showToast(`Couldn’t start the execution process: ${errMsg(e)}`, 'error');
     } finally {
       setApplyBusy(false);
@@ -407,7 +384,11 @@ export const ExecutionHubScreen = () => {
         title: v.title.trim(),
         target_date: v.target_date,
         sequence,
+        ...(v.linked_bmc_blocks ? { linked_bmc_blocks: v.linked_bmc_blocks } : {}),
       });
+      if (created.name && v.linked_bmc_blocks && !created.linked_bmc_blocks) {
+        created.linked_bmc_blocks = v.linked_bmc_blocks;
+      }
       if (created.name) {
         setMilestones((prev) =>
           [...prev, created].sort((a, b) => a.sequence - b.sequence)
@@ -423,11 +404,21 @@ export const ExecutionHubScreen = () => {
 
   const handleUpdateMilestone = async (
     m: VentureMilestone,
-    patch: { title?: string; target_date?: string; status?: MilestoneStatus; completion_percent?: number }
+    patch: {
+      title?: string;
+      target_date?: string;
+      status?: MilestoneStatus;
+      completion_percent?: number;
+      linked_bmc_blocks?: string[];
+    }
   ) => {
     if (!canEdit) return;
     const body = { ...patch };
-    if (patch.status && patch.completion_percent === undefined) {
+    const hasTasks = tasks.some((t) => t.milestone === m.name) || (m.total_tasks ?? 0) > 0;
+    if (hasTasks) {
+      // Backend derives progress % from tasks when tasks exist.
+      delete body.completion_percent;
+    } else if (patch.status && patch.completion_percent === undefined) {
       const pct = percentForMilestoneStatus(patch.status, m.completion_percent);
       if (pct !== undefined) body.completion_percent = pct;
     }
@@ -438,7 +429,13 @@ export const ExecutionHubScreen = () => {
     put(body);
     try {
       const saved = await executionService.updateMilestone({ name: m.name, ...body });
-      if (saved) put(saved);
+      if (saved) {
+        put({
+          ...saved,
+          linked_bmc_blocks:
+            saved.linked_bmc_blocks ?? body.linked_bmc_blocks ?? m.linked_bmc_blocks,
+        });
+      }
       syncStage(m.venture);
     } catch (e) {
       put(m);
@@ -454,7 +451,8 @@ export const ExecutionHubScreen = () => {
           'success'
         )
       )
-      .catch((e) => showToast(`Couldn’t update the milestone: ${errMsg(e)}`, 'error'));
+      // Surface exact backend guard messages (e.g. incomplete tasks).
+      .catch((e) => showToast(errMsg(e), 'error'));
   };
 
   // API 6: Delete Milestone
@@ -480,6 +478,20 @@ export const ExecutionHubScreen = () => {
     }
   };
 
+  const afterRevert = (why: string) => {
+    if (activeVenture) {
+      void loadExecutionForVenture(activeVenture.name, true);
+    }
+    syncStage();
+    showToast(why, 'info');
+  };
+
+  const tasksByName = useMemo(() => new Map(tasks.map((t) => [t.name, t])), [tasks]);
+  const gateOf = useCallback(
+    (t: VentureTask): TaskGate => taskGate(t, tasksByName, milestones),
+    [tasksByName, milestones]
+  );
+
   // API 8: Create Task
   const handleCreateTask = async (v: TaskFormValues) => {
     if (!activeVenture || !canEdit) return;
@@ -495,13 +507,21 @@ export const ExecutionHubScreen = () => {
       order_in_column: order,
     };
     const created = await executionService.createTask(payload);
+    let hydrated: VentureTask = created;
     if (created.name) {
       const assignedLabel = created.assigned_to
         ? assigneeOptions.find((a) => a.student === created.assigned_to)?.label ??
           created.assigned_to_name ??
           created.assigned_to
         : null;
-      const hydrated = assignedLabel ? { ...created, assigned_to_name: assignedLabel } : created;
+      hydrated = {
+        ...created,
+        ...(assignedLabel ? { assigned_to_name: assignedLabel } : {}),
+        dependencies:
+          !created.dependencies.length && payload.dependencies?.length
+            ? payload.dependencies.map((d) => ({ ...d }))
+            : created.dependencies,
+      };
       const nextTasks = [...tasks, hydrated];
       setTasks(nextTasks);
       const msId = hydrated.milestone || v.milestone;
@@ -514,46 +534,104 @@ export const ExecutionHubScreen = () => {
       await loadExecutionForVenture(activeVenture.name);
     }
     setTaskForm(null);
-    showToast(`Task “${created.title || v.title}” created`, 'success');
+    if (hydrated.assigned_to) {
+      showAssignmentToast(hydrated, hydrated.assigned_to);
+    } else {
+      showToast(`Task “${created.title || v.title}” created`, 'success');
+    }
   };
 
-  // API 9: Update Task (optimistic with rollback)
+  // API 9: Update Task (optimistic unless completion guard likely refuses, with cascade reload)
   const setTaskRow = (name: string, fn: (t: VentureTask) => VentureTask) =>
     setTasks((prev) => prev.map((t) => (t.name === name ? fn(t) : t)));
 
   const handleUpdateTask = async (task: VentureTask, patch: TaskPatch) => {
     if (!canEdit) return;
     const before = tasks.find((t) => t.name === task.name) ?? task;
-    const optimisticTasks = tasks.map((t) => (t.name === task.name ? { ...t, ...patch } : t));
-    setTasks(optimisticTasks);
-    if ('status' in patch && task.milestone) {
-      setMilestones((ms) => recomputeMilestone(task.milestone, optimisticTasks, ms));
+    const statusChanged = patch.status !== undefined && patch.status !== before.status;
+    const gate = gateOf(before);
+    const likelyRefused =
+      patch.status === 'Done' &&
+      statusChanged &&
+      (gate.blockers.length > 0 || gate.openSubtasks > 0);
+    const milestonesBefore = milestones;
+
+    const local: Partial<VentureTask> = { ...patch, dependencies: undefined };
+    if (patch.dependencies) {
+      local.dependencies = patch.dependencies.map((d) => {
+        const dep = tasksByName.get(d.depends_on_task);
+        return {
+          ...d,
+          depends_on_title: dep?.title,
+          depends_on_status: dep?.status,
+          depends_on_milestone: dep?.milestone ?? undefined,
+        };
+      });
+    } else {
+      delete local.dependencies;
     }
-    try {
-      const saved = await inOrder(task.name, () => executionService.updateTask(task.name, patch));
-      if (saved) {
-        setTaskRow(task.name, (t) => ({
-          ...saved,
-          assigned_to_name: saved.assigned_to ? saved.assigned_to_name ?? t.assigned_to_name : null,
-          checklist: t.checklist,
-        }));
+
+    const applyLocal = () => {
+      const nextTasks = tasks.map((t) => (t.name === task.name ? { ...t, ...local } : t));
+      setTasks(nextTasks);
+      if (statusChanged && before.milestone) {
+        setMilestones((ms) => recomputeMilestone(before.milestone, nextTasks, ms));
       }
-      if ('status' in patch) {
+    };
+
+    if (!likelyRefused) applyLocal();
+    try {
+      const { reverted_dependents, ...saved } = await inOrder(task.name, () =>
+        executionService.updateTask(task.name, patch)
+      );
+      if (likelyRefused) applyLocal();
+      setTaskRow(task.name, (t) => ({
+        ...t,
+        ...saved,
+        assigned_to_name:
+          'assigned_to' in saved
+            ? saved.assigned_to
+              ? saved.assigned_to_name ?? t.assigned_to_name
+              : null
+            : t.assigned_to_name,
+        checklist: t.checklist,
+      }));
+      if (reverted_dependents.length > 0) {
+        const n = reverted_dependents.length;
+        afterRevert(
+          `${n} dependent task${n === 1 ? '' : 's'} moved back to In Progress because “${before.title}” was reopened`
+        );
+      } else if (statusChanged) {
         syncMilestones(task.venture);
         syncStage(task.venture);
       }
+      if (patch.dependencies) {
+        executionService
+          .getTasks({ venture: task.venture })
+          .then(({ tasks: freshTasks }) => {
+            if (activeVentureIdRef.current === task.venture) setTasks(freshTasks);
+          })
+          .catch(() => {});
+      }
     } catch (e) {
-      const rolledBack = tasks.map((t) =>
-        t.name === task.name
-          ? {
-              ...t,
-              ...Object.fromEntries(Object.keys(patch).map((k) => [k, before[k as keyof VentureTask]])),
-            }
-          : t
-      );
-      setTasks(rolledBack);
-      if ('status' in patch && task.milestone) {
-        setMilestones((ms) => recomputeMilestone(task.milestone, rolledBack, ms));
+      if (!likelyRefused) {
+        const rolledBack = tasks.map((t) =>
+          t.name === task.name
+            ? {
+                ...t,
+                ...Object.fromEntries(
+                  Object.keys(local).map((k) => [k, before[k as keyof VentureTask]])
+                ),
+              }
+            : t
+        );
+        setTasks(rolledBack);
+        if (statusChanged && before.milestone) {
+          const oldMs = milestonesBefore.find((m) => m.name === before.milestone);
+          if (oldMs) {
+            setMilestones((ms) => ms.map((m) => (m.name === oldMs.name ? oldMs : m)));
+          }
+        }
       }
       throw e;
     }
@@ -566,6 +644,9 @@ export const ExecutionHubScreen = () => {
       : null;
     await handleUpdateTask(task, { assigned_to: student });
     setTaskRow(task.name, (t) => ({ ...t, assigned_to: student, assigned_to_name: label }));
+    if (student) {
+      showAssignmentToast(task, student);
+    }
   };
 
   const handleMoveTask = (task: VentureTask, nextStatus: TaskStatus) => {
@@ -580,7 +661,7 @@ export const ExecutionHubScreen = () => {
           showToast(`“${task.title}” done ✓`, 'success');
         }
       })
-      .catch((e) => showToast(`Couldn’t move the task: ${errMsg(e)}`, 'error'));
+      .catch((e) => showToast(errMsg(e), 'error'));
   };
 
   // API 10: Delete Task
@@ -605,11 +686,15 @@ export const ExecutionHubScreen = () => {
   const handleAddChecklistItem = async (task: VentureTask, text: string) => {
     const clean = text.trim();
     if (!clean || !activeVenture) return;
+    const wasDone = (tasksByName.get(task.name) ?? task).status === 'Done';
     const rows = await inOrder(task.name, () => executionService.addChecklistItem(task.name, clean));
     if (rows.length > 0) {
       setChecklistRows(task.name, () => rows);
     } else {
       await loadExecutionForVenture(activeVenture.name);
+    }
+    if (wasDone) {
+      afterRevert(`“${task.title}” moved back to In Progress — it has a new open subtask`);
     }
   };
 
@@ -618,6 +703,10 @@ export const ExecutionHubScreen = () => {
     row: VentureTaskChecklist,
     patch: { checklist_item?: string; is_completed?: 0 | 1 }
   ) => {
+    const reopens =
+      patch.is_completed === 0 &&
+      !!row.is_completed &&
+      (tasksByName.get(task.name) ?? task).status === 'Done';
     const put = (next: Partial<VentureTaskChecklist>) =>
       setChecklistRows(task.name, (rows) =>
         rows.map((r) => (r.name === row.name ? { ...r, ...next } : r))
@@ -634,6 +723,9 @@ export const ExecutionHubScreen = () => {
     } catch (e) {
       put({ checklist_item: row.checklist_item, is_completed: row.is_completed });
       throw e;
+    }
+    if (reopens) {
+      afterRevert(`“${task.title}” moved back to In Progress — a subtask was unticked`);
     }
   };
 
@@ -695,6 +787,21 @@ export const ExecutionHubScreen = () => {
     return ids;
   }, [assignableMembers, userEmail, userName]);
 
+  const showAssignmentToast = useCallback(
+    (task: VentureTask, student: string) => {
+      const assignee = assignableMembers.find((member) => member.student === student);
+      const assignedToSelf =
+        myAssigneeIds.has(student) ||
+        (!!userEmail &&
+          assignee?.student_email?.toLowerCase() === userEmail.trim().toLowerCase());
+      showToast(
+        `“${task.title}” assigned to ${assignedToSelf ? 'you' : assignee?.student_name ?? student}`,
+        'success'
+      );
+    },
+    [assignableMembers, myAssigneeIds, userEmail, showToast]
+  );
+
   const hasRoadmap = milestones.length > 0;
   const selectedMilestone = filter ? milestones.find((m) => m.name === filter) ?? null : null;
   const milestoneTasks = useMemo(
@@ -730,6 +837,16 @@ export const ExecutionHubScreen = () => {
     const acc: Record<string, number> = {};
     for (const t of tasks) {
       if (t.milestone) {
+        acc[t.milestone] = (acc[t.milestone] ?? 0) + 1;
+      }
+    }
+    return acc;
+  }, [tasks]);
+
+  const doneCountsByMilestone = useMemo(() => {
+    const acc: Record<string, number> = {};
+    for (const t of tasks) {
+      if (t.milestone && t.status === 'Done') {
         acc[t.milestone] = (acc[t.milestone] ?? 0) + 1;
       }
     }
@@ -891,7 +1008,7 @@ export const ExecutionHubScreen = () => {
                       styles.outlineActionBtn,
                       stats.templateApplied && styles.outlineActionBtnDisabled,
                     ]}
-                    onPress={openPicker}
+                    onPress={() => setPickerOpen(true)}
                     disabled={stats.templateApplied}
                     activeOpacity={0.75}
                   >
@@ -994,7 +1111,8 @@ export const ExecutionHubScreen = () => {
           </Text>
           {stats.activeMilestone ? (
             <Text style={styles.metricSub}>
-              Milestone {stats.activeMilestone.sequence} · {stats.activeMilestone.completion_percent}% done
+              Milestone {stats.activeMilestone.sequence} ·{' '}
+              {Math.round(stats.activeMilestone.completion_percent)}% done
             </Text>
           ) : hasRoadmap ? (
             <Text style={styles.metricSub}>Start a milestone to focus the team</Text>
@@ -1033,7 +1151,7 @@ export const ExecutionHubScreen = () => {
               </Text>
             </View>
           ) : (
-          /* State A: No Roadmap Yet -> Initialize Your Execution Roadmap + Archetype Picker */
+          /* State A: No Roadmap Yet -> 1-Click 6-Lever Execution Roadmap Onboarding */
           <View style={styles.onboardSection}>
             <View style={styles.onboardCard}>
               <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
@@ -1041,51 +1159,66 @@ export const ExecutionHubScreen = () => {
                   <Sparkles size={20} color="#0F0FBD" />
                 </View>
                 <View style={{ flex: 1 }}>
+                  <Text style={styles.onboardEyebrow}>START YOUR EXECUTION ROADMAP</Text>
                   <Text style={styles.onboardTitle}>
-                    Initialize Your Execution Roadmap
+                    Launch Your 6-Lever Execution Roadmap
                   </Text>
                   <Text style={styles.onboardSub}>
-                    We’ll automatically generate tailored milestones and starter tasks for{' '}
-                    <Text style={{ fontWeight: '800', color: '#0F172A' }}>
-                      {activeVenture?.venture_name || activeVenture?.name}
-                    </Text>
-                    .
+                    Initialize your venture’s execution across the 6 core business levers,
+                    automatically linked to your Business Model Canvas.
                   </Text>
-                  {activeVenture?.industry_sector ? (
-                    <View style={styles.sectorChipBadge}>
-                      <Building2 size={12} color="#4338CA" />
-                      <Text style={styles.sectorChipText} numberOfLines={1}>
-                        {activeVenture.industry_sector}
-                      </Text>
-                    </View>
-                  ) : null}
                 </View>
               </View>
-              <TouchableOpacity
-                style={styles.onboardBtn}
-                onPress={() => setMilestoneForm({})}
-                activeOpacity={0.75}
-              >
-                <Plus size={14} color="#0F172A" style={{ marginRight: 6 }} />
-                <Text style={styles.onboardBtnText}>Start from scratch</Text>
-              </TouchableOpacity>
-            </View>
 
-            <View style={styles.onboardBody}>
-              <ArchetypePickerView
-                status={
-                  archetypes.status === 'idle' && archetypes.loading
-                    ? 'loading'
-                    : archetypes.status
-                }
-                archetypes={archetypes.list}
-                error={archetypes.error}
-                value={selectedArchetype}
-                onChange={setChoice}
-                onRetry={archetypes.retry}
-                onStart={startExecution}
-                busy={applyBusy}
-              />
+              <View style={styles.leverListWrap}>
+                {BUSINESS_LEVERS.map((lever, i) => (
+                  <View key={lever} style={styles.leverPill}>
+                    <View style={styles.leverNumCircle}>
+                      <Text style={styles.leverNumText}>{i + 1}</Text>
+                    </View>
+                    <Text style={styles.leverPillText}>{lever}</Text>
+                  </View>
+                ))}
+              </View>
+
+              <View style={styles.leverHintRow}>
+                <Link2 size={13} color="#64748B" style={{ marginTop: 2 }} />
+                <Text style={styles.leverHintText}>
+                  Each lever moves the canvas blocks it’s linked to. Starter tasks depend on each
+                  other across levers.
+                </Text>
+              </View>
+
+              <View style={styles.onboardActionsCol}>
+                <TouchableOpacity
+                  style={[styles.startExecPrimaryBtn, applyBusy && { opacity: 0.7 }]}
+                  onPress={startExecution}
+                  disabled={applyBusy}
+                  activeOpacity={0.85}
+                >
+                  {applyBusy ? (
+                    <>
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                      <Text style={styles.startExecPrimaryText}>Initializing roadmap…</Text>
+                    </>
+                  ) : (
+                    <>
+                      <Text style={styles.startExecPrimaryText}>Start Execution Process</Text>
+                      <ArrowRight size={15} color="#FFFFFF" />
+                    </>
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.onboardBtn}
+                  onPress={() => setMilestoneForm({})}
+                  disabled={applyBusy}
+                  activeOpacity={0.75}
+                >
+                  <Plus size={14} color="#0F172A" style={{ marginRight: 6 }} />
+                  <Text style={styles.onboardBtnText}>Start from scratch instead</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           </View>
           )
@@ -1139,9 +1272,15 @@ export const ExecutionHubScreen = () => {
                   const s = MILESTONE_STATUS_META[m.status];
                   const IconComp = s.icon;
                   const due = dueInfo(m.target_date, m.status === 'Completed');
-                  const pct = m.status === 'Completed' ? 100 : m.completion_percent;
+                  const pct = m.status === 'Completed' ? 100 : Math.round(m.completion_percent);
                   const isSelected = filter === m.name;
-                  const tCount = taskCountsByMilestone[m.name] ?? 0;
+                  const tCount = taskCountsByMilestone[m.name] ?? m.total_tasks ?? 0;
+                  const dCount =
+                    doneCountsByMilestone[m.name] ??
+                    (taskCountsByMilestone[m.name] === undefined ? m.done_tasks ?? 0 : 0);
+                  const linkedBlocks = m.linked_bmc_blocks ?? [];
+                  const shownBlocks = linkedBlocks.slice(0, 3);
+                  const extraBlocks = linkedBlocks.length - shownBlocks.length;
                   const nextStatus: MilestoneStatus | null =
                     m.status === 'Pending' || m.status === 'Blocked'
                       ? 'In Progress'
@@ -1207,6 +1346,26 @@ export const ExecutionHubScreen = () => {
                         ) : null}
                       </View>
 
+                      {linkedBlocks.length > 0 && (
+                        <View style={styles.msBlocksRow}>
+                          <LayoutGrid size={11} color="#94A3B8" style={{ marginTop: 2 }} />
+                          <View style={styles.msBlocksWrap}>
+                            {shownBlocks.map((b) => (
+                              <View key={b} style={styles.msBlockPill}>
+                                <Text style={styles.msBlockPillText} numberOfLines={1}>
+                                  {bmcShortName(b)}
+                                </Text>
+                              </View>
+                            ))}
+                            {extraBlocks > 0 && (
+                              <View style={styles.msBlockMorePill}>
+                                <Text style={styles.msBlockMoreText}>+{extraBlocks} more</Text>
+                              </View>
+                            )}
+                          </View>
+                        </View>
+                      )}
+
                       <View style={styles.msDueRow}>
                         <CalendarDays size={13} color={due.color} />
                         <Text style={[styles.msDueText, { color: due.color }]} numberOfLines={1}>
@@ -1217,7 +1376,7 @@ export const ExecutionHubScreen = () => {
                       <View style={{ marginTop: 10 }}>
                         <View style={styles.msProgressLabelRow}>
                           <Text style={styles.msTaskCountText}>
-                            {tCount} task{tCount === 1 ? '' : 's'}
+                            {tCount ? `${dCount}/${tCount} tasks` : 'No tasks'}
                           </Text>
                           <Text style={styles.msPctText}>{pct}%</Text>
                         </View>
@@ -1409,6 +1568,7 @@ export const ExecutionHubScreen = () => {
                   onOpen={(t) => setOpenTaskId(t.name)}
                   onMove={(t) => setMovingTask(t)}
                   onAdd={(s) => setTaskForm({ open: true, status: s })}
+                  gateOf={gateOf}
                   readOnly={isReadOnly}
                   assigneeLabels={assigneeLabels}
                 />
@@ -1496,6 +1656,8 @@ export const ExecutionHubScreen = () => {
                                 >
                                   {t.title}
                                 </Text>
+
+                                <GateBadge t={t} gate={gateOf(t)} style={{ marginTop: 7 }} />
 
                                 {ms && (
                                   <View style={styles.taskMilestoneBadge}>
@@ -1590,6 +1752,13 @@ export const ExecutionHubScreen = () => {
         open={!!milestoneForm}
         milestone={milestoneForm?.milestone}
         nextSequence={nextSequence}
+        taskCount={
+          milestoneForm?.milestone
+            ? taskCountsByMilestone[milestoneForm.milestone.name] ??
+              milestoneForm.milestone.total_tasks ??
+              0
+            : 0
+        }
         onClose={() => setMilestoneForm(null)}
         onSubmit={handleSubmitMilestone}
       />
@@ -1598,6 +1767,7 @@ export const ExecutionHubScreen = () => {
         open={!!taskForm?.open && canEdit}
         milestones={milestones}
         assignable={assignableMembers}
+        allTasks={tasks}
         defaultMilestone={filter}
         defaultStatus={taskForm?.status}
         onClose={() => setTaskForm(null)}
@@ -1610,6 +1780,10 @@ export const ExecutionHubScreen = () => {
           task={detailTask}
           milestone={detailTask.milestone ? milestonesByName[detailTask.milestone] : undefined}
           assignees={assigneeOptions}
+          allTasks={tasks}
+          milestones={milestones}
+          gate={gateOf(detailTask)}
+          onOpenTask={(name) => setOpenTaskId(name)}
           readOnly={isReadOnly}
           onClose={() => setOpenTaskId(null)}
           actions={{
@@ -1623,7 +1797,7 @@ export const ExecutionHubScreen = () => {
         />
       )}
 
-      {/* Generate Roadmap Modal (from top "Generate Roadmap" button when custom milestones already exist) */}
+      {/* Launch 6-Lever Roadmap Modal (from top "Generate Roadmap" button when custom milestones already exist) */}
       <Modal
         visible={pickerOpen}
         transparent
@@ -1639,34 +1813,58 @@ export const ExecutionHubScreen = () => {
           <View style={styles.pickerModalCard}>
             <View style={styles.pickerModalHeader}>
               <View style={{ flex: 1, marginRight: 8 }}>
-                <Text style={styles.pickerModalTitle}>Generate your roadmap</Text>
+                <Text style={styles.pickerModalTitle}>
+                  Launch Your 6-Lever Execution Roadmap
+                </Text>
                 <Text style={styles.pickerModalSub}>
-                  We’ll add tailored milestones and starter tasks for{' '}
-                  {activeVenture?.venture_name || activeVenture?.name || 'your venture'}
-                  {activeVenture?.industry_sector ? ` (${activeVenture.industry_sector})` : ''}. A
-                  venture&apos;s roadmap can be generated once.
+                  Adds the 6 business-lever milestones (linked to your canvas) and their starter
+                  tasks to {activeVenture?.venture_name || activeVenture?.name || 'your venture'},
+                  next to your own milestones. This can be done once.
                 </Text>
               </View>
               <TouchableOpacity onPress={() => !applyBusy && setPickerOpen(false)}>
                 <X size={20} color="#64748B" />
               </TouchableOpacity>
             </View>
-            <ScrollView style={{ maxHeight: 460 }} showsVerticalScrollIndicator={false}>
-              <ArchetypePickerView
-                status={
-                  archetypes.status === 'idle' && archetypes.loading
-                    ? 'loading'
-                    : archetypes.status
-                }
-                archetypes={archetypes.list}
-                error={archetypes.error}
-                value={selectedArchetype}
-                onChange={setChoice}
-                onRetry={archetypes.retry}
-                onStart={startExecution}
-                busy={applyBusy}
-              />
+            <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
+              <View style={styles.leverListWrap}>
+                {BUSINESS_LEVERS.map((lever, i) => (
+                  <View key={lever} style={styles.leverPill}>
+                    <View style={styles.leverNumCircle}>
+                      <Text style={styles.leverNumText}>{i + 1}</Text>
+                    </View>
+                    <Text style={styles.leverPillText}>{lever}</Text>
+                  </View>
+                ))}
+              </View>
             </ScrollView>
+            <View style={styles.pickerFooterRow}>
+              <TouchableOpacity
+                style={styles.pickerCancelBtn}
+                onPress={() => setPickerOpen(false)}
+                disabled={applyBusy}
+              >
+                <Text style={styles.pickerCancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.startExecPrimaryBtn, { flex: 1 }, applyBusy && { opacity: 0.7 }]}
+                onPress={startExecution}
+                disabled={applyBusy}
+                activeOpacity={0.85}
+              >
+                {applyBusy ? (
+                  <>
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                    <Text style={styles.startExecPrimaryText}>Initializing roadmap…</Text>
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.startExecPrimaryText}>Start Execution Process</Text>
+                    <ArrowRight size={15} color="#FFFFFF" />
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>
@@ -2834,5 +3032,133 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '600',
     color: '#1E293B',
+  },
+  onboardEyebrow: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+    color: '#0F0FBD',
+    marginBottom: 2,
+  },
+  leverListWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 14,
+  },
+  leverPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E0E7FF',
+    borderRadius: 99,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  leverNumCircle: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#0F0FBD',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  leverNumText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  leverPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  leverHintRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    marginTop: 12,
+  },
+  leverHintText: {
+    flex: 1,
+    fontSize: 12,
+    color: '#64748B',
+    lineHeight: 17,
+  },
+  onboardActionsCol: {
+    marginTop: 14,
+    gap: 8,
+  },
+  startExecPrimaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#0F0FBD',
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+  },
+  startExecPrimaryText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  msBlocksRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 5,
+    marginTop: 8,
+  },
+  msBlocksWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 4,
+  },
+  msBlockPill: {
+    backgroundColor: '#F5F3FF',
+    borderWidth: 1,
+    borderColor: '#EDE9FE',
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  msBlockPillText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#6D28D9',
+  },
+  msBlockMorePill: {
+    backgroundColor: '#F1F5F9',
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  msBlockMoreText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  pickerFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 16,
+  },
+  pickerCancelBtn: {
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+  },
+  pickerCancelBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#334155',
   },
 });

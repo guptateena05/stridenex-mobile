@@ -6,8 +6,11 @@ import {
 } from 'lucide-react-native';
 import type {
   MilestoneStatus,
+  TaskBlocker,
   TaskPriority,
   TaskStatus,
+  VentureMilestone,
+  VentureTask,
 } from '@/api/execution.services';
 
 export const errMsg = (e: unknown): string =>
@@ -156,3 +159,45 @@ export const getStageBadgeTone = (stage?: string) => {
       return { bg: '#F5F3FF', text: '#7C3AED' };
   }
 };
+
+/** What stands between a task and Done. */
+export interface TaskGate {
+  /** Prerequisites that aren't Done yet. */
+  blockers: TaskBlocker[];
+  /** Subtasks still open. */
+  openSubtasks: number;
+}
+
+/**
+ * Worked out from the tasks we hold, so badges follow prerequisites the moment they move;
+ * the backend's own `blocked_by` / `incomplete_checklist_count` fill in what we can't see.
+ */
+export function taskGate(
+  t: VentureTask,
+  byName: Map<string, VentureTask>,
+  milestones: VentureMilestone[]
+): TaskGate {
+  const msTitle = (name?: string | null) => milestones.find((m) => m.name === name)?.title;
+  const fromDeps: TaskBlocker[] = t.dependencies.map((d) => {
+    const live = byName.get(d.depends_on_task);
+    return {
+      name: d.depends_on_task,
+      title: live?.title ?? d.depends_on_title ?? d.depends_on_task,
+      status: live?.status ?? d.depends_on_status ?? '',
+      milestone: live?.milestone ?? d.depends_on_milestone ?? '',
+      milestone_title:
+        msTitle(live?.milestone ?? d.depends_on_milestone) ?? d.depends_on_milestone_title,
+    };
+  });
+  const source = t.dependencies.length
+    ? fromDeps
+    : (t.blocked_by ?? []).map((b) => ({
+        ...b,
+        status: byName.get(b.name)?.status ?? b.status,
+      }));
+  const blockers = source.filter((b) => b.status !== 'Done');
+  const openSubtasks = t.checklist.length
+    ? t.checklist.filter((c) => !c.is_completed).length
+    : t.incomplete_checklist_count ?? 0;
+  return { blockers, openSubtasks };
+}
