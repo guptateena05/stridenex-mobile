@@ -147,6 +147,56 @@ const InModalDatePicker = ({
   );
 };
 
+/** Compact date input with inline clear button so selected dates never overflow narrow 2-column boxes. */
+const CompactDateField = ({
+  value,
+  placeholder,
+  readOnly = false,
+  hasError = false,
+  onOpen,
+  onClear,
+}: {
+  value: string | null | undefined;
+  placeholder: string;
+  readOnly?: boolean;
+  hasError?: boolean;
+  onOpen: () => void;
+  onClear: () => void;
+}) => (
+  <View
+    style={[
+      styles.compactDateBox,
+      hasError && { borderColor: '#FCA5A5', backgroundColor: '#FEF2F2' },
+    ]}
+  >
+    <TouchableOpacity
+      style={styles.compactDateTrigger}
+      disabled={readOnly}
+      onPress={onOpen}
+      activeOpacity={readOnly ? 1 : 0.75}
+    >
+      <CalendarDays size={14} color={hasError ? '#DC2626' : '#64748B'} />
+      <Text
+        style={[styles.compactDateText, !value && { color: '#94A3B8' }]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.85}
+      >
+        {value ? fmtDay(value) : placeholder}
+      </Text>
+    </TouchableOpacity>
+    {!readOnly && value ? (
+      <TouchableOpacity
+        style={styles.compactClearBtn}
+        onPress={onClear}
+        hitSlop={{ top: 6, bottom: 6, left: 4, right: 6 }}
+      >
+        <X size={13} color="#64748B" />
+      </TouchableOpacity>
+    ) : null}
+  </View>
+);
+
 /* ========================================================================== */
 /* 1. Milestone Form Modal (Create / Edit)                                    */
 /* ========================================================================== */
@@ -803,54 +853,23 @@ export const TaskFormModal = ({
             <View style={styles.dateRangeGrid}>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={styles.label}>Start date (optional)</Text>
-                <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-                  <TouchableOpacity
-                    style={[styles.dateBtn, { flex: 1, paddingHorizontal: 10 }]}
-                    onPress={() => setActivePicker('start')}
-                    activeOpacity={0.75}
-                  >
-                    <CalendarDays size={15} color="#64748B" />
-                    <Text
-                      style={[styles.dateBtnText, !startDate && { color: '#94A3B8' }]}
-                      numberOfLines={1}
-                    >
-                      {startDate ? fmtDay(startDate) : 'Start date'}
-                    </Text>
-                  </TouchableOpacity>
-                  {startDate ? (
-                    <TouchableOpacity style={styles.clearIconBtn} onPress={() => setStartDate('')}>
-                      <X size={15} color="#64748B" />
-                    </TouchableOpacity>
-                  ) : null}
-                </View>
+                <CompactDateField
+                  value={startDate}
+                  placeholder="Start date"
+                  onOpen={() => setActivePicker('start')}
+                  onClear={() => setStartDate('')}
+                />
               </View>
 
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={styles.label}>End date (optional)</Text>
-                <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-                  <TouchableOpacity
-                    style={[
-                      styles.dateBtn,
-                      { flex: 1, paddingHorizontal: 10 },
-                      badRange && { borderColor: '#FCA5A5', backgroundColor: '#FEF2F2' },
-                    ]}
-                    onPress={() => setActivePicker('end')}
-                    activeOpacity={0.75}
-                  >
-                    <CalendarDays size={15} color={badRange ? '#DC2626' : '#64748B'} />
-                    <Text
-                      style={[styles.dateBtnText, !endDate && { color: '#94A3B8' }]}
-                      numberOfLines={1}
-                    >
-                      {endDate ? fmtDay(endDate) : 'End date'}
-                    </Text>
-                  </TouchableOpacity>
-                  {endDate ? (
-                    <TouchableOpacity style={styles.clearIconBtn} onPress={() => setEndDate('')}>
-                      <X size={15} color="#64748B" />
-                    </TouchableOpacity>
-                  ) : null}
-                </View>
+                <CompactDateField
+                  value={endDate}
+                  placeholder="End date"
+                  hasError={badRange}
+                  onOpen={() => setActivePicker('end')}
+                  onClear={() => setEndDate('')}
+                />
               </View>
             </View>
             {badRange && <Text style={styles.rangeErrorText}>{RANGE_ERROR}</Text>}
@@ -1564,59 +1583,25 @@ export const TaskDetailModal = ({
             {/* Start & End dates */}
             <View style={[styles.dateRangeGrid, { marginTop: 14 }]}>
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={styles.sectionLabel}>START DATE</Text>
-                <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', marginTop: 6 }}>
-                  <TouchableOpacity
-                    style={[styles.dateBtn, { flex: 1, marginTop: 0, paddingHorizontal: 10 }]}
-                    disabled={readOnly}
-                    onPress={() => !readOnly && setActivePicker('start')}
-                    activeOpacity={readOnly ? 1 : 0.75}
-                  >
-                    <CalendarDays size={15} color="#64748B" />
-                    <Text
-                      style={[styles.dateBtnText, !task.start_date && { color: '#94A3B8' }]}
-                      numberOfLines={1}
-                    >
-                      {task.start_date ? fmtDay(task.start_date) : '—'}
-                    </Text>
-                  </TouchableOpacity>
-                  {!readOnly && task.start_date ? (
-                    <TouchableOpacity
-                      style={styles.clearIconBtn}
-                      onPress={() => void setDate('start_date', null)}
-                    >
-                      <X size={15} color="#64748B" />
-                    </TouchableOpacity>
-                  ) : null}
-                </View>
+                <Text style={[styles.sectionLabel, { marginBottom: 6 }]}>START DATE</Text>
+                <CompactDateField
+                  value={task.start_date}
+                  placeholder="—"
+                  readOnly={readOnly}
+                  onOpen={() => !readOnly && setActivePicker('start')}
+                  onClear={() => void setDate('start_date', null)}
+                />
               </View>
 
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={styles.sectionLabel}>END DATE</Text>
-                <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', marginTop: 6 }}>
-                  <TouchableOpacity
-                    style={[styles.dateBtn, { flex: 1, marginTop: 0, paddingHorizontal: 10 }]}
-                    disabled={readOnly}
-                    onPress={() => !readOnly && setActivePicker('end')}
-                    activeOpacity={readOnly ? 1 : 0.75}
-                  >
-                    <CalendarDays size={15} color="#64748B" />
-                    <Text
-                      style={[styles.dateBtnText, !task.end_date && { color: '#94A3B8' }]}
-                      numberOfLines={1}
-                    >
-                      {task.end_date ? fmtDay(task.end_date) : '—'}
-                    </Text>
-                  </TouchableOpacity>
-                  {!readOnly && task.end_date ? (
-                    <TouchableOpacity
-                      style={styles.clearIconBtn}
-                      onPress={() => void setDate('end_date', null)}
-                    >
-                      <X size={15} color="#64748B" />
-                    </TouchableOpacity>
-                  ) : null}
-                </View>
+                <Text style={[styles.sectionLabel, { marginBottom: 6 }]}>END DATE</Text>
+                <CompactDateField
+                  value={task.end_date}
+                  placeholder="—"
+                  readOnly={readOnly}
+                  onOpen={() => !readOnly && setActivePicker('end')}
+                  onClear={() => void setDate('end_date', null)}
+                />
               </View>
             </View>
 
@@ -2136,11 +2121,53 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     backgroundColor: '#FFFFFF',
+    minWidth: 0,
+    overflow: 'hidden',
   },
   dateBtnText: {
     fontSize: 13.5,
     color: '#0F172A',
     fontWeight: '600',
+    flex: 1,
+    flexShrink: 1,
+  },
+  compactDateBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    paddingLeft: 9,
+    paddingRight: 6,
+    minHeight: 40,
+    minWidth: 0,
+    overflow: 'hidden',
+  },
+  compactDateTrigger: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingVertical: 9,
+  },
+  compactDateText: {
+    flex: 1,
+    flexShrink: 1,
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#0F172A',
+  },
+  compactClearBtn: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 4,
+    flexShrink: 0,
   },
   clearIconBtn: {
     width: 40,
