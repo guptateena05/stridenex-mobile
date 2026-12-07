@@ -668,7 +668,13 @@ export const ExecutionHubScreen = () => {
   const handleDeleteTask = async (task: VentureTask) => {
     if (!canEdit) return;
     await inOrder(task.name, () => executionService.deleteTask(task.name));
-    const nextTasks = tasks.filter((t) => t.name !== task.name);
+    const nextTasks = tasks
+      .filter((t) => t.name !== task.name)
+      .map((t) => ({
+        ...t,
+        dependencies: t.dependencies.filter((d) => d.depends_on_task !== task.name),
+        blocked_by: t.blocked_by?.filter((b) => b.name !== task.name),
+      }));
     setTasks(nextTasks);
     if (task.milestone) {
       setMilestones((ms) => recomputeMilestone(task.milestone, nextTasks, ms));

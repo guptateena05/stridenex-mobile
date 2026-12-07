@@ -994,6 +994,7 @@ export const TaskDetailModal = ({
   const [assigneeOpen, setAssigneeOpen] = useState(false);
   const [assigneeBusy, setAssigneeBusy] = useState(false);
   const [depsBusy, setDepsBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     setTitle(task.title);
@@ -1001,6 +1002,7 @@ export const TaskDetailModal = ({
     setAssigneeOpen(false);
     setAssigneeBusy(false);
     setDepsBusy(false);
+    setActionError(null);
   }, [task.name, task.title, task.description]);
 
   const done = task.checklist.filter((c) => c.is_completed).length;
@@ -1019,6 +1021,7 @@ export const TaskDetailModal = ({
     setAssigneeOpen(false);
     if ((task.assigned_to ?? null) === student) return;
     setAssigneeBusy(true);
+    setActionError(null);
     try {
       if (actions.onAssign) {
         await actions.onAssign(student);
@@ -1026,17 +1029,31 @@ export const TaskDetailModal = ({
         await actions.onUpdate({ assigned_to: student });
       }
     } catch (e) {
-      showToast(`Couldn’t reassign the task: ${errMsg(e)}`, 'error');
+      const msg = `Couldn’t reassign the task: ${errMsg(e)}`;
+      setActionError(msg);
+      showToast(msg, 'error');
     } finally {
       setAssigneeBusy(false);
     }
   };
 
-  const update = (patch: TaskPatch, what: string) =>
-    actions.onUpdate(patch).catch((e) => showToast(`Couldn’t update the ${what}: ${errMsg(e)}`, 'error'));
+  const update = (patch: TaskPatch, what: string) => {
+    setActionError(null);
+    return actions.onUpdate(patch).catch((e) => {
+      const msg = `Couldn’t update the ${what}: ${errMsg(e)}`;
+      setActionError(msg);
+      showToast(msg, 'error');
+    });
+  };
 
-  const setStatus = (status: TaskStatus) =>
-    actions.onUpdate({ status }).catch((e) => showToast(errMsg(e), 'error'));
+  const setStatus = (status: TaskStatus) => {
+    setActionError(null);
+    return actions.onUpdate({ status }).catch((e) => {
+      const msg = errMsg(e);
+      setActionError(msg);
+      showToast(msg, 'error');
+    });
+  };
 
   const currentDeps = (): DependencyInput[] =>
     task.dependencies.map((d) => ({
@@ -1047,10 +1064,13 @@ export const TaskDetailModal = ({
   const saveDeps = async (next: DependencyInput[]) => {
     if (readOnly || depsBusy) return;
     setDepsBusy(true);
+    setActionError(null);
     try {
       await actions.onUpdate({ dependencies: next });
     } catch (e) {
-      showToast(errMsg(e), 'error');
+      const msg = errMsg(e);
+      setActionError(msg);
+      showToast(msg, 'error');
     } finally {
       setDepsBusy(false);
     }
@@ -1131,6 +1151,18 @@ export const TaskDetailModal = ({
               <X size={20} color="#64748B" />
             </TouchableOpacity>
           </View>
+
+          {actionError && (
+            <View style={[styles.errorBox, { marginHorizontal: 18, marginTop: 10, marginBottom: 0, flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }]}>
+              <Text style={[styles.errorText, { flex: 1 }]}>{actionError}</Text>
+              <TouchableOpacity
+                onPress={() => setActionError(null)}
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              >
+                <X size={14} color="#B91C1C" />
+              </TouchableOpacity>
+            </View>
+          )}
 
           <ScrollView
             style={{ flex: 1 }}

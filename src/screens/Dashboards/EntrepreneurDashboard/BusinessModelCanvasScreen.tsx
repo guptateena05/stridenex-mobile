@@ -587,6 +587,7 @@ export const BusinessModelCanvasScreen = () => {
   // Switch Venture
   const handleSelectVenture = async (ven: ApiVenture) => {
     setShowVenturePicker(false);
+    setProgressModal(null);
     setActiveVenture(ven);
     await AsyncStorage.setItem('activeVentureId', ven.name);
     await AsyncStorage.setItem('activeVentureName', ven.venture_name || ven.name);
@@ -641,7 +642,7 @@ export const BusinessModelCanvasScreen = () => {
   // 2. Update Note Text (API 3)
   const handleSaveNoteText = async (block: BmcBlockId, note: CanvasNote) => {
     const clean = editingText.trim();
-    if (!activeVenture || !clean || clean === note.item_text) {
+    if (!activeVenture || !canEdit || !clean || clean === note.item_text) {
       setEditingNoteId(null);
       return;
     }
@@ -675,7 +676,7 @@ export const BusinessModelCanvasScreen = () => {
 
   // 3. Toggle Assumption (API 3)
   const handleToggleAssumption = async (block: BmcBlockId, note: CanvasNote) => {
-    if (!activeVenture) return;
+    if (!activeVenture || !canEdit) return;
     const nextAssumption = note.is_assumption ? 0 : 1;
 
     // Optimistic update
@@ -707,7 +708,7 @@ export const BusinessModelCanvasScreen = () => {
 
   // 4. Delete Note (API 4)
   const handleConfirmDelete = async () => {
-    if (!activeVenture || !pendingDelete) return;
+    if (!activeVenture || !canEdit || !pendingDelete) return;
     const { block, note } = pendingDelete;
     const index = notes[block].findIndex((x) => x.row_id === note.row_id);
 
@@ -739,7 +740,7 @@ export const BusinessModelCanvasScreen = () => {
 
   // 5. Save Snapshot (API 5)
   const handleSaveSnapshot = async () => {
-    if (!activeVenture) return;
+    if (!activeVenture || !canEdit) return;
     setBusy(true);
     try {
       await canvasService.saveCanvasVersion(activeVenture.name, snapshotNote.trim() || undefined);
@@ -778,7 +779,7 @@ export const BusinessModelCanvasScreen = () => {
 
   // 7. Restore Historical Version (API 8)
   const handleRestoreVersion = async () => {
-    if (!activeVenture || !viewingVersion) return;
+    if (!activeVenture || !canEdit || !viewingVersion) return;
     setBusy(true);
     try {
       await canvasService.restoreCanvasVersion(

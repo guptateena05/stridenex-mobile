@@ -203,6 +203,20 @@ export const canvasService = {
     };
   },
 
+  /** 1b. GET get_bmc_block_progress — standalone block progress endpoint backed by milestones. */
+  async getBmcBlockProgress(
+    ventureId: string
+  ): Promise<Record<string, BMCBlockProgress> | undefined> {
+    const data = await request<
+      { block_progress?: Record<string, BMCBlockProgress> } | Record<string, BMCBlockProgress> | null
+    >(api.get(`${BASE}.get_bmc_block_progress`, { params: { venture: ventureId } }));
+    const raw =
+      data && typeof data === 'object' && 'block_progress' in data
+        ? (data as { block_progress?: unknown }).block_progress
+        : data;
+    return toBlockProgress(raw);
+  },
+
   /** 2. POST add_canvas_item — adds a new item (note) to a block matching Web. */
   async addCanvasItem(payload: {
     venture: string;
