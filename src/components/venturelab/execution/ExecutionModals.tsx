@@ -55,9 +55,11 @@ import {
   dueInfo,
   errMsg,
   fmtDay,
+  isBadRange,
   MILESTONE_STATUS_META,
   parseDay,
   PRIORITY_TONE,
+  RANGE_ERROR,
   STATUS_TONE,
   toIsoYmd,
   type TaskGate,
@@ -70,12 +72,18 @@ import { PrerequisitesField } from './PrerequisitesField';
  */
 const InModalDatePicker = ({
   visible,
+  title = 'Select Date',
   value,
+  minimumDate,
+  maximumDate,
   onConfirm,
   onCancel,
 }: {
   visible: boolean;
+  title?: string;
   value: Date;
+  minimumDate?: Date;
+  maximumDate?: Date;
   onConfirm: (date: Date) => void;
   onCancel: () => void;
 }) => {
@@ -92,6 +100,8 @@ const InModalDatePicker = ({
         value={value}
         mode="date"
         display="default"
+        minimumDate={minimumDate}
+        maximumDate={maximumDate}
         onChange={(event, selected) => {
           if (event.type === 'set' && selected) {
             onConfirm(selected);
@@ -111,7 +121,7 @@ const InModalDatePicker = ({
           <TouchableOpacity onPress={onCancel} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
             <Text style={styles.iosDateCancelText}>Cancel</Text>
           </TouchableOpacity>
-          <Text style={styles.iosDateTitle}>Select Date</Text>
+          <Text style={styles.iosDateTitle}>{title}</Text>
           <TouchableOpacity
             onPress={() => onConfirm(draft)}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -123,6 +133,8 @@ const InModalDatePicker = ({
           value={draft}
           mode="date"
           display="spinner"
+          minimumDate={minimumDate}
+          maximumDate={maximumDate}
           themeVariant="light"
           textColor="#0F172A"
           onChange={(_event, selected) => {
@@ -493,12 +505,15 @@ export const TaskFormModal = ({
   const [assignee, setAssignee] = useState<string>('');
   const [assigneeDropdownOpen, setAssigneeDropdownOpen] = useState(false);
   const [due, setDue] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const badRange = isBadRange(startDate, endDate);
   const [description, setDescription] = useState('');
   const [items, setItems] = useState<string[]>([]);
   const [deps, setDeps] = useState<string[]>([]);
   const [draft, setDraft] = useState('');
   const [milestoneDropdownOpen, setMilestoneDropdownOpen] = useState(false);
-  const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const [activePicker, setActivePicker] = useState<'due' | 'start' | 'end' | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -516,6 +531,9 @@ export const TaskFormModal = ({
       setAssignee('');
       setAssigneeDropdownOpen(false);
       setDue('');
+      setStartDate('');
+      setEndDate('');
+      setActivePicker(null);
       setDescription('');
       setItems([]);
       setDeps([]);
@@ -542,6 +560,10 @@ export const TaskFormModal = ({
       setError('Pick the milestone this task belongs to.');
       return;
     }
+    if (badRange) {
+      setError(RANGE_ERROR);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -553,6 +575,8 @@ export const TaskFormModal = ({
         priority,
         assigned_to: assignee || null,
         due_date: due || null,
+        start_date: startDate || undefined,
+        end_date: endDate || undefined,
         description: description.trim() || null,
         checklist: pending.length
           ? pending.map((checklist_item) => ({ checklist_item, is_completed: 0 }))
@@ -761,7 +785,7 @@ export const TaskFormModal = ({
             <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
               <TouchableOpacity
                 style={[styles.dateBtn, { flex: 1 }]}
-                onPress={() => setDatePickerOpen(true)}
+                onPress={() => setActivePicker('due')}
                 activeOpacity={0.75}
               >
                 <CalendarDays size={16} color="#64748B" />
@@ -775,6 +799,61 @@ export const TaskFormModal = ({
                 </TouchableOpacity>
               ) : null}
             </View>
+
+            <View style={styles.dateRangeGrid}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.label}>Start date (optional)</Text>
+                <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+                  <TouchableOpacity
+                    style={[styles.dateBtn, { flex: 1, paddingHorizontal: 10 }]}
+                    onPress={() => setActivePicker('start')}
+                    activeOpacity={0.75}
+                  >
+                    <CalendarDays size={15} color="#64748B" />
+                    <Text
+                      style={[styles.dateBtnText, !startDate && { color: '#94A3B8' }]}
+                      numberOfLines={1}
+                    >
+                      {startDate ? fmtDay(startDate) : 'Start date'}
+                    </Text>
+                  </TouchableOpacity>
+                  {startDate ? (
+                    <TouchableOpacity style={styles.clearIconBtn} onPress={() => setStartDate('')}>
+                      <X size={15} color="#64748B" />
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              </View>
+
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.label}>End date (optional)</Text>
+                <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+                  <TouchableOpacity
+                    style={[
+                      styles.dateBtn,
+                      { flex: 1, paddingHorizontal: 10 },
+                      badRange && { borderColor: '#FCA5A5', backgroundColor: '#FEF2F2' },
+                    ]}
+                    onPress={() => setActivePicker('end')}
+                    activeOpacity={0.75}
+                  >
+                    <CalendarDays size={15} color={badRange ? '#DC2626' : '#64748B'} />
+                    <Text
+                      style={[styles.dateBtnText, !endDate && { color: '#94A3B8' }]}
+                      numberOfLines={1}
+                    >
+                      {endDate ? fmtDay(endDate) : 'End date'}
+                    </Text>
+                  </TouchableOpacity>
+                  {endDate ? (
+                    <TouchableOpacity style={styles.clearIconBtn} onPress={() => setEndDate('')}>
+                      <X size={15} color="#64748B" />
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              </View>
+            </View>
+            {badRange && <Text style={styles.rangeErrorText}>{RANGE_ERROR}</Text>}
 
             <Text style={styles.label}>Priority</Text>
             <View style={styles.priorityGrid}>
@@ -875,9 +954,9 @@ export const TaskFormModal = ({
               <Text style={styles.outlineBtnText}>Cancel</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.primaryBtn, busy && { opacity: 0.7 }]}
+              style={[styles.primaryBtn, (busy || badRange) && { opacity: 0.65 }]}
               onPress={handleCreate}
-              disabled={busy}
+              disabled={busy || badRange}
             >
               {busy ? (
                 <ActivityIndicator size="small" color="#FFFFFF" style={{ marginRight: 6 }} />
@@ -890,13 +969,31 @@ export const TaskFormModal = ({
         </View>
 
         <InModalDatePicker
-          visible={datePickerOpen}
-          value={parseDay(due) ?? new Date()}
+          visible={activePicker !== null}
+          title={
+            activePicker === 'start'
+              ? 'Select Start Date'
+              : activePicker === 'end'
+              ? 'Select End Date'
+              : 'Select Due Date'
+          }
+          value={
+            (activePicker === 'start'
+              ? parseDay(startDate)
+              : activePicker === 'end'
+              ? parseDay(endDate)
+              : parseDay(due)) ?? new Date()
+          }
+          minimumDate={activePicker === 'end' ? parseDay(startDate) ?? undefined : undefined}
+          maximumDate={activePicker === 'start' ? parseDay(endDate) ?? undefined : undefined}
           onConfirm={(selected) => {
-            setDue(toIsoYmd(selected));
-            setDatePickerOpen(false);
+            const iso = toIsoYmd(selected);
+            if (activePicker === 'start') setStartDate(iso);
+            else if (activePicker === 'end') setEndDate(iso);
+            else setDue(iso);
+            setActivePicker(null);
           }}
-          onCancel={() => setDatePickerOpen(false)}
+          onCancel={() => setActivePicker(null)}
         />
       </View>
       </KeyboardAvoidingView>
@@ -1072,7 +1169,7 @@ export const TaskDetailModal = ({
   const [adding, setAdding] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const [activePicker, setActivePicker] = useState<'due' | 'start' | 'end' | null>(null);
   const [assigneeOpen, setAssigneeOpen] = useState(false);
   const [assigneeBusy, setAssigneeBusy] = useState(false);
   const [depsBusy, setDepsBusy] = useState(false);
@@ -1123,6 +1220,23 @@ export const TaskDetailModal = ({
     setActionError(null);
     return actions.onUpdate(patch).catch((e) => {
       const msg = `Couldn’t update the ${what}: ${errMsg(e)}`;
+      setActionError(msg);
+      showToast(msg, 'error');
+    });
+  };
+
+  /** Start / end save on change with end-before-start check matching Web TaskDetailModal.tsx */
+  const setDate = (field: 'start_date' | 'end_date', value: string | null) => {
+    const start = field === 'start_date' ? value : task.start_date;
+    const end = field === 'end_date' ? value : task.end_date;
+    if (isBadRange(start, end)) {
+      setActionError(RANGE_ERROR);
+      showToast(RANGE_ERROR, 'error');
+      return;
+    }
+    setActionError(null);
+    return actions.onUpdate({ [field]: value }).catch((e) => {
+      const msg = errMsg(e);
       setActionError(msg);
       showToast(msg, 'error');
     });
@@ -1424,7 +1538,7 @@ export const TaskDetailModal = ({
               <TouchableOpacity
                 style={[styles.dateBtn, { flex: 1, marginTop: 0 }]}
                 disabled={readOnly}
-                onPress={() => !readOnly && setDatePickerOpen(true)}
+                onPress={() => !readOnly && setActivePicker('due')}
                 activeOpacity={readOnly ? 1 : 0.75}
               >
                 <CalendarDays size={16} color="#64748B" />
@@ -1446,6 +1560,65 @@ export const TaskDetailModal = ({
                 {due.overdue ? `Overdue · ${due.label}` : due.label}
               </Text>
             ) : null}
+
+            {/* Start & End dates */}
+            <View style={[styles.dateRangeGrid, { marginTop: 14 }]}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.sectionLabel}>START DATE</Text>
+                <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', marginTop: 6 }}>
+                  <TouchableOpacity
+                    style={[styles.dateBtn, { flex: 1, marginTop: 0, paddingHorizontal: 10 }]}
+                    disabled={readOnly}
+                    onPress={() => !readOnly && setActivePicker('start')}
+                    activeOpacity={readOnly ? 1 : 0.75}
+                  >
+                    <CalendarDays size={15} color="#64748B" />
+                    <Text
+                      style={[styles.dateBtnText, !task.start_date && { color: '#94A3B8' }]}
+                      numberOfLines={1}
+                    >
+                      {task.start_date ? fmtDay(task.start_date) : '—'}
+                    </Text>
+                  </TouchableOpacity>
+                  {!readOnly && task.start_date ? (
+                    <TouchableOpacity
+                      style={styles.clearIconBtn}
+                      onPress={() => void setDate('start_date', null)}
+                    >
+                      <X size={15} color="#64748B" />
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              </View>
+
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.sectionLabel}>END DATE</Text>
+                <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', marginTop: 6 }}>
+                  <TouchableOpacity
+                    style={[styles.dateBtn, { flex: 1, marginTop: 0, paddingHorizontal: 10 }]}
+                    disabled={readOnly}
+                    onPress={() => !readOnly && setActivePicker('end')}
+                    activeOpacity={readOnly ? 1 : 0.75}
+                  >
+                    <CalendarDays size={15} color="#64748B" />
+                    <Text
+                      style={[styles.dateBtnText, !task.end_date && { color: '#94A3B8' }]}
+                      numberOfLines={1}
+                    >
+                      {task.end_date ? fmtDay(task.end_date) : '—'}
+                    </Text>
+                  </TouchableOpacity>
+                  {!readOnly && task.end_date ? (
+                    <TouchableOpacity
+                      style={styles.clearIconBtn}
+                      onPress={() => void setDate('end_date', null)}
+                    >
+                      <X size={15} color="#64748B" />
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              </View>
+            </View>
 
             {/* Priority */}
             <Text style={[styles.sectionLabel, { marginTop: 16 }]}>PRIORITY</Text>
@@ -1622,13 +1795,32 @@ export const TaskDetailModal = ({
 
         {!readOnly && (
           <InModalDatePicker
-            visible={datePickerOpen}
-            value={parseDay(task.due_date) ?? new Date()}
+            visible={activePicker !== null}
+            title={
+              activePicker === 'start'
+                ? 'Select Start Date'
+                : activePicker === 'end'
+                ? 'Select End Date'
+                : 'Select Due Date'
+            }
+            value={
+              (activePicker === 'start'
+                ? parseDay(task.start_date)
+                : activePicker === 'end'
+                ? parseDay(task.end_date)
+                : parseDay(task.due_date)) ?? new Date()
+            }
+            minimumDate={activePicker === 'end' ? parseDay(task.start_date) ?? undefined : undefined}
+            maximumDate={activePicker === 'start' ? parseDay(task.end_date) ?? undefined : undefined}
             onConfirm={(selected) => {
-              setDatePickerOpen(false);
-              update({ due_date: toIsoYmd(selected) }, 'due date');
+              const picker = activePicker;
+              setActivePicker(null);
+              const iso = toIsoYmd(selected);
+              if (picker === 'start') void setDate('start_date', iso);
+              else if (picker === 'end') void setDate('end_date', iso);
+              else void update({ due_date: iso }, 'due date');
             }}
-            onCancel={() => setDatePickerOpen(false)}
+            onCancel={() => setActivePicker(null)}
           />
         )}
 
@@ -2567,5 +2759,15 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: '#0F0FBD',
+  },
+  dateRangeGrid: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  rangeErrorText: {
+    marginTop: 6,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#B91C1C',
   },
 });

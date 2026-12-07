@@ -11,7 +11,9 @@ import { api } from "./api.services";
  *  - Marking a milestone Completed does not change completion_percent on its own.
  *  - update_task / update_checklist_item only accept PUT; delete_task / delete_checklist_item
  *    only DELETE (POST returns 403).
- *  - update_task ignores null: send "" to clear due_date / description / assigned_to.
+ *  - update_task ignores null: send "" to clear due_date / start_date / end_date / description / assigned_to.
+ *  - start_date / end_date are optional; end before start is rejected
+ *    ("End date cannot be earlier than start date").
  *  - update_task ignores `milestone` (a task can't be moved to another milestone).
  *  - delete_task refuses template tasks (is_custom = 0).
  *  - apply_roadmap_template takes only { venture }: every venture gets the standard
@@ -117,8 +119,13 @@ export interface VentureTask {
   /** Display name of the assignee, or null. */
   assigned_to_name?: string | null;
   due_date: string | null;
+  /** Optional planned window ("YYYY-MM-DD"); end can't be before start. */
+  start_date: string | null;
+  end_date: string | null;
   description: string | null;
   order_in_column: number;
+  /** When the task was created (used to place undated tasks on the Gantt chart). */
+  creation?: string;
   /** 1 = created by the student (deletable); 0 = generated from a roadmap template. */
   is_custom: number;
   checklist: VentureTaskChecklist[];
@@ -141,6 +148,8 @@ export interface NewTaskPayload {
   priority?: TaskPriority;
   assigned_to?: string | null;
   due_date?: string | null;
+  start_date?: string | null;
+  end_date?: string | null;
   description?: string | null;
   order_in_column?: number;
   checklist?: { checklist_item: string; is_completed?: number }[];
@@ -148,7 +157,7 @@ export interface NewTaskPayload {
 }
 
 export type TaskPatch = Partial<
-  Pick<VentureTask, "title" | "status" | "priority" | "assigned_to" | "due_date" | "description" | "order_in_column">
+  Pick<VentureTask, "title" | "status" | "priority" | "assigned_to" | "due_date" | "start_date" | "end_date" | "description" | "order_in_column">
 > & {
   dependencies?: DependencyInput[];
 };
@@ -307,6 +316,9 @@ const toTask = (t: Partial<VentureTask>): VentureTask => ({
   assigned_to: t.assigned_to || null,
   assigned_to_name: t.assigned_to_name || null,
   due_date: t.due_date ?? null,
+  start_date: t.start_date || null,
+  end_date: t.end_date || null,
+  creation: t.creation || undefined,
   description: t.description ?? null,
   order_in_column: num(t.order_in_column),
   is_custom: num(t.is_custom),

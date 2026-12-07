@@ -17,6 +17,7 @@ import {
   ArrowRight,
   ArrowRightLeft,
   CalendarDays,
+  ChartGantt,
   Check,
   CheckCircle2,
   CheckSquare,
@@ -73,7 +74,9 @@ import {
   taskGate,
   type TaskGate,
 } from '@/components/venturelab/execution/executionHelpers';
+import { DateRangePill } from '@/components/venturelab/execution/DateRangePill';
 import { GateBadge } from '@/components/venturelab/execution/GateBadge';
+import { TaskGanttChart } from '@/components/venturelab/execution/TaskGanttChart';
 import { TaskListView } from '@/components/venturelab/execution/TaskListView';
 import {
   DeleteMilestoneModal,
@@ -105,7 +108,10 @@ import {
 } from '@/components/venturelab/shared/VentureSwitcherModal';
 import { VentureEmptyState } from '@/components/venturelab/shared/VentureEmptyState';
 
-const TASKS_VIEW_KEY = 'stridenex:venturelab:tasks-list-view';
+const TASKS_VIEW_KEY = 'stridenex:venturelab:tasks-view';
+const LEGACY_TASKS_VIEW_KEY = 'stridenex:venturelab:tasks-list-view';
+const TASK_VIEWS = ['board', 'list', 'gantt'] as const;
+type TaskView = (typeof TASK_VIEWS)[number];
 
 const initialsOf = (label: string): string =>
   label
@@ -157,7 +163,7 @@ export const ExecutionHubScreen = () => {
   const [filter, setFilter] = useState<string | null>(null);
   const [assigneeFilter, setAssigneeFilter] = useState<string>('');
   const [assigneePickerOpen, setAssigneePickerOpen] = useState(false);
-  const [listView, setListView] = useState(false);
+  const [taskView, setTaskView] = useState<TaskView>('board');
 
   // Modals
   const [milestoneForm, setMilestoneForm] = useState<{ milestone?: VentureMilestone } | null>(null);
@@ -189,22 +195,29 @@ export const ExecutionHubScreen = () => {
     return next;
   };
 
-  // Load persisted list/board preference matching Web useLocalFlag
+  // Load persisted Board | List | Gantt preference matching Web useLocalChoice
   useEffect(() => {
-    AsyncStorage.getItem(TASKS_VIEW_KEY)
-      .then((val) => {
+    Promise.all([
+      AsyncStorage.getItem(TASKS_VIEW_KEY),
+      AsyncStorage.getItem(LEGACY_TASKS_VIEW_KEY),
+    ])
+      .then(([val, legacy]) => {
         if (route?.params?.tab === 'project') {
-          setListView(false);
-        } else if (val === '1' || val === 'true') {
-          setListView(true);
+          setTaskView('board');
+          return;
+        }
+        if (val && (TASK_VIEWS as readonly string[]).includes(val)) {
+          setTaskView(val as TaskView);
+        } else if (val === null && (legacy === '1' || legacy === 'true')) {
+          setTaskView('list');
         }
       })
       .catch(() => {});
   }, [route?.params?.tab]);
 
-  const toggleListView = useCallback((nextIsList: boolean) => {
-    setListView(nextIsList);
-    AsyncStorage.setItem(TASKS_VIEW_KEY, nextIsList ? '1' : '0').catch(() => {});
+  const handleChangeView = useCallback((nextView: TaskView) => {
+    setTaskView(nextView);
+    AsyncStorage.setItem(TASKS_VIEW_KEY, nextView).catch(() => {});
   }, []);
 
   // Load milestones, tasks, permissions & invitations for a venture (APIs 3 & 7 + team)
@@ -1433,9 +1446,9 @@ export const ExecutionHubScreen = () => {
             {/* Task Board Section */}
             <View>
               <View style={styles.boardHeaderRow}>
-                <View style={{ flex: 1 }}>
+                <View style={{ flex: 1, minWidth: 140 }}>
                   <Text style={styles.sectionTitle}>Task Board</Text>
-                  {listView ? null : selectedMilestone ? (
+                  {taskView === 'list' ? null : selectedMilestone ? (
                     <TouchableOpacity
                       style={styles.activeFilterPill}
                       onPress={() => setFilter(null)}
@@ -1453,40 +1466,35 @@ export const ExecutionHubScreen = () => {
                   )}
                 </View>
 
-                {/* Board / List View Toggle & Assignee Filter */}
-                <View style={{ alignItems: 'flex-end', gap: 6 }}>
-                  <View style={styles.viewToggleGroup}>
-                    <TouchableOpacity
-                      style={[styles.viewToggleBtn, !listView && styles.viewToggleBtnActive]}
-                      onPress={() => toggleListView(false)}
-                      activeOpacity={0.75}
-                    >
-                      <Columns3 size={14} color={!listView ? '#0F172A' : '#64748B'} />
-                      <Text
-                        style={[
-                          styles.viewToggleText,
-                          !listView && styles.viewToggleTextActive,
-                        ]}
+                {/* Board / List / Gantt View Toggle */}
+                <View style={styles.viewToggleGroup}>
+                  {(
+                    [
+                      ['board', 'Board', Columns3],
+                      ['list', 'List', List],
+                      ['gantt', 'Gantt', ChartGantt],
+                    ] as const
+                  ).map(([v, lbl, Icon]) => {
+                    const active = taskView === v;
+                    return (
+                      <TouchableOpacity
+                        key={v}
+                        style={[styles.viewToggleBtn, active && styles.viewToggleBtnActive]}
+                        onPress={() => handleChangeView(v)}
+                        activeOpacity={0.75}
                       >
-                        Board
-                      </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[styles.viewToggleBtn, listView && styles.viewToggleBtnActive]}
-                      onPress={() => toggleListView(true)}
-                      activeOpacity={0.75}
-                    >
-                      <List size={14} color={listView ? '#0F172A' : '#64748B'} />
-                      <Text
-                        style={[
-                          styles.viewToggleText,
-                          listView && styles.viewToggleTextActive,
-                        ]}
-                      >
-                        List
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
+                        <Icon size={13} color={active ? '#0F172A' : '#64748B'} />
+                        <Text
+                          style={[
+                            styles.viewToggleText,
+                            active && styles.viewToggleTextActive,
+                          ]}
+                        >
+                          {lbl}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
                 </View>
               </View>
 
@@ -1524,8 +1532,8 @@ export const ExecutionHubScreen = () => {
                 </View>
               )}
 
-              {/* Empty Board Callout (Board view only — List view renders its own empty state) */}
-              {!listView && shownTasks.length === 0 && (
+              {/* Empty Board Callout (Board view only — List/Gantt views render their own empty states) */}
+              {taskView === 'board' && shownTasks.length === 0 && (
                 <View style={styles.emptyBoardCard}>
                   <View style={styles.emptyBoardIcon}>
                     <Inbox size={20} color="#64748B" />
@@ -1564,8 +1572,17 @@ export const ExecutionHubScreen = () => {
                 </View>
               )}
 
-              {/* List View vs Kanban Board View */}
-              {listView ? (
+              {/* Gantt View vs List View vs Kanban Board View */}
+              {taskView === 'gantt' ? (
+                <TaskGanttChart
+                  tasks={shownTasks}
+                  milestones={milestones}
+                  ventureCreatedAt={activeVenture?.creation}
+                  onOpen={(t) => setOpenTaskId(t.name)}
+                  gateOf={gateOf}
+                  assigneeLabels={assigneeLabels}
+                />
+              ) : taskView === 'list' ? (
                 <TaskListView
                   key={activeVenture?.name || 'none'}
                   tasks={shownTasks}
@@ -1676,7 +1693,7 @@ export const ExecutionHubScreen = () => {
                                   </View>
                                 )}
 
-                                {(t.due_date || t.checklist.length > 0 || t.assigned_to) && (
+                                {(t.due_date || t.start_date || t.end_date || t.checklist.length > 0 || t.assigned_to) && (
                                   <View style={styles.taskCardFooter}>
                                     {t.due_date ? (
                                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
@@ -1686,6 +1703,7 @@ export const ExecutionHubScreen = () => {
                                         </Text>
                                       </View>
                                     ) : null}
+                                    <DateRangePill t={t} />
                                     {t.checklist.length > 0 && (
                                       <View
                                         style={[
@@ -2543,6 +2561,7 @@ const styles = StyleSheet.create({
   },
   boardHeaderRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,

@@ -30,6 +30,7 @@ import {
   type VentureTask,
 } from '@/api/execution.services';
 import { dueInfo, PRIORITY_TONE, STATUS_TONE, type TaskGate } from './executionHelpers';
+import { DateRangePill } from './DateRangePill';
 import { GateBadge } from './GateBadge';
 
 type TypeFilter = '' | 'template' | 'custom';
@@ -405,6 +406,8 @@ export const TaskListView = ({
                         <Text style={[styles.dueText, { color: due.color }]}>{due.label}</Text>
                       </View>
                     ) : null}
+
+                    <DateRangePill t={t} />
 
                     {t.checklist.length > 0 && (
                       <View
