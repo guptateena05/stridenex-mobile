@@ -1,14 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { ChevronDown, Flag, Link2, X } from 'lucide-react-native';
+import { ChevronDown, ChevronUp, Flag, Link2, X } from 'lucide-react-native';
 import type {
   TaskDependency,
   VentureMilestone,
@@ -181,7 +179,7 @@ export const PrerequisitesField = ({
           <TouchableOpacity
             style={[styles.pickerBtn, (busy || candidates.length === 0) && { opacity: 0.55 }]}
             disabled={busy || candidates.length === 0}
-            onPress={() => setPickerOpen(true)}
+            onPress={() => setPickerOpen((v) => !v)}
             activeOpacity={0.75}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
@@ -195,112 +193,100 @@ export const PrerequisitesField = ({
                   : 'No other tasks to depend on'}
               </Text>
             </View>
-            <ChevronDown size={15} color="#64748B" />
+            {pickerOpen ? (
+              <ChevronUp size={15} color="#64748B" />
+            ) : (
+              <ChevronDown size={15} color="#64748B" />
+            )}
           </TouchableOpacity>
+          {pickerOpen && (
+            <View style={styles.inlinePickerCard}>
+              <ScrollView
+                style={{ maxHeight: 240 }}
+                nestedScrollEnabled
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+              >
+                {groups.map(({ m, tasks: msTasks }) => (
+                  <View key={m.name}>
+                    <View style={styles.groupHeader}>
+                      <Flag size={11} color="#4338CA" />
+                      <Text style={styles.groupHeaderText} numberOfLines={1}>
+                        M{m.sequence} · {m.title}
+                      </Text>
+                    </View>
+                    {msTasks.map((t) => {
+                      const tone = getStatusChipColors(t.status);
+                      return (
+                        <TouchableOpacity
+                          key={t.name}
+                          style={styles.optionRow}
+                          onPress={() => {
+                            setPickerOpen(false);
+                            onAdd(t.name);
+                          }}
+                        >
+                          <Text style={styles.optionTitle} numberOfLines={2}>
+                            {t.title}
+                          </Text>
+                          <View
+                            style={[
+                              styles.depStatusPill,
+                              { backgroundColor: tone.bg, borderColor: tone.border },
+                            ]}
+                          >
+                            <Text style={[styles.depStatusText, { color: tone.text }]}>
+                              {t.status}
+                            </Text>
+                          </View>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                ))}
+
+                {loose.length > 0 && (
+                  <View>
+                    <View style={styles.groupHeader}>
+                      <Text style={styles.groupHeaderText}>No milestone</Text>
+                    </View>
+                    {loose.map((t) => {
+                      const tone = getStatusChipColors(t.status);
+                      return (
+                        <TouchableOpacity
+                          key={t.name}
+                          style={styles.optionRow}
+                          onPress={() => {
+                            setPickerOpen(false);
+                            onAdd(t.name);
+                          }}
+                        >
+                          <Text style={styles.optionTitle} numberOfLines={2}>
+                            {t.title}
+                          </Text>
+                          <View
+                            style={[
+                              styles.depStatusPill,
+                              { backgroundColor: tone.bg, borderColor: tone.border },
+                            ]}
+                          >
+                            <Text style={[styles.depStatusText, { color: tone.text }]}>
+                              {t.status}
+                            </Text>
+                          </View>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                )}
+              </ScrollView>
+            </View>
+          )}
           <Text style={styles.ruleHint}>
             A task can’t be marked Done until all its prerequisites are Done.
           </Text>
         </>
       )}
-
-      {/* Grouped Task Picker Modal */}
-      <Modal
-        visible={pickerOpen}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setPickerOpen(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => setPickerOpen(false)} />
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <View style={{ flex: 1, marginRight: 8 }}>
-                <Text style={styles.modalTitle}>Add prerequisite task</Text>
-                <Text style={styles.modalSub}>Select a task that must be Done first</Text>
-              </View>
-              <TouchableOpacity onPress={() => setPickerOpen(false)}>
-                <X size={18} color="#64748B" />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView style={{ maxHeight: 380 }} showsVerticalScrollIndicator={false}>
-              {groups.map(({ m, tasks: msTasks }) => (
-                <View key={m.name}>
-                  <View style={styles.groupHeader}>
-                    <Flag size={11} color="#4338CA" />
-                    <Text style={styles.groupHeaderText} numberOfLines={1}>
-                      M{m.sequence} · {m.title}
-                    </Text>
-                  </View>
-                  {msTasks.map((t) => {
-                    const tone = getStatusChipColors(t.status);
-                    return (
-                      <TouchableOpacity
-                        key={t.name}
-                        style={styles.optionRow}
-                        onPress={() => {
-                          setPickerOpen(false);
-                          onAdd(t.name);
-                        }}
-                      >
-                        <Text style={styles.optionTitle} numberOfLines={2}>
-                          {t.title}
-                        </Text>
-                        <View
-                          style={[
-                            styles.depStatusPill,
-                            { backgroundColor: tone.bg, borderColor: tone.border },
-                          ]}
-                        >
-                          <Text style={[styles.depStatusText, { color: tone.text }]}>
-                            {t.status}
-                          </Text>
-                        </View>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              ))}
-
-              {loose.length > 0 && (
-                <View>
-                  <View style={styles.groupHeader}>
-                    <Text style={styles.groupHeaderText}>No milestone</Text>
-                  </View>
-                  {loose.map((t) => {
-                    const tone = getStatusChipColors(t.status);
-                    return (
-                      <TouchableOpacity
-                        key={t.name}
-                        style={styles.optionRow}
-                        onPress={() => {
-                          setPickerOpen(false);
-                          onAdd(t.name);
-                        }}
-                      >
-                        <Text style={styles.optionTitle} numberOfLines={2}>
-                          {t.title}
-                        </Text>
-                        <View
-                          style={[
-                            styles.depStatusPill,
-                            { backgroundColor: tone.bg, borderColor: tone.border },
-                          ]}
-                        >
-                          <Text style={[styles.depStatusText, { color: tone.text }]}>
-                            {t.status}
-                          </Text>
-                        </View>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              )}
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 };
@@ -412,40 +398,13 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#64748B',
   },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.48)',
-    justifyContent: 'center',
-    padding: 18,
-  },
-  modalCard: {
+  inlinePickerCard: {
+    marginTop: 6,
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    paddingVertical: 12,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.16,
-    shadowRadius: 14,
-    elevation: 10,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingBottom: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-  },
-  modalTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  modalSub: {
-    fontSize: 11.5,
-    color: '#64748B',
-    marginTop: 2,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    overflow: 'hidden',
   },
   groupHeader: {
     flexDirection: 'row',

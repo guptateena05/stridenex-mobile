@@ -1087,7 +1087,10 @@ export const DashboardHeader = ({
           )}
 
           <TouchableOpacity
-            style={[styles.iconBtn, isVentureLabHeader && styles.iconBtnCompact]}
+            style={[
+              styles.iconBtn,
+              isVentureLabHeader && [styles.iconBtnCompact, unreadCount > 9 && { marginRight: 5 }],
+            ]}
             onPress={toggleNotifications}
             activeOpacity={0.7}
           >
@@ -1100,12 +1103,14 @@ export const DashboardHeader = ({
               <View
                 style={[
                   styles.unreadBadge,
-                  unreadCount > 99 && { minWidth: 32, right: -8 }
+                  unreadCount > 9 && { minWidth: 25, right: -8 },
+                  unreadCount > 99 && { minWidth: 32, right: -10 },
                 ]}
               >
                 <Text
                   style={styles.unreadBadgeText}
                   allowFontScaling={false}
+                  numberOfLines={1}
                 >
                   {unreadCount > 99 ? '99+' : unreadCount}
                 </Text>
@@ -1387,13 +1392,14 @@ const styles = StyleSheet.create({
   },
   unreadBadge: {
     position: 'absolute',
-    top: -1,
-    right: -4,
+    top: -2,
+    right: -5,
     backgroundColor: '#EF4444',
     borderRadius: 10,
     minWidth: 20,
     height: 19,
-    paddingHorizontal: 5,
+    paddingHorizontal: 4,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1.5,
@@ -1404,7 +1410,8 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '800',
     textAlign: 'center',
-    includeFontPadding: false,
+    lineHeight: 12,
+    flexShrink: 0,
   },
   modalOverlay: {
     flex: 1,

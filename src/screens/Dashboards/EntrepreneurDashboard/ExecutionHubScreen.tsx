@@ -947,10 +947,12 @@ export const ExecutionHubScreen = () => {
       <ScrollView
         contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 100 }]}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => activeVenture && loadExecutionForVenture(activeVenture.name, true)}
+            tintColor="#0F0FBD"
             colors={['#0F0FBD']}
           />
         }

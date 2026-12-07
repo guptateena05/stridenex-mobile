@@ -1,15 +1,13 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Check, ChevronDown, X } from 'lucide-react-native';
+import { Check, ChevronDown, ChevronUp } from 'lucide-react-native';
 import { useVentureArchetypes } from './useVentureArchetypes';
 
 /**
@@ -42,7 +40,7 @@ export const ArchetypeSelectField = ({
 
   const openPicker = () => {
     a.ensureLoaded();
-    setModalOpen(true);
+    setModalOpen((prev) => !prev);
   };
 
   return (
@@ -52,8 +50,74 @@ export const ArchetypeSelectField = ({
         <Text style={[styles.triggerText, !value && { color: '#64748B' }]} numberOfLines={1}>
           {displayLabel}
         </Text>
-        <ChevronDown size={16} color="#64748B" />
+        {modalOpen ? (
+          <ChevronUp size={16} color="#64748B" />
+        ) : (
+          <ChevronDown size={16} color="#64748B" />
+        )}
       </TouchableOpacity>
+
+      {modalOpen && (
+        <View style={styles.inlineMenu}>
+          {a.loading && options.length === 0 ? (
+            <View style={styles.loadingBox}>
+              <ActivityIndicator size="small" color="#0F0FBD" />
+              <Text style={styles.loadingText}>Loading solution types…</Text>
+            </View>
+          ) : (
+            <ScrollView
+              style={{ maxHeight: 220 }}
+              nestedScrollEnabled
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator
+            >
+              <TouchableOpacity
+                style={[styles.optionRow, !value && styles.optionRowSelected]}
+                onPress={() => {
+                  onChange('');
+                  setModalOpen(false);
+                }}
+              >
+                <View style={{ flex: 1, marginRight: 8 }}>
+                  <Text style={[styles.optionTitle, !value && styles.optionTitleSelected]}>
+                    Not sure yet
+                  </Text>
+                  <Text style={styles.optionDesc}>
+                    Choose later when starting Execution Hub
+                  </Text>
+                </View>
+                {!value && <Check size={16} color="#0F0FBD" strokeWidth={2.5} />}
+              </TouchableOpacity>
+
+              {options.map((item) => {
+                const selected = item.name === value;
+                return (
+                  <TouchableOpacity
+                    key={item.name}
+                    style={[styles.optionRow, selected && styles.optionRowSelected]}
+                    onPress={() => {
+                      onChange(item.name);
+                      setModalOpen(false);
+                    }}
+                  >
+                    <View style={{ flex: 1, marginRight: 8 }}>
+                      <Text style={[styles.optionTitle, selected && styles.optionTitleSelected]}>
+                        {item.title}
+                      </Text>
+                      {item.description ? (
+                        <Text style={styles.optionDesc} numberOfLines={2}>
+                          {item.description}
+                        </Text>
+                      ) : null}
+                    </View>
+                    {selected && <Check size={16} color="#0F0FBD" strokeWidth={2.5} />}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          )}
+        </View>
+      )}
 
       {a.error ? (
         <View style={styles.errorRow}>
@@ -67,82 +131,6 @@ export const ArchetypeSelectField = ({
           {hint || 'Used with your sector to build a tailored execution roadmap.'}
         </Text>
       )}
-
-      <Modal
-        visible={modalOpen}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setModalOpen(false)}
-      >
-        <View style={styles.overlay}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => setModalOpen(false)} />
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Select Solution Type</Text>
-              <TouchableOpacity
-                onPress={() => setModalOpen(false)}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <X size={20} color="#64748B" />
-              </TouchableOpacity>
-            </View>
-
-            {a.loading && options.length === 0 ? (
-              <View style={styles.loadingBox}>
-                <ActivityIndicator size="small" color="#0F0FBD" />
-                <Text style={styles.loadingText}>Loading solution types…</Text>
-              </View>
-            ) : (
-              <ScrollView style={{ maxHeight: 340 }} showsVerticalScrollIndicator>
-                <TouchableOpacity
-                  style={[styles.optionRow, !value && styles.optionRowSelected]}
-                  onPress={() => {
-                    onChange('');
-                    setModalOpen(false);
-                  }}
-                >
-                  <View style={{ flex: 1, marginRight: 8 }}>
-                    <Text style={[styles.optionTitle, !value && styles.optionTitleSelected]}>
-                      Not sure yet
-                    </Text>
-                    <Text style={styles.optionDesc}>
-                      Choose later when starting Execution Hub
-                    </Text>
-                  </View>
-                  {!value && <Check size={16} color="#0F0FBD" strokeWidth={2.5} />}
-                </TouchableOpacity>
-
-                {options.map((item) => {
-                  const selected = item.name === value;
-                  return (
-                    <TouchableOpacity
-                      key={item.name}
-                      style={[styles.optionRow, selected && styles.optionRowSelected]}
-                      onPress={() => {
-                        onChange(item.name);
-                        setModalOpen(false);
-                      }}
-                    >
-                      <View style={{ flex: 1, marginRight: 8 }}>
-                        <Text style={[styles.optionTitle, selected && styles.optionTitleSelected]}>
-                          {item.title}
-                        </Text>
-                        {item.description ? (
-                          <Text style={styles.optionDesc} numberOfLines={2}>
-                            {item.description}
-                          </Text>
-                        ) : null}
-                      </View>
-                      {selected && <Check size={16} color="#0F0FBD" strokeWidth={2.5} />}
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            )}
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 };
@@ -196,33 +184,13 @@ const styles = StyleSheet.create({
     color: '#DC2626',
     textDecorationLine: 'underline',
   },
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.48)',
-    justifyContent: 'center',
-    padding: 18,
-  },
-  modalCard: {
+  inlineMenu: {
+    marginTop: 6,
     backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    padding: 18,
-    maxHeight: '78%',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.16,
-    shadowRadius: 16,
-    elevation: 12,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 10,
-  },
-  modalTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: '#0F172A',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 12,
+    overflow: 'hidden',
   },
   loadingBox: {
     paddingVertical: 28,

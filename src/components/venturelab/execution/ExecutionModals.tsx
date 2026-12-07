@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   ScrollView,
@@ -10,7 +11,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import DateTimePickerModal from 'react-native-modal-datetime-picker';
+import DateTimePicker from '@react-native-community/datetimepicker';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowRightLeft,
   CalendarDays,
@@ -61,6 +63,77 @@ import {
   type TaskGate,
 } from './executionHelpers';
 import { PrerequisitesField } from './PrerequisitesField';
+
+/**
+ * In-modal date picker using native Android dialog on Android and an inline
+ * spinner sheet inside the active Modal on iOS (prevents UIKit double-Modal drop).
+ */
+const InModalDatePicker = ({
+  visible,
+  value,
+  onConfirm,
+  onCancel,
+}: {
+  visible: boolean;
+  value: Date;
+  onConfirm: (date: Date) => void;
+  onCancel: () => void;
+}) => {
+  const [draft, setDraft] = useState<Date>(value);
+  useEffect(() => {
+    if (visible) setDraft(value);
+  }, [visible, value]);
+
+  if (!visible) return null;
+
+  if (Platform.OS === 'android') {
+    return (
+      <DateTimePicker
+        value={value}
+        mode="date"
+        display="default"
+        onChange={(event, selected) => {
+          if (event.type === 'set' && selected) {
+            onConfirm(selected);
+          } else {
+            onCancel();
+          }
+        }}
+      />
+    );
+  }
+
+  return (
+    <View style={styles.innerModalOverlay}>
+      <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onCancel} />
+      <View style={styles.iosDateCard}>
+        <View style={styles.iosDateHeader}>
+          <TouchableOpacity onPress={onCancel} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Text style={styles.iosDateCancelText}>Cancel</Text>
+          </TouchableOpacity>
+          <Text style={styles.iosDateTitle}>Select Date</Text>
+          <TouchableOpacity
+            onPress={() => onConfirm(draft)}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Text style={styles.iosDateDoneText}>Done</Text>
+          </TouchableOpacity>
+        </View>
+        <DateTimePicker
+          value={draft}
+          mode="date"
+          display="spinner"
+          themeVariant="light"
+          textColor="#0F172A"
+          onChange={(_event, selected) => {
+            if (selected) setDraft(selected);
+          }}
+          style={{ width: '100%', height: 210 }}
+        />
+      </View>
+    </View>
+  );
+};
 
 /* ========================================================================== */
 /* 1. Milestone Form Modal (Create / Edit)                                    */
@@ -157,13 +230,17 @@ export const MilestoneFormModal = ({
 
   return (
     <Modal visible={open} transparent animationType="fade" onRequestClose={() => !busy && onClose()}>
-      <View style={styles.overlay}>
-        <TouchableOpacity
-          style={StyleSheet.absoluteFill}
-          activeOpacity={1}
-          onPress={() => !busy && onClose()}
-        />
-        <View style={styles.card}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View style={styles.overlay}>
+          <TouchableOpacity
+            style={StyleSheet.absoluteFill}
+            activeOpacity={1}
+            onPress={() => !busy && onClose()}
+          />
+          <View style={styles.card}>
           <View style={styles.header}>
             <View style={{ flex: 1, marginRight: 8 }}>
               <Text style={styles.title}>
@@ -363,18 +440,18 @@ export const MilestoneFormModal = ({
             </TouchableOpacity>
           </View>
         </View>
-      </View>
 
-      <DateTimePickerModal
-        isVisible={datePickerOpen}
-        mode="date"
-        date={parseDay(date) ?? new Date()}
-        onConfirm={(selected) => {
-          setDate(toIsoYmd(selected));
-          setDatePickerOpen(false);
-        }}
-        onCancel={() => setDatePickerOpen(false)}
-      />
+        <InModalDatePicker
+          visible={datePickerOpen}
+          value={parseDay(date) ?? new Date()}
+          onConfirm={(selected) => {
+            setDate(toIsoYmd(selected));
+            setDatePickerOpen(false);
+          }}
+          onCancel={() => setDatePickerOpen(false)}
+        />
+      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };
@@ -498,13 +575,17 @@ export const TaskFormModal = ({
 
   return (
     <Modal visible={open} transparent animationType="fade" onRequestClose={() => !busy && onClose()}>
-      <View style={styles.overlay}>
-        <TouchableOpacity
-          style={StyleSheet.absoluteFill}
-          activeOpacity={1}
-          onPress={() => !busy && onClose()}
-        />
-        <View style={[styles.card, { maxHeight: '90%' }]}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View style={styles.overlay}>
+          <TouchableOpacity
+            style={StyleSheet.absoluteFill}
+            activeOpacity={1}
+            onPress={() => !busy && onClose()}
+          />
+          <View style={[styles.card, { maxHeight: '90%' }]}>
           <View style={styles.header}>
             <View style={{ flex: 1, marginRight: 8 }}>
               <Text style={styles.title}>New task</Text>
@@ -807,18 +888,18 @@ export const TaskFormModal = ({
             </TouchableOpacity>
           </View>
         </View>
-      </View>
 
-      <DateTimePickerModal
-        isVisible={datePickerOpen}
-        mode="date"
-        date={parseDay(due) ?? new Date()}
-        onConfirm={(selected) => {
-          setDue(toIsoYmd(selected));
-          setDatePickerOpen(false);
-        }}
-        onCancel={() => setDatePickerOpen(false)}
-      />
+        <InModalDatePicker
+          visible={datePickerOpen}
+          value={parseDay(due) ?? new Date()}
+          onConfirm={(selected) => {
+            setDue(toIsoYmd(selected));
+            setDatePickerOpen(false);
+          }}
+          onCancel={() => setDatePickerOpen(false)}
+        />
+      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };
@@ -983,6 +1064,7 @@ export const TaskDetailModal = ({
   actions: TaskDetailActions;
 }) => {
   const { showToast } = useToast();
+  const insets = useSafeAreaInsets();
   const [title, setTitle] = useState(task.title);
   const [desc, setDesc] = useState(task.description ?? '');
   const [descSaving, setDescSaving] = useState(false);
@@ -1129,9 +1211,24 @@ export const TaskDetailModal = ({
   };
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.detailOverlay}>
-        <View style={styles.detailSheet}>
+    <Modal
+      visible
+      transparent
+      animationType="slide"
+      onRequestClose={() => {
+        if (confirmDelete && !deleting) {
+          setConfirmDelete(false);
+          return;
+        }
+        onClose();
+      }}
+    >
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View style={styles.detailOverlay}>
+          <View style={styles.detailSheet}>
           {/* Header */}
           <View style={styles.detailHeader}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
@@ -1492,7 +1589,7 @@ export const TaskDetailModal = ({
           </ScrollView>
 
           {/* Footer */}
-          <View style={styles.detailFooter}>
+          <View style={[styles.detailFooter, { paddingBottom: Math.max(insets.bottom, 12) }]}>
             {readOnly ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
                 <Lock size={13} color="#64748B" />
@@ -1522,63 +1619,58 @@ export const TaskDetailModal = ({
             </TouchableOpacity>
           </View>
         </View>
-      </View>
 
-      {!readOnly && (
-        <DateTimePickerModal
-          isVisible={datePickerOpen}
-          mode="date"
-          date={parseDay(task.due_date) ?? new Date()}
-          onConfirm={(selected) => {
-            setDatePickerOpen(false);
-            update({ due_date: toIsoYmd(selected) }, 'due date');
-          }}
-          onCancel={() => setDatePickerOpen(false)}
-        />
-      )}
+        {!readOnly && (
+          <InModalDatePicker
+            visible={datePickerOpen}
+            value={parseDay(task.due_date) ?? new Date()}
+            onConfirm={(selected) => {
+              setDatePickerOpen(false);
+              update({ due_date: toIsoYmd(selected) }, 'due date');
+            }}
+            onCancel={() => setDatePickerOpen(false)}
+          />
+        )}
 
-      {/* Delete Task Confirmation */}
-      <Modal
-        visible={confirmDelete}
-        transparent
-        animationType="fade"
-        onRequestClose={() => !deleting && setConfirmDelete(false)}
-      >
-        <View style={styles.overlay}>
-          <View style={styles.card}>
-            <Text style={styles.title}>Delete this task?</Text>
-            <Text style={[styles.subtitle, { marginTop: 6 }]}>
-              “{task.title}”
-              {total ? ` and its ${total} subtask${total === 1 ? '' : 's'}` : ''} will be removed.
-              This can’t be undone.
-            </Text>
-            <Text style={{ fontSize: 12.5, color: '#64748B', marginTop: 8 }}>
-              Custom tasks can be deleted; template tasks stay on the roadmap.
-            </Text>
-            <View style={styles.footer}>
-              <TouchableOpacity
-                style={styles.outlineBtn}
-                onPress={() => setConfirmDelete(false)}
-                disabled={deleting}
-              >
-                <Text style={styles.outlineBtnText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.dangerBtn, deleting && { opacity: 0.7 }]}
-                onPress={removeTask}
-                disabled={deleting}
-              >
-                {deleting ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" style={{ marginRight: 6 }} />
-                ) : (
-                  <Trash2 size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
-                )}
-                <Text style={styles.primaryBtnText}>{deleting ? 'Deleting…' : 'Delete'}</Text>
-              </TouchableOpacity>
+        {/* Delete Task Confirmation (rendered inside same Modal for iOS UIKit compatibility) */}
+        {confirmDelete && (
+          <View style={styles.innerModalOverlay}>
+            <View style={styles.card}>
+              <Text style={styles.title}>Delete this task?</Text>
+              <Text style={[styles.subtitle, { marginTop: 6 }]}>
+                “{task.title}”
+                {total ? ` and its ${total} subtask${total === 1 ? '' : 's'}` : ''} will be removed.
+                This can’t be undone.
+              </Text>
+              <Text style={{ fontSize: 12.5, color: '#64748B', marginTop: 8 }}>
+                Custom tasks can be deleted; template tasks stay on the roadmap.
+              </Text>
+              <View style={styles.footer}>
+                <TouchableOpacity
+                  style={styles.outlineBtn}
+                  onPress={() => setConfirmDelete(false)}
+                  disabled={deleting}
+                >
+                  <Text style={styles.outlineBtnText}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.dangerBtn, deleting && { opacity: 0.7 }]}
+                  onPress={removeTask}
+                  disabled={deleting}
+                >
+                  {deleting ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" style={{ marginRight: 6 }} />
+                  ) : (
+                    <Trash2 size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
+                  )}
+                  <Text style={styles.primaryBtnText}>{deleting ? 'Deleting…' : 'Delete'}</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           </View>
-        </View>
-      </Modal>
+        )}
+      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };
@@ -2430,5 +2522,50 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '600',
     color: '#92400E',
+  },
+  innerModalOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(15, 23, 42, 0.48)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 18,
+    zIndex: 40,
+  },
+  iosDateCard: {
+    width: '100%',
+    maxWidth: 360,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.18,
+    shadowRadius: 18,
+    elevation: 12,
+  },
+  iosDateHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    backgroundColor: '#F8FAFC',
+  },
+  iosDateTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  iosDateCancelText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  iosDateDoneText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0F0FBD',
   },
 });

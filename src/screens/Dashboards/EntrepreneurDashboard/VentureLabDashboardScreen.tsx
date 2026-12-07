@@ -10,6 +10,8 @@ import {
   TextInput,
   Alert,
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { useSafeAreaInsets, SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -781,33 +783,32 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
                       </Text>
                     </View>
 
-                    {/* Card Footer: Updated time + Ownership summary + Open Venture button */}
+                    {/* Updated Timestamp Row */}
+                    <View style={styles.updatedTimeRow}>
+                      <Calendar size={13} color="#64748B" />
+                      <Text style={styles.updatedTimeText}>{v.updatedTime}</Text>
+                    </View>
+
+                    {/* Card Footer: Ownership summary + Open Venture button */}
                     <View style={styles.ventureCardFooter}>
-                      <View style={styles.updatedTimeRow}>
-                        <Calendar size={13} color="#64748B" />
-                        <Text style={styles.updatedTimeText}>{v.updatedTime}</Text>
+                      <View style={styles.ownershipInline}>
+                        <Users size={12} color="#64748B" />
+                        <Text style={styles.ownershipInlineText} numberOfLines={1}>
+                          {formatOwnershipFooter({
+                            myPermission: v.myPermission,
+                            collaboratorsCount: v.collaboratorsCount,
+                          })}
+                        </Text>
                       </View>
 
-                      <View style={styles.footerRightRow}>
-                        <View style={styles.ownershipInline}>
-                          <Users size={12} color="#64748B" />
-                          <Text style={styles.ownershipInlineText} numberOfLines={1}>
-                            {formatOwnershipFooter({
-                              myPermission: v.myPermission,
-                              collaboratorsCount: v.collaboratorsCount,
-                            })}
-                          </Text>
-                        </View>
-
-                        <TouchableOpacity
-                          style={[styles.openVentureBtn, !isActive && { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#CBD5E1' }]}
-                          onPress={() => handleOpenVenture(v)}
-                          activeOpacity={0.85}
-                        >
-                          <Text style={[styles.openVentureBtnText, !isActive && { color: '#0F172A' }]}>Open Venture</Text>
-                          <ArrowRight size={14} color={isActive ? '#FFFFFF' : '#0F172A'} />
-                        </TouchableOpacity>
-                      </View>
+                      <TouchableOpacity
+                        style={[styles.openVentureBtn, !isActive && { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#CBD5E1' }]}
+                        onPress={() => handleOpenVenture(v)}
+                        activeOpacity={0.85}
+                      >
+                        <Text style={[styles.openVentureBtnText, !isActive && { color: '#0F172A' }]}>Open Venture</Text>
+                        <ArrowRight size={14} color={isActive ? '#FFFFFF' : '#0F172A'} />
+                      </TouchableOpacity>
                     </View>
                   </View>
                 );
@@ -934,12 +935,16 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
         onCreateNew={() => setShowCreateModal(true)}
       />
 
-      {/* Create Venture Modal */}
+      {/* Create Venture Modal (Sector picker renders inside the same Modal for iOS UIKit compatibility) */}
       <Modal
         visible={showCreateModal}
         transparent
         animationType="fade"
         onRequestClose={() => {
+          if (isSelectingSector) {
+            setIsSelectingSector(false);
+            return;
+          }
           setShowCreateModal(false);
           setNewVentureName('');
           setNewVentureSector('Agriculture & Agro Products');
@@ -949,215 +954,216 @@ export const VentureLabDashboardScreen = ({ route }: any) => {
           setSectorSearch('');
         }}
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.createModalCard}>
-            <View style={styles.createModalHeader}>
-              <View>
-                <Text style={styles.createModalTitle}>Create New Venture</Text>
-                <Text style={styles.createModalSubtitle}>
-                  Give your venture a name and a clear starting problem.
-                </Text>
-              </View>
-              <TouchableOpacity
-                onPress={() => {
-                  setShowCreateModal(false);
-                  setNewVentureName('');
-                  setNewVentureSector('Agriculture & Agro Products');
-                  setNewVentureArchetype('');
-                  setNewVentureDesc('');
-                  setIsSelectingSector(false);
-                  setSectorSearch('');
-                }}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <X size={20} color="#64748B" />
-              </TouchableOpacity>
-            </View>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <View style={styles.modalBackdrop}>
+            {isSelectingSector ? (
+              <View style={styles.sectorPickerCard}>
+                <View style={styles.sectorPickerHeader}>
+                  <Text style={styles.sectorPickerTitle}>Select Industry Sector</Text>
+                  <TouchableOpacity onPress={() => setIsSelectingSector(false)}>
+                    <X size={18} color="#64748B" />
+                  </TouchableOpacity>
+                </View>
 
-            <ScrollView showsVerticalScrollIndicator={false}>
-              {/* Venture Name */}
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Venture Name</Text>
-                <TextInput
-                  style={styles.formInput}
-                  value={newVentureName}
-                  onChangeText={setNewVentureName}
-                  placeholder="e.g. DairyConnect"
-                  placeholderTextColor="#94A3B8"
-                  maxLength={60}
-                />
-              </View>
+                {/* Search Input */}
+                <View style={styles.sectorSearchRow}>
+                  <Search size={16} color="#94A3B8" />
+                  <TextInput
+                    style={styles.sectorSearchInput}
+                    placeholder="Search Industry Sector..."
+                    placeholderTextColor="#94A3B8"
+                    value={sectorSearch}
+                    onChangeText={(text) => {
+                      setSectorSearch(text);
+                      fetchSectors(1, text);
+                    }}
+                  />
+                </View>
 
-              {/* Industry Sector Dropdown */}
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Industry Sector</Text>
-                <TouchableOpacity
-                  style={styles.dropdownTrigger}
-                  onPress={() => {
-                    setSectorSearch('');
-                    fetchSectors(1, '');
-                    setIsSelectingSector(true);
-                  }}
-                  activeOpacity={0.8}
-                >
-                  <Text style={styles.dropdownTriggerText} numberOfLines={1}>
-                    {newVentureSector}
-                  </Text>
-                  <ChevronDown size={18} color="#64748B" />
-                </TouchableOpacity>
-              </View>
-
-              {/* Solution Type (optional) */}
-              <ArchetypeSelectField value={newVentureArchetype} onChange={setNewVentureArchetype} />
-
-              {/* Description / Tagline */}
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Description / Tagline</Text>
-                <TextInput
-                  style={[styles.formInput, styles.formTextarea]}
-                  value={newVentureDesc}
-                  onChangeText={setNewVentureDesc}
-                  placeholder="What starting problem does this solve?"
-                  placeholderTextColor="#94A3B8"
-                  multiline
-                  numberOfLines={3}
-                  textAlignVertical="top"
-                />
-              </View>
-            </ScrollView>
-
-            {/* Modal Actions */}
-            <View style={styles.createModalActions}>
-              <TouchableOpacity
-                style={styles.cancelBtn}
-                onPress={() => {
-                  setShowCreateModal(false);
-                  setNewVentureName('');
-                  setNewVentureSector('Agriculture & Agro Products');
-                  setNewVentureArchetype('');
-                  setNewVentureDesc('');
-                  setIsSelectingSector(false);
-                  setSectorSearch('');
-                }}
-              >
-                <Text style={styles.cancelBtnText}>Cancel</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.submitCreateBtn, submitting && styles.submitCreateBtnDisabled]}
-                disabled={submitting}
-                onPress={handleCreateVenture}
-              >
-                {submitting ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                {/* Sector List */}
+                {loadingSectors ? (
+                  <View style={{ padding: 24, alignItems: 'center' }}>
+                    <ActivityIndicator size="small" color="#0F0FBD" />
+                  </View>
                 ) : (
-                  <Text style={styles.submitCreateBtnText}>Create Venture</Text>
+                  <ScrollView
+                    style={{ maxHeight: 240 }}
+                    showsVerticalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                  >
+                    {sectorOptions.map((sector) => {
+                      const isSelected = newVentureSector === sector;
+                      return (
+                        <TouchableOpacity
+                          key={sector}
+                          style={[
+                            styles.sectorOptionRow,
+                            isSelected && styles.sectorOptionRowSelected,
+                          ]}
+                          onPress={() => {
+                            setNewVentureSector(sector);
+                            setIsSelectingSector(false);
+                          }}
+                        >
+                          <Text
+                            style={[
+                              styles.sectorOptionText,
+                              isSelected && styles.sectorOptionTextSelected,
+                            ]}
+                          >
+                            {sector}
+                          </Text>
+                          {isSelected && <Check size={16} color="#0F0FBD" strokeWidth={2.5} />}
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
                 )}
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
 
-      {/* Sector Dropdown Picker Modal with Search & Pagination */}
-      <Modal
-        visible={isSelectingSector}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setIsSelectingSector(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.sectorPickerCard}>
-            <View style={styles.sectorPickerHeader}>
-              <Text style={styles.sectorPickerTitle}>Select Industry Sector</Text>
-              <TouchableOpacity onPress={() => setIsSelectingSector(false)}>
-                <X size={18} color="#64748B" />
-              </TouchableOpacity>
-            </View>
+                {/* Pagination controls */}
+                {sectorPagination.total_pages > 1 && (
+                  <View style={styles.sectorPaginationRow}>
+                    <TouchableOpacity
+                      style={[
+                        styles.paginationBtn,
+                        !sectorPagination.has_prev && styles.paginationBtnDisabled,
+                      ]}
+                      disabled={!sectorPagination.has_prev}
+                      onPress={() => fetchSectors(sectorPage - 1, sectorSearch)}
+                    >
+                      <Text style={styles.paginationBtnText}>Previous</Text>
+                    </TouchableOpacity>
 
-            {/* Search Input */}
-            <View style={styles.sectorSearchRow}>
-              <Search size={16} color="#94A3B8" />
-              <TextInput
-                style={styles.sectorSearchInput}
-                placeholder="Search Industry Sector..."
-                placeholderTextColor="#94A3B8"
-                value={sectorSearch}
-                onChangeText={(text) => {
-                  setSectorSearch(text);
-                  fetchSectors(1, text);
-                }}
-              />
-            </View>
+                    <Text style={styles.paginationPageText}>
+                      Page {sectorPagination.page} of {sectorPagination.total_pages}
+                    </Text>
 
-            {/* Sector List */}
-            {loadingSectors ? (
-              <View style={{ padding: 24, alignItems: 'center' }}>
-                <ActivityIndicator size="small" color="#0F0FBD" />
+                    <TouchableOpacity
+                      style={[
+                        styles.paginationBtn,
+                        !sectorPagination.has_next && styles.paginationBtnDisabled,
+                      ]}
+                      disabled={!sectorPagination.has_next}
+                      onPress={() => fetchSectors(sectorPage + 1, sectorSearch)}
+                    >
+                      <Text style={styles.paginationBtnText}>Next</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
               </View>
             ) : (
-              <ScrollView style={{ maxHeight: 240 }} showsVerticalScrollIndicator={false}>
-                {sectorOptions.map((sector) => {
-                  const isSelected = newVentureSector === sector;
-                  return (
+              <View style={styles.createModalCard}>
+                <View style={styles.createModalHeader}>
+                  <View>
+                    <Text style={styles.createModalTitle}>Create New Venture</Text>
+                    <Text style={styles.createModalSubtitle}>
+                      Give your venture a name and a clear starting problem.
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setShowCreateModal(false);
+                      setNewVentureName('');
+                      setNewVentureSector('Agriculture & Agro Products');
+                      setNewVentureArchetype('');
+                      setNewVentureDesc('');
+                      setIsSelectingSector(false);
+                      setSectorSearch('');
+                    }}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <X size={20} color="#64748B" />
+                  </TouchableOpacity>
+                </View>
+
+                <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                  {/* Venture Name */}
+                  <View style={styles.formGroup}>
+                    <Text style={styles.formLabel}>Venture Name</Text>
+                    <TextInput
+                      style={styles.formInput}
+                      value={newVentureName}
+                      onChangeText={setNewVentureName}
+                      placeholder="e.g. DairyConnect"
+                      placeholderTextColor="#94A3B8"
+                      maxLength={60}
+                    />
+                  </View>
+
+                  {/* Industry Sector Dropdown */}
+                  <View style={styles.formGroup}>
+                    <Text style={styles.formLabel}>Industry Sector</Text>
                     <TouchableOpacity
-                      key={sector}
-                      style={[
-                        styles.sectorOptionRow,
-                        isSelected && styles.sectorOptionRowSelected,
-                      ]}
+                      style={styles.dropdownTrigger}
                       onPress={() => {
-                        setNewVentureSector(sector);
-                        setIsSelectingSector(false);
+                        setSectorSearch('');
+                        fetchSectors(1, '');
+                        setIsSelectingSector(true);
                       }}
+                      activeOpacity={0.8}
                     >
-                      <Text
-                        style={[
-                          styles.sectorOptionText,
-                          isSelected && styles.sectorOptionTextSelected,
-                        ]}
-                      >
-                        {sector}
+                      <Text style={styles.dropdownTriggerText} numberOfLines={1}>
+                        {newVentureSector}
                       </Text>
-                      {isSelected && <Check size={16} color="#0F0FBD" strokeWidth={2.5} />}
+                      <ChevronDown size={18} color="#64748B" />
                     </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            )}
+                  </View>
 
-            {/* Pagination controls */}
-            {sectorPagination.total_pages > 1 && (
-              <View style={styles.sectorPaginationRow}>
-                <TouchableOpacity
-                  style={[
-                    styles.paginationBtn,
-                    !sectorPagination.has_prev && styles.paginationBtnDisabled,
-                  ]}
-                  disabled={!sectorPagination.has_prev}
-                  onPress={() => fetchSectors(sectorPage - 1, sectorSearch)}
-                >
-                  <Text style={styles.paginationBtnText}>Previous</Text>
-                </TouchableOpacity>
+                  {/* Solution Type (optional) */}
+                  <ArchetypeSelectField value={newVentureArchetype} onChange={setNewVentureArchetype} />
 
-                <Text style={styles.paginationPageText}>
-                  Page {sectorPagination.page} of {sectorPagination.total_pages}
-                </Text>
+                  {/* Description / Tagline */}
+                  <View style={styles.formGroup}>
+                    <Text style={styles.formLabel}>Description / Tagline</Text>
+                    <TextInput
+                      style={[styles.formInput, styles.formTextarea]}
+                      value={newVentureDesc}
+                      onChangeText={setNewVentureDesc}
+                      placeholder="What starting problem does this solve?"
+                      placeholderTextColor="#94A3B8"
+                      multiline
+                      numberOfLines={3}
+                      textAlignVertical="top"
+                    />
+                  </View>
+                </ScrollView>
 
-                <TouchableOpacity
-                  style={[
-                    styles.paginationBtn,
-                    !sectorPagination.has_next && styles.paginationBtnDisabled,
-                  ]}
-                  disabled={!sectorPagination.has_next}
-                  onPress={() => fetchSectors(sectorPage + 1, sectorSearch)}
-                >
-                  <Text style={styles.paginationBtnText}>Next</Text>
-                </TouchableOpacity>
+                {/* Modal Actions */}
+                <View style={styles.createModalActions}>
+                  <TouchableOpacity
+                    style={styles.cancelBtn}
+                    onPress={() => {
+                      setShowCreateModal(false);
+                      setNewVentureName('');
+                      setNewVentureSector('Agriculture & Agro Products');
+                      setNewVentureArchetype('');
+                      setNewVentureDesc('');
+                      setIsSelectingSector(false);
+                      setSectorSearch('');
+                    }}
+                  >
+                    <Text style={styles.cancelBtnText}>Cancel</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[styles.submitCreateBtn, submitting && styles.submitCreateBtnDisabled]}
+                    disabled={submitting}
+                    onPress={handleCreateVenture}
+                  >
+                    {submitting ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <Text style={styles.submitCreateBtnText}>Create Venture</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
               </View>
             )}
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
@@ -1508,48 +1514,48 @@ const styles = StyleSheet.create({
   },
 
   /* Venture Card Footer */
-  ventureCardFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 16,
-    paddingTop: 14,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-  },
   updatedTimeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    marginTop: 12,
   },
   updatedTimeText: {
-    fontSize: 11,
+    fontSize: 12,
     color: '#64748B',
   },
-  footerRightRow: {
+  ventureCardFooter: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
     gap: 10,
   },
   ownershipInline: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    maxWidth: 135,
+    gap: 5,
+    flex: 1,
+    minWidth: 0,
   },
   ownershipInlineText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
     color: '#64748B',
+    flexShrink: 1,
   },
   openVentureBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     backgroundColor: '#0F0FBD',
-    paddingVertical: 7,
-    paddingHorizontal: 12,
-    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 13,
+    borderRadius: 9,
+    flexShrink: 0,
   },
   openVentureBtnText: {
     fontSize: 12,

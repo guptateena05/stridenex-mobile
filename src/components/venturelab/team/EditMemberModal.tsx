@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -73,7 +75,11 @@ export function EditMemberModal({ member, onClose, onSave }: EditMemberModalProp
 
   return (
     <Modal visible={!!member} transparent animationType="fade" onRequestClose={() => !busy && onClose()}>
-      <View style={styles.overlay}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View style={styles.overlay}>
         <View style={styles.card}>
           <View style={styles.header}>
             <View style={{ flex: 1, paddingRight: 8 }}>
@@ -133,6 +139,7 @@ export function EditMemberModal({ member, onClose, onSave }: EditMemberModalProp
           </View>
         </View>
       </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

@@ -10,6 +10,8 @@ import {
   Alert,
   ActivityIndicator,
   Dimensions,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets, SafeAreaView } from 'react-native-safe-area-context';
@@ -1572,8 +1574,12 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
         transparent
         onRequestClose={() => setWizardOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.wizardModalCard}>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <View style={styles.modalBackdrop}>
+            <View style={styles.wizardModalCard}>
             {/* Step Dots & Close Button */}
             <View style={styles.wizardTopBar}>
               <View style={styles.wizardDotsContainer}>
@@ -1620,6 +1626,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
             {/* Scrollable Wizard Body */}
             <ScrollView
               showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
               contentContainerStyle={styles.wizardBodyScroll}
             >
               {/* Step Pill & Icon */}
@@ -1940,6 +1947,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
             </View>
           </View>
         </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       <VentureSwitcherModal

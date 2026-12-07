@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Dimensions,
   FlatList,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -329,193 +330,198 @@ export const QuickCreateVentureModal = ({
       transparent
       statusBarTranslucent
       animationType="fade"
-      onRequestClose={() => !saving && onClose()}
+      onRequestClose={() => {
+        if (sectorModalOpen) {
+          setSectorModalOpen(false);
+          return;
+        }
+        if (!saving) onClose();
+      }}
     >
-      <View style={styles.createOverlay}>
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={() => !saving && onClose()}
-        />
-        <View style={styles.createCard}>
-          <View style={styles.createHeader}>
-            <View style={{ flex: 1, marginRight: 10 }}>
-              <Text style={styles.createTitle}>Create a new venture</Text>
-              <Text style={styles.createSub}>
-                Give it a working name — you can change everything later.
-              </Text>
-            </View>
-            <TouchableOpacity
-              onPress={() => !saving && onClose()}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <X size={20} color="#64748B" />
-            </TouchableOpacity>
-          </View>
-
-          <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-            <Text style={styles.fieldLabel}>Venture name</Text>
-            <TextInput
-              style={styles.input}
-              value={name}
-              onChangeText={setName}
-              maxLength={60}
-              placeholder="e.g. DairyConnect"
-              placeholderTextColor="#94A3B8"
-              autoFocus
-            />
-
-            <Text style={styles.fieldLabel}>Industry sector</Text>
-            <TouchableOpacity
-              style={styles.sectorSelectBtn}
-              onPress={() => {
-                setSectorSearch('');
-                loadSectors(1, '', false);
-                setSectorModalOpen(true);
-              }}
-              activeOpacity={0.75}
-            >
-              <Text
-                style={[
-                  styles.sectorSelectText,
-                  !sector && { color: '#94A3B8' },
-                ]}
-                numberOfLines={1}
-              >
-                {sector || (loadingSectors ? 'Loading sectors…' : 'Select a sector')}
-              </Text>
-              <ChevronDown size={16} color="#64748B" />
-            </TouchableOpacity>
-
-            <ArchetypeSelectField value={archetype} onChange={setArchetype} />
-
-            <Text style={styles.fieldLabel}>Tagline (optional)</Text>
-            <TextInput
-              style={[styles.input, styles.textArea]}
-              value={description}
-              onChangeText={setDescription}
-              maxLength={180}
-              multiline
-              textAlignVertical="top"
-              placeholder="What does it do, and for whom?"
-              placeholderTextColor="#94A3B8"
-            />
-
-            {error && (
-              <View style={styles.errorBox}>
-                <Text style={styles.errorText}>{error}</Text>
-              </View>
-            )}
-          </ScrollView>
-
-          <View style={styles.createFooter}>
-            <TouchableOpacity
-              style={styles.cancelBtn}
-              onPress={onClose}
-              disabled={saving}
-            >
-              <Text style={styles.cancelBtnText}>Cancel</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.submitBtn,
-                (!name.trim() || saving) && { opacity: 0.6 },
-              ]}
-              onPress={handleSubmit}
-              disabled={!name.trim() || saving}
-            >
-              {saving ? (
-                <ActivityIndicator size="small" color="#FFFFFF" style={{ marginRight: 6 }} />
-              ) : (
-                <Rocket size={15} color="#FFFFFF" style={{ marginRight: 6 }} />
-              )}
-              <Text style={styles.submitBtnText}>
-                {saving ? 'Creating…' : 'Create venture'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </View>
-
-      {/* Sector Picker Modal */}
-      <Modal
-        visible={sectorModalOpen}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setSectorModalOpen(false)}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View style={styles.createOverlay}>
           <Pressable
             style={StyleSheet.absoluteFill}
-            onPress={() => setSectorModalOpen(false)}
+            onPress={() => {
+              if (sectorModalOpen) {
+                setSectorModalOpen(false);
+              } else if (!saving) {
+                onClose();
+              }
+            }}
           />
-          <View style={[styles.createCard, { maxHeight: '78%' }]}>
-            <View style={styles.createHeader}>
-              <Text style={styles.createTitle}>Select Industry Sector</Text>
-              <TouchableOpacity onPress={() => setSectorModalOpen(false)}>
-                <X size={20} color="#64748B" />
-              </TouchableOpacity>
-            </View>
+          {sectorModalOpen ? (
+            <View style={[styles.createCard, { maxHeight: '78%' }]}>
+              <View style={styles.createHeader}>
+                <Text style={styles.createTitle}>Select Industry Sector</Text>
+                <TouchableOpacity onPress={() => setSectorModalOpen(false)}>
+                  <X size={20} color="#64748B" />
+                </TouchableOpacity>
+              </View>
 
-            <View style={styles.searchBar}>
-              <Search size={15} color="#94A3B8" />
-              <TextInput
-                style={styles.searchInput}
-                value={sectorSearch}
-                onChangeText={(q) => {
-                  setSectorSearch(q);
-                  loadSectors(1, q, false);
+              <View style={styles.searchBar}>
+                <Search size={15} color="#94A3B8" />
+                <TextInput
+                  style={styles.searchInput}
+                  value={sectorSearch}
+                  onChangeText={(q) => {
+                    setSectorSearch(q);
+                    loadSectors(1, q, false);
+                  }}
+                  placeholder="Search sectors..."
+                  placeholderTextColor="#94A3B8"
+                />
+              </View>
+
+              <FlatList
+                data={sectors}
+                keyExtractor={(s) => s}
+                style={{ maxHeight: 320, marginTop: 8 }}
+                showsVerticalScrollIndicator
+                keyboardShouldPersistTaps="handled"
+                onEndReached={() => {
+                  if (hasMoreSectors && !loadingSectors) {
+                    loadSectors(sectorPage + 1, sectorSearch, true);
+                  }
                 }}
-                placeholder="Search sectors..."
-                placeholderTextColor="#94A3B8"
+                onEndReachedThreshold={0.3}
+                ListEmptyComponent={
+                  loadingSectors ? (
+                    <ActivityIndicator size="small" color="#0F0FBD" style={{ padding: 20 }} />
+                  ) : (
+                    <Text style={styles.emptyListText}>No sectors matched</Text>
+                  )
+                }
+                renderItem={({ item }) => (
+                  <TouchableOpacity
+                    style={[
+                      styles.sectorRow,
+                      item === sector && styles.ventureRowActive,
+                    ]}
+                    onPress={() => {
+                      setSector(item);
+                      setSectorModalOpen(false);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.sectorRowText,
+                        item === sector && { color: '#0F0FBD', fontWeight: '700' },
+                      ]}
+                    >
+                      {item}
+                    </Text>
+                    {item === sector && <Check size={16} color="#0F0FBD" />}
+                  </TouchableOpacity>
+                )}
               />
             </View>
-
-            <FlatList
-              data={sectors}
-              keyExtractor={(s) => s}
-              style={{ maxHeight: 320, marginTop: 8 }}
-              showsVerticalScrollIndicator
-              onEndReached={() => {
-                if (hasMoreSectors && !loadingSectors) {
-                  loadSectors(sectorPage + 1, sectorSearch, true);
-                }
-              }}
-              onEndReachedThreshold={0.3}
-              ListEmptyComponent={
-                loadingSectors ? (
-                  <ActivityIndicator size="small" color="#0F0FBD" style={{ padding: 20 }} />
-                ) : (
-                  <Text style={styles.emptyListText}>No sectors matched</Text>
-                )
-              }
-              renderItem={({ item }) => (
+          ) : (
+            <View style={styles.createCard}>
+              <View style={styles.createHeader}>
+                <View style={{ flex: 1, marginRight: 10 }}>
+                  <Text style={styles.createTitle}>Create a new venture</Text>
+                  <Text style={styles.createSub}>
+                    Give it a working name — you can change everything later.
+                  </Text>
+                </View>
                 <TouchableOpacity
-                  style={[
-                    styles.sectorRow,
-                    item === sector && styles.ventureRowActive,
-                  ]}
+                  onPress={() => !saving && onClose()}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <X size={20} color="#64748B" />
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                <Text style={styles.fieldLabel}>Venture name</Text>
+                <TextInput
+                  style={styles.input}
+                  value={name}
+                  onChangeText={setName}
+                  maxLength={60}
+                  placeholder="e.g. DairyConnect"
+                  placeholderTextColor="#94A3B8"
+                  autoFocus
+                />
+
+                <Text style={styles.fieldLabel}>Industry sector</Text>
+                <TouchableOpacity
+                  style={styles.sectorSelectBtn}
                   onPress={() => {
-                    setSector(item);
-                    setSectorModalOpen(false);
+                    setSectorSearch('');
+                    loadSectors(1, '', false);
+                    setSectorModalOpen(true);
                   }}
+                  activeOpacity={0.75}
                 >
                   <Text
                     style={[
-                      styles.sectorRowText,
-                      item === sector && { color: '#0F0FBD', fontWeight: '700' },
+                      styles.sectorSelectText,
+                      !sector && { color: '#94A3B8' },
                     ]}
+                    numberOfLines={1}
                   >
-                    {item}
+                    {sector || (loadingSectors ? 'Loading sectors…' : 'Select a sector')}
                   </Text>
-                  {item === sector && <Check size={16} color="#0F0FBD" />}
+                  <ChevronDown size={16} color="#64748B" />
                 </TouchableOpacity>
-              )}
-            />
-          </View>
+
+                <ArchetypeSelectField value={archetype} onChange={setArchetype} />
+
+                <Text style={styles.fieldLabel}>Tagline (optional)</Text>
+                <TextInput
+                  style={[styles.input, styles.textArea]}
+                  value={description}
+                  onChangeText={setDescription}
+                  maxLength={180}
+                  multiline
+                  textAlignVertical="top"
+                  placeholder="What does it do, and for whom?"
+                  placeholderTextColor="#94A3B8"
+                />
+
+                {error && (
+                  <View style={styles.errorBox}>
+                    <Text style={styles.errorText}>{error}</Text>
+                  </View>
+                )}
+              </ScrollView>
+
+              <View style={styles.createFooter}>
+                <TouchableOpacity
+                  style={styles.cancelBtn}
+                  onPress={onClose}
+                  disabled={saving}
+                >
+                  <Text style={styles.cancelBtnText}>Cancel</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.submitBtn,
+                    (!name.trim() || saving) && { opacity: 0.6 },
+                  ]}
+                  onPress={handleSubmit}
+                  disabled={!name.trim() || saving}
+                >
+                  {saving ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" style={{ marginRight: 6 }} />
+                  ) : (
+                    <Rocket size={15} color="#FFFFFF" style={{ marginRight: 6 }} />
+                  )}
+                  <Text style={styles.submitBtnText}>
+                    {saving ? 'Creating…' : 'Create venture'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
         </View>
-      </Modal>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };

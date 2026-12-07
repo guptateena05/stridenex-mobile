@@ -10,6 +10,7 @@ import {
   ActivityIndicator,
   AppState,
   Clipboard,
+  KeyboardAvoidingView,
   Share,
   Platform,
 } from 'react-native';
@@ -951,7 +952,7 @@ export const BusinessModelCanvasScreen = () => {
       if (Platform.OS === 'ios') {
         await Share.share({
           title: fileName,
-          url: `file://${localPath}`,
+          url: localPath.startsWith('file://') ? localPath : `file://${localPath}`,
         });
       } else {
         await Share.share({
@@ -1060,10 +1061,16 @@ export const BusinessModelCanvasScreen = () => {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['bottom']}>
-      <ScrollView
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 100 }]}
-        showsVerticalScrollIndicator={false}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
       >
+        <ScrollView
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 100 }]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
         {/* Invitations & Read-Only Banners matching Web */}
         <PendingInvitesBanner
           count={invitationsCount}
@@ -1747,6 +1754,7 @@ export const BusinessModelCanvasScreen = () => {
           })}
         </View>
       </ScrollView>
+      </KeyboardAvoidingView>
 
       {/* Save Snapshot Modal matching Web */}
       <Modal
@@ -1755,12 +1763,16 @@ export const BusinessModelCanvasScreen = () => {
         transparent
         onRequestClose={() => !busy && setSnapshotOpen(false)}
       >
-        <TouchableOpacity
-          style={styles.modalOverlay}
-          activeOpacity={1}
-          onPress={() => !busy && setSnapshotOpen(false)}
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          <View style={styles.modalCard} onStartShouldSetResponder={() => true}>
+          <TouchableOpacity
+            style={styles.modalOverlay}
+            activeOpacity={1}
+            onPress={() => !busy && setSnapshotOpen(false)}
+          >
+            <View style={styles.modalCard} onStartShouldSetResponder={() => true}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Save a snapshot</Text>
               <TouchableOpacity onPress={() => !busy && setSnapshotOpen(false)}>
@@ -1808,6 +1820,7 @@ export const BusinessModelCanvasScreen = () => {
             </View>
           </View>
         </TouchableOpacity>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Restore Snapshot Modal matching Web */}
