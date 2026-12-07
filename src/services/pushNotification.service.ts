@@ -22,6 +22,7 @@ import {
   RemoteMessage,
 } from '@react-native-firebase/messaging';
 import { registerDeviceToken, unregisterDeviceToken } from '@/api/notification.services';
+import { cleanNotificationText } from '@/utils/htmlText';
 
 // Storage keys for caching and deduplication
 export const FCM_TOKEN_STORAGE_KEY = 'fcm_device_token';
@@ -447,10 +448,26 @@ export const setupForegroundListener = (
 
       if (onNotification) {
         onNotification(remoteMessage);
-      } else if (remoteMessage.notification?.title || remoteMessage.notification?.body) {
+      } else if (
+        remoteMessage.notification?.title ||
+        remoteMessage.notification?.body ||
+        remoteMessage.data?.title ||
+        remoteMessage.data?.body ||
+        remoteMessage.data?.email_content
+      ) {
+        const rawTitle =
+          remoteMessage.notification?.title ??
+          (typeof remoteMessage.data?.title === 'string' ? remoteMessage.data.title : '');
+        const rawBody =
+          remoteMessage.notification?.body ??
+          (typeof remoteMessage.data?.email_content === 'string'
+            ? remoteMessage.data.email_content
+            : typeof remoteMessage.data?.body === 'string'
+              ? remoteMessage.data.body
+              : '');
         Alert.alert(
-          remoteMessage.notification?.title || 'StrideNex Notification',
-          remoteMessage.notification?.body || '',
+          cleanNotificationText(rawTitle) || 'StrideNex Notification',
+          cleanNotificationText(rawBody, true),
           [{ text: 'OK', style: 'default' }]
         );
       }

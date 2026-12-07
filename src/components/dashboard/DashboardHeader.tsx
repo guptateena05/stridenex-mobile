@@ -34,6 +34,7 @@ import { VentureGlobalSearch } from '@/components/venturelab/shared/VentureGloba
 import { useNavigation, DrawerActions } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { WebView } from 'react-native-webview';
+import { cleanNotificationText, decodeHtmlEntities } from '@/utils/htmlText';
 import Logo from '@/assets/images/Logo.png';
 import { useAuth } from '@/context/AuthContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -53,12 +54,15 @@ const POPOVER_WIDTH = Math.min(SCREEN_WIDTH - 24, 390);
 
 const isHtmlContent = (content?: string | null): boolean => {
   if (!content) return false;
-  return /<[a-z][\s\S]*>/i.test(content);
+  if (/<[a-z][\s\S]*>/i.test(content)) return true;
+  // Handle entity-escaped HTML fragments if the server encoded `<tag>` as `&lt;tag&gt;`
+  const decoded = decodeHtmlEntities(content);
+  return /<[a-z][\s\S]*>/i.test(decoded);
 };
 
 const preprocessHtml = (rawHtml: string): string => {
   if (!rawHtml) return "";
-  let processed = rawHtml;
+  let processed = /<[a-z][\s\S]*>/i.test(rawHtml) ? rawHtml : decodeHtmlEntities(rawHtml);
 
   // Basic sanitization: strip <script> tags and inline on* handlers
   processed = processed.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
@@ -339,21 +343,8 @@ export const DashboardHeader = ({
   unreadOnlyRef.current = unreadOnly;
   showNotificationsRef.current = showNotifications;
 
-  const cleanNotificationMessage = (content?: string | null) => {
-    if (!content) return "";
-    let clean = content.replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '');
-    clean = clean.replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '');
-    clean = clean.replace(/<img[^>]*>/gi, '');
-    clean = clean.replace(/<[^>]*>/g, ' ');
-    clean = clean.replace(/&nbsp;/g, ' ');
-    clean = clean.replace(/&amp;/g, '&');
-    clean = clean.replace(/&quot;/g, '"');
-    clean = clean.replace(/&#39;/g, "'");
-    clean = clean.replace(/&lt;/g, '<');
-    clean = clean.replace(/&gt;/g, '>');
-    clean = clean.replace(/\s+/g, ' ').trim();
-    return clean;
-  };
+  const cleanNotificationMessage = (content?: string | null) =>
+    cleanNotificationText(content);
 
   const formatTime = (dateString?: string) => {
     if (!dateString) return 'Recently';
@@ -896,7 +887,7 @@ export const DashboardHeader = ({
                 style={[styles.notifTitle, isUnread && styles.unreadText, { flex: 1 }]}
                 numberOfLines={2}
               >
-                {item.subject || 'Notification'}
+                {cleanNotificationText(item.subject) || 'Notification'}
               </Text>
               {isUnread && (
                 <TouchableOpacity
