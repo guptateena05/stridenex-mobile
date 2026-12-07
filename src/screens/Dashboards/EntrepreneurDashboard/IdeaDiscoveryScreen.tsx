@@ -90,10 +90,10 @@ export const BLOCK_ID_TO_FULL_NAME: Record<BmcBlockId, string> = {
 
 export const mapBmcBlockToQuestionKey = (blockName: string): string => {
   const lower = (blockName || '').toLowerCase();
+  if (lower.includes('relationship')) return 'customer_relationships';
   if (lower.includes('customer segment') || lower.includes('customer')) return 'target_customers';
   if (lower.includes('value proposition') || lower.includes('value')) return 'proposed_solution';
   if (lower.includes('channel')) return 'distribution_channels';
-  if (lower.includes('relationship')) return 'customer_relationships';
   if (lower.includes('revenue')) return 'revenue_streams';
   if (lower.includes('resource')) return 'key_resources';
   if (lower.includes('activit')) return 'key_activities';
@@ -268,10 +268,10 @@ export const BMC_ACCENTS: Record<BmcBlockId, { soft: string; light: string; text
 
 export const mapBmcBlockNameToId = (name: string): BmcBlockId => {
   const lower = (name || '').toLowerCase();
+  if (lower.includes('relationship')) return 'cr';
   if (lower.includes('customer segment') || lower.includes('customer')) return 'cs';
   if (lower.includes('value proposition') || lower.includes('value')) return 'vp';
   if (lower.includes('channel')) return 'ch';
-  if (lower.includes('relationship')) return 'cr';
   if (lower.includes('revenue')) return 'rs';
   if (lower.includes('resource')) return 'kr';
   if (lower.includes('activit')) return 'ka';
@@ -635,7 +635,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
         setCurrentPermission('Owner');
         setChapterDrafts({});
         setWizardOpen(false);
-        await AsyncStorage.multiRemove(['activeVentureId', 'activeVentureName']).catch(() => {});
+        await AsyncStorage.multiRemove(['activeVentureId', 'activeVentureName']).catch(() => { });
       }
     } catch (err: any) {
       console.warn('Error loading active venture and chapters:', err);
@@ -790,7 +790,7 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
         .then((d) => {
           if (d?.stage) setCurrentVentureStage(d.stage);
         })
-        .catch(() => {});
+        .catch(() => { });
     } catch (err) {
       console.warn(`Error auto-saving step answer:`, err);
     }
@@ -1580,373 +1580,373 @@ export const IdeaDiscoveryScreen = ({ route }: any) => {
         >
           <View style={styles.modalBackdrop}>
             <View style={styles.wizardModalCard}>
-            {/* Step Dots & Close Button */}
-            <View style={styles.wizardTopBar}>
-              <View style={styles.wizardDotsContainer}>
-                {Array.from({ length: lastStep }, (_, idx) => {
-                  const s = idx + 1;
-                  const done = isStepDone(s);
-                  const active = s === wizardStep;
-                  const canJump = isReadOnly || s <= reach;
-                  return (
-                    <TouchableOpacity
-                      key={s}
-                      disabled={!canJump}
-                      onPress={() => {
-                        setWizardStep(s);
-                        setItemDraft('');
-                      }}
-                      hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
-                    >
-                      <View
-                        style={[
-                          styles.wizardDot,
-                          active
-                            ? styles.wizardDotActive
-                            : done
-                              ? styles.wizardDotDone
-                              : canJump
-                                ? styles.wizardDotCanJump
-                                : styles.wizardDotLocked,
-                        ]}
-                      />
-                    </TouchableOpacity>
-                  );
-                })}
+              {/* Step Dots & Close Button */}
+              <View style={styles.wizardTopBar}>
+                <View style={styles.wizardDotsContainer}>
+                  {Array.from({ length: lastStep }, (_, idx) => {
+                    const s = idx + 1;
+                    const done = isStepDone(s);
+                    const active = s === wizardStep;
+                    const canJump = isReadOnly || s <= reach;
+                    return (
+                      <TouchableOpacity
+                        key={s}
+                        disabled={!canJump}
+                        onPress={() => {
+                          setWizardStep(s);
+                          setItemDraft('');
+                        }}
+                        hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+                      >
+                        <View
+                          style={[
+                            styles.wizardDot,
+                            active
+                              ? styles.wizardDotActive
+                              : done
+                                ? styles.wizardDotDone
+                                : canJump
+                                  ? styles.wizardDotCanJump
+                                  : styles.wizardDotLocked,
+                          ]}
+                        />
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <TouchableOpacity
+                  style={styles.wizardCloseBtn}
+                  onPress={() => setWizardOpen(false)}
+                >
+                  <X size={18} color="#64748B" />
+                </TouchableOpacity>
               </View>
 
-              <TouchableOpacity
-                style={styles.wizardCloseBtn}
-                onPress={() => setWizardOpen(false)}
+              {/* Scrollable Wizard Body */}
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={styles.wizardBodyScroll}
               >
-                <X size={18} color="#64748B" />
-              </TouchableOpacity>
-            </View>
-
-            {/* Scrollable Wizard Body */}
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={styles.wizardBodyScroll}
-            >
-              {/* Step Pill & Icon */}
-              <View style={styles.wizardStepHeaderRow}>
-                <View style={styles.wizardStepBadge}>
-                  <Text style={styles.wizardStepBadgeText}>
-                    {wizardStep === lastStep
-                      ? 'Finish · Your story'
-                      : `Step ${wizardStep} of ${totalChapters} · ${currentChapter?.mapped_bmc_block || currentBlockMeta?.name}`}
-                  </Text>
+                {/* Step Pill & Icon */}
+                <View style={styles.wizardStepHeaderRow}>
+                  <View style={styles.wizardStepBadge}>
+                    <Text style={styles.wizardStepBadgeText}>
+                      {wizardStep === lastStep
+                        ? 'Finish · Your story'
+                        : `Step ${wizardStep} of ${totalChapters} · ${currentChapter?.mapped_bmc_block || currentBlockMeta?.name}`}
+                    </Text>
+                  </View>
+                  {currentBlockId && (
+                    <View
+                      style={[
+                        styles.wizardBlockIconBox,
+                        { backgroundColor: BMC_ACCENTS[currentBlockId].light },
+                      ]}
+                    >
+                      {renderBlockIcon(currentBlockId, 14, BMC_ACCENTS[currentBlockId].text)}
+                    </View>
+                  )}
                 </View>
-                {currentBlockId && (
-                  <View
-                    style={[
-                      styles.wizardBlockIconBox,
-                      { backgroundColor: BMC_ACCENTS[currentBlockId].light },
-                    ]}
-                  >
-                    {renderBlockIcon(currentBlockId, 14, BMC_ACCENTS[currentBlockId].text)}
+
+                {/* Question & Hint from Story Chapters API */}
+                <Text style={styles.wizardQuestionText}>
+                  {wizardStep === lastStep
+                    ? `${currentVentureName}: the story so far`
+                    : currentChapter?.mentor_prompt || currentBlockMeta?.wizardQuestion}
+                </Text>
+
+                <Text style={styles.wizardHintText}>
+                  {wizardStep === lastStep
+                    ? 'Read it out loud. If a sentence feels weak, jump back and sharpen that block.'
+                    : currentChapter?.guidance_tip || currentBlockMeta?.wizardHint}
+                </Text>
+
+                {/* Guiding Questions */}
+                {currentBlockMeta && wizardStep >= 1 && wizardStep <= totalChapters && (
+                  <View style={styles.guidingQuestionsContainer}>
+                    {currentBlockMeta.guidingQuestions.slice(0, 2).map((q, idx) => (
+                      <View key={idx} style={styles.guidingQuestionRow}>
+                        <View style={styles.guidingQuestionIconCircle}>
+                          <Text style={styles.guidingQuestionIconText}>?</Text>
+                        </View>
+                        <Text style={styles.guidingQuestionText}>{q}</Text>
+                      </View>
+                    ))}
                   </View>
                 )}
-              </View>
 
-              {/* Question & Hint from Story Chapters API */}
-              <Text style={styles.wizardQuestionText}>
-                {wizardStep === lastStep
-                  ? `${currentVentureName}: the story so far`
-                  : currentChapter?.mentor_prompt || currentBlockMeta?.wizardQuestion}
-              </Text>
-
-              <Text style={styles.wizardHintText}>
-                {wizardStep === lastStep
-                  ? 'Read it out loud. If a sentence feels weak, jump back and sharpen that block.'
-                  : currentChapter?.guidance_tip || currentBlockMeta?.wizardHint}
-              </Text>
-
-              {/* Guiding Questions */}
-              {currentBlockMeta && wizardStep >= 1 && wizardStep <= totalChapters && (
-                <View style={styles.guidingQuestionsContainer}>
-                  {currentBlockMeta.guidingQuestions.slice(0, 2).map((q, idx) => (
-                    <View key={idx} style={styles.guidingQuestionRow}>
-                      <View style={styles.guidingQuestionIconCircle}>
-                        <Text style={styles.guidingQuestionIconText}>?</Text>
+                {/* Steps 1 to N: Story Chapters */}
+                {wizardStep >= 1 && wizardStep <= totalChapters && currentBlockId && (
+                  <View style={styles.stepBlockContainer}>
+                    {/* Input Row (editors/owners only) */}
+                    {!isReadOnly && (
+                      <View style={styles.addInputRow}>
+                        <TextInput
+                          style={styles.answerTextInput}
+                          value={itemDraft}
+                          onChangeText={setItemDraft}
+                          placeholder={currentBlockMeta?.placeholder || 'Type an answer…'}
+                          placeholderTextColor="#94A3B8"
+                          maxLength={120}
+                          onSubmitEditing={() => handleAddCanvasItem(currentBlockId, itemDraft)}
+                        />
+                        <TouchableOpacity
+                          style={[
+                            styles.addBtn,
+                            !itemDraft.trim() && styles.addBtnDisabled,
+                          ]}
+                          disabled={!itemDraft.trim()}
+                          onPress={() => handleAddCanvasItem(currentBlockId, itemDraft)}
+                        >
+                          <Text style={styles.addBtnText}>+ Add</Text>
+                        </TouchableOpacity>
                       </View>
-                      <Text style={styles.guidingQuestionText}>{q}</Text>
-                    </View>
-                  ))}
-                </View>
-              )}
+                    )}
 
-              {/* Steps 1 to N: Story Chapters */}
-              {wizardStep >= 1 && wizardStep <= totalChapters && currentBlockId && (
-                <View style={styles.stepBlockContainer}>
-                  {/* Input Row (editors/owners only) */}
-                  {!isReadOnly && (
-                    <View style={styles.addInputRow}>
-                      <TextInput
-                        style={styles.answerTextInput}
-                        value={itemDraft}
-                        onChangeText={setItemDraft}
-                        placeholder={currentBlockMeta?.placeholder || 'Type an answer…'}
-                        placeholderTextColor="#94A3B8"
-                        maxLength={120}
-                        onSubmitEditing={() => handleAddCanvasItem(currentBlockId, itemDraft)}
-                      />
-                      <TouchableOpacity
-                        style={[
-                          styles.addBtn,
-                          !itemDraft.trim() && styles.addBtnDisabled,
-                        ]}
-                        disabled={!itemDraft.trim()}
-                        onPress={() => handleAddCanvasItem(currentBlockId, itemDraft)}
-                      >
-                        <Text style={styles.addBtnText}>+ Add</Text>
-                      </TouchableOpacity>
+                    {/* Added items list */}
+                    <View style={styles.itemsWrap}>
+                      {currentBlockItems.length === 0 ? (
+                        <Text style={styles.noItemsText}>
+                          {isReadOnly
+                            ? 'No answers in this chapter yet.'
+                            : 'No answers yet — add at least one to continue.'}
+                        </Text>
+                      ) : (
+                        currentBlockItems.map((item, idx) => (
+                          <View key={idx} style={styles.itemChip}>
+                            <Text style={styles.itemChipText}>{item}</Text>
+                            {!isReadOnly && (
+                              <TouchableOpacity
+                                onPress={() => handleRemoveCanvasItem(currentBlockId, idx)}
+                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                              >
+                                <X size={14} color="#0F0FBD" />
+                              </TouchableOpacity>
+                            )}
+                          </View>
+                        ))
+                      )}
                     </View>
-                  )}
 
-                  {/* Added items list */}
-                  <View style={styles.itemsWrap}>
-                    {currentBlockItems.length === 0 ? (
-                      <Text style={styles.noItemsText}>
-                        {isReadOnly
-                          ? 'No answers in this chapter yet.'
-                          : 'No answers yet — add at least one to continue.'}
-                      </Text>
-                    ) : (
-                      currentBlockItems.map((item, idx) => (
-                        <View key={idx} style={styles.itemChip}>
-                          <Text style={styles.itemChipText}>{item}</Text>
-                          {!isReadOnly && (
-                            <TouchableOpacity
-                              onPress={() => handleRemoveCanvasItem(currentBlockId, idx)}
-                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                            >
-                              <X size={14} color="#0F0FBD" />
-                            </TouchableOpacity>
-                          )}
+                    {/* Suggestions Chips from default_choice_chips (editors/owners only) */}
+                    {!isReadOnly && currentChoiceChips.length > 0 && (
+                      <View style={styles.suggestionsContainer}>
+                        <Text style={styles.suggestionsLabel}>Suggestions — tap to add</Text>
+                        <View style={styles.suggestionsWrap}>
+                          {currentChoiceChips.map((s, idx) => {
+                            const isAdded = currentBlockItems.includes(s);
+                            return (
+                              <TouchableOpacity
+                                key={idx}
+                                style={[
+                                  styles.suggestionChip,
+                                  isAdded && styles.suggestionChipAdded,
+                                ]}
+                                disabled={isAdded}
+                                onPress={() => handleAddCanvasItem(currentBlockId, s, true)}
+                              >
+                                <Text
+                                  style={[
+                                    styles.suggestionChipText,
+                                    isAdded && styles.suggestionChipTextAdded,
+                                  ]}
+                                >
+                                  {s} {isAdded ? '✓' : '+'}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
                         </View>
-                      ))
+                      </View>
+                    )}
+
+                    {/* Amber info callout (editors/owners only) */}
+                    {!isReadOnly && (
+                      <View style={styles.amberCalloutBox}>
+                        <Info size={16} color="#C2410C" style={{ marginTop: 1 }} />
+                        <Text style={styles.amberCalloutText}>
+                          Suggestions are starting points. Replace them with what you actually know, then validate with real customers.
+                        </Text>
+                      </View>
                     )}
                   </View>
+                )}
 
-                  {/* Suggestions Chips from default_choice_chips (editors/owners only) */}
-                  {!isReadOnly && currentChoiceChips.length > 0 && (
-                    <View style={styles.suggestionsContainer}>
-                      <Text style={styles.suggestionsLabel}>Suggestions — tap to add</Text>
-                      <View style={styles.suggestionsWrap}>
-                        {currentChoiceChips.map((s, idx) => {
-                          const isAdded = currentBlockItems.includes(s);
-                          return (
-                            <TouchableOpacity
-                              key={idx}
-                              style={[
-                                styles.suggestionChip,
-                                isAdded && styles.suggestionChipAdded,
-                              ]}
-                              disabled={isAdded}
-                              onPress={() => handleAddCanvasItem(currentBlockId, s, true)}
-                            >
-                              <Text
-                                style={[
-                                  styles.suggestionChipText,
-                                  isAdded && styles.suggestionChipTextAdded,
-                                ]}
+                {/* Step N+1: Finish · The Full Story */}
+                {wizardStep === lastStep && (
+                  <View style={styles.step10Container}>
+                    <View style={styles.storyCard}>
+                      <Text style={styles.storyParagraph}>
+                        <Text style={styles.storyVentureName}>{currentVentureName}</Text> serves{' '}
+                        {blocksData.cs.length > 0 ? (
+                          <Text style={styles.storyFilled}>{blocksData.cs.join(', ')}</Text>
+                        ) : (
+                          <Text style={styles.storyGap}>[Customers?]</Text>
+                        )}{' '}
+                        by offering{' '}
+                        {blocksData.vp.length > 0 ? (
+                          <Text style={styles.storyFilled}>{blocksData.vp.join(', ')}</Text>
+                        ) : (
+                          <Text style={styles.storyGap}>[Value?]</Text>
+                        )}
+                        . Customers find it through{' '}
+                        {blocksData.ch.length > 0 ? (
+                          <Text style={styles.storyFilled}>{blocksData.ch.join(', ')}</Text>
+                        ) : (
+                          <Text style={styles.storyGap}>[Channels?]</Text>
+                        )}{' '}
+                        and stay through{' '}
+                        {blocksData.cr.length > 0 ? (
+                          <Text style={styles.storyFilled}>{blocksData.cr.join(', ')}</Text>
+                        ) : (
+                          <Text style={styles.storyGap}>[Relationships?]</Text>
+                        )}
+                        .
+                      </Text>
+
+                      <Text style={styles.storyParagraph}>
+                        It earns via{' '}
+                        {blocksData.rs.length > 0 ? (
+                          <Text style={styles.storyFilled}>{blocksData.rs.join(', ')}</Text>
+                        ) : (
+                          <Text style={styles.storyGap}>[Revenue?]</Text>
+                        )}
+                        . To deliver, the team relies on{' '}
+                        {blocksData.kr.length > 0 ? (
+                          <Text style={styles.storyFilled}>{blocksData.kr.join(', ')}</Text>
+                        ) : (
+                          <Text style={styles.storyGap}>[Resources?]</Text>
+                        )}
+                        , spends its time on{' '}
+                        {blocksData.ka.length > 0 ? (
+                          <Text style={styles.storyFilled}>{blocksData.ka.join(', ')}</Text>
+                        ) : (
+                          <Text style={styles.storyGap}>[Activities?]</Text>
+                        )}
+                        , and partners with{' '}
+                        {blocksData.kp.length > 0 ? (
+                          <Text style={styles.storyFilled}>{blocksData.kp.join(', ')}</Text>
+                        ) : (
+                          <Text style={styles.storyGap}>[Partners?]</Text>
+                        )}
+                        . The biggest costs:{' '}
+                        {blocksData.co.length > 0 ? (
+                          <Text style={styles.storyFilled}>{blocksData.co.join(', ')}</Text>
+                        ) : (
+                          <Text style={styles.storyGap}>[Costs?]</Text>
+                        )}
+                        .
+                      </Text>
+                    </View>
+
+                    {/* Missing Blocks Alert or Ready banner */}
+                    {storyChapters.some((ch) => (blocksData[mapBmcBlockNameToId(ch.mapped_bmc_block)]?.length || 0) === 0) ? (
+                      <View style={styles.amberGapsBox}>
+                        <Text style={styles.amberGapsTitle}>Fill the gaps to complete your story:</Text>
+                        <View style={styles.gapsChipsRow}>
+                          {storyChapters
+                            .map((ch, idx) => ({ ch, step: idx + 1, blockId: mapBmcBlockNameToId(ch.mapped_bmc_block) }))
+                            .filter(({ blockId }) => (blocksData[blockId]?.length || 0) === 0)
+                            .map(({ ch, step }) => (
+                              <TouchableOpacity
+                                key={ch.name || step}
+                                style={styles.gapChipBtn}
+                                onPress={() => {
+                                  setWizardStep(step);
+                                  setItemDraft('');
+                                }}
                               >
-                                {s} {isAdded ? '✓' : '+'}
-                              </Text>
-                            </TouchableOpacity>
-                          );
-                        })}
+                                <Text style={styles.gapChipBtnText}>{ch.title}</Text>
+                              </TouchableOpacity>
+                            ))}
+                        </View>
                       </View>
-                    </View>
-                  )}
-
-                  {/* Amber info callout (editors/owners only) */}
-                  {!isReadOnly && (
-                    <View style={styles.amberCalloutBox}>
-                      <Info size={16} color="#C2410C" style={{ marginTop: 1 }} />
-                      <Text style={styles.amberCalloutText}>
-                        Suggestions are starting points. Replace them with what you actually know, then validate with real customers.
-                      </Text>
-                    </View>
-                  )}
-                </View>
-              )}
-
-              {/* Step N+1: Finish · The Full Story */}
-              {wizardStep === lastStep && (
-                <View style={styles.step10Container}>
-                  <View style={styles.storyCard}>
-                    <Text style={styles.storyParagraph}>
-                      <Text style={styles.storyVentureName}>{currentVentureName}</Text> serves{' '}
-                      {blocksData.cs.length > 0 ? (
-                        <Text style={styles.storyFilled}>{blocksData.cs.join(', ')}</Text>
-                      ) : (
-                        <Text style={styles.storyGap}>[Customers?]</Text>
-                      )}{' '}
-                      by offering{' '}
-                      {blocksData.vp.length > 0 ? (
-                        <Text style={styles.storyFilled}>{blocksData.vp.join(', ')}</Text>
-                      ) : (
-                        <Text style={styles.storyGap}>[Value?]</Text>
-                      )}
-                      . Customers find it through{' '}
-                      {blocksData.ch.length > 0 ? (
-                        <Text style={styles.storyFilled}>{blocksData.ch.join(', ')}</Text>
-                      ) : (
-                        <Text style={styles.storyGap}>[Channels?]</Text>
-                      )}{' '}
-                      and stay through{' '}
-                      {blocksData.cr.length > 0 ? (
-                        <Text style={styles.storyFilled}>{blocksData.cr.join(', ')}</Text>
-                      ) : (
-                        <Text style={styles.storyGap}>[Relationships?]</Text>
-                      )}
-                      .
-                    </Text>
-
-                    <Text style={styles.storyParagraph}>
-                      It earns via{' '}
-                      {blocksData.rs.length > 0 ? (
-                        <Text style={styles.storyFilled}>{blocksData.rs.join(', ')}</Text>
-                      ) : (
-                        <Text style={styles.storyGap}>[Revenue?]</Text>
-                      )}
-                      . To deliver, the team relies on{' '}
-                      {blocksData.kr.length > 0 ? (
-                        <Text style={styles.storyFilled}>{blocksData.kr.join(', ')}</Text>
-                      ) : (
-                        <Text style={styles.storyGap}>[Resources?]</Text>
-                      )}
-                      , spends its time on{' '}
-                      {blocksData.ka.length > 0 ? (
-                        <Text style={styles.storyFilled}>{blocksData.ka.join(', ')}</Text>
-                      ) : (
-                        <Text style={styles.storyGap}>[Activities?]</Text>
-                      )}
-                      , and partners with{' '}
-                      {blocksData.kp.length > 0 ? (
-                        <Text style={styles.storyFilled}>{blocksData.kp.join(', ')}</Text>
-                      ) : (
-                        <Text style={styles.storyGap}>[Partners?]</Text>
-                      )}
-                      . The biggest costs:{' '}
-                      {blocksData.co.length > 0 ? (
-                        <Text style={styles.storyFilled}>{blocksData.co.join(', ')}</Text>
-                      ) : (
-                        <Text style={styles.storyGap}>[Costs?]</Text>
-                      )}
-                      .
-                    </Text>
+                    ) : (
+                      <View style={styles.greenCompleteBox}>
+                        <Text style={styles.greenCompleteText}>
+                          Every block has a first answer. Each one is still an assumption until customers confirm it — the canvas will flag what to test first.
+                        </Text>
+                      </View>
+                    )}
                   </View>
+                )}
+              </ScrollView>
 
-                  {/* Missing Blocks Alert or Ready banner */}
-                  {storyChapters.some((ch) => (blocksData[mapBmcBlockNameToId(ch.mapped_bmc_block)]?.length || 0) === 0) ? (
-                    <View style={styles.amberGapsBox}>
-                      <Text style={styles.amberGapsTitle}>Fill the gaps to complete your story:</Text>
-                      <View style={styles.gapsChipsRow}>
-                        {storyChapters
-                          .map((ch, idx) => ({ ch, step: idx + 1, blockId: mapBmcBlockNameToId(ch.mapped_bmc_block) }))
-                          .filter(({ blockId }) => (blocksData[blockId]?.length || 0) === 0)
-                          .map(({ ch, step }) => (
-                            <TouchableOpacity
-                              key={ch.name || step}
-                              style={styles.gapChipBtn}
-                              onPress={() => {
-                                setWizardStep(step);
-                                setItemDraft('');
-                              }}
-                            >
-                              <Text style={styles.gapChipBtnText}>{ch.title}</Text>
-                            </TouchableOpacity>
-                          ))}
-                      </View>
-                    </View>
-                  ) : (
-                    <View style={styles.greenCompleteBox}>
-                      <Text style={styles.greenCompleteText}>
-                        Every block has a first answer. Each one is still an assumption until customers confirm it — the canvas will flag what to test first.
-                      </Text>
-                    </View>
-                  )}
-                </View>
-              )}
-            </ScrollView>
-
-            {/* Wizard Navigation Footer */}
-            <View style={styles.wizardFooter}>
-              <TouchableOpacity
-                style={[styles.wizardFooterBackBtn, wizardStep === 1 && styles.wizardFooterBackDisabled]}
-                disabled={wizardStep === 1}
-                onPress={() => {
-                  setWizardStep((prev) => Math.max(1, prev - 1));
-                  setItemDraft('');
-                }}
-              >
-                <ArrowLeft size={16} color={wizardStep === 1 ? '#94A3B8' : '#334155'} />
-                <Text
-                  style={[
-                    styles.wizardFooterBackText,
-                    wizardStep === 1 && { color: '#94A3B8' },
-                  ]}
-                >
-                  Back
-                </Text>
-              </TouchableOpacity>
-
-              <Text style={styles.wizardPageIndicator}>
-                {wizardStep <= totalChapters
-                  ? `Chapter ${wizardStep} of ${totalChapters}`
-                  : `Finish · The Full Story`}
-              </Text>
-
-              {wizardStep < lastStep ? (
+              {/* Wizard Navigation Footer */}
+              <View style={styles.wizardFooter}>
                 <TouchableOpacity
-                  style={[
-                    styles.wizardFooterNextBtn,
-                    !canAdvance && styles.wizardFooterNextDisabled,
-                  ]}
-                  disabled={!canAdvance}
+                  style={[styles.wizardFooterBackBtn, wizardStep === 1 && styles.wizardFooterBackDisabled]}
+                  disabled={wizardStep === 1}
                   onPress={() => {
-                    if (!isReadOnly) {
-                      saveStepAnswerToBackend(wizardStep);
-                    }
-                    setWizardStep((prev) => Math.min(lastStep, prev + 1));
+                    setWizardStep((prev) => Math.max(1, prev - 1));
                     setItemDraft('');
                   }}
                 >
-                  <Text style={styles.wizardFooterNextText}>
-                    {wizardStep === totalChapters ? 'See my story' : 'Next'}
+                  <ArrowLeft size={16} color={wizardStep === 1 ? '#94A3B8' : '#334155'} />
+                  <Text
+                    style={[
+                      styles.wizardFooterBackText,
+                      wizardStep === 1 && { color: '#94A3B8' },
+                    ]}
+                  >
+                    Back
                   </Text>
-                  <ArrowRight size={16} color="#FFFFFF" />
                 </TouchableOpacity>
-              ) : isReadOnly ? (
-                <TouchableOpacity
-                  style={styles.viewStoryOutlineBtn}
-                  onPress={() => setWizardOpen(false)}
-                >
-                  <Text style={styles.viewStoryOutlineBtnText}>Close</Text>
-                </TouchableOpacity>
-              ) : (
-                <TouchableOpacity
-                  style={[styles.wizardBuildBtn, submittingCanvas && { opacity: 0.7 }]}
-                  disabled={submittingCanvas}
-                  onPress={handleBuildCanvas}
-                >
-                  {submittingCanvas ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : (
-                    <>
-                      <Grid3x3 size={16} color="#FFFFFF" />
-                      <Text style={styles.wizardBuildBtnText}>Build canvas</Text>
-                    </>
-                  )}
-                </TouchableOpacity>
-              )}
+
+                <Text style={styles.wizardPageIndicator}>
+                  {wizardStep <= totalChapters
+                    ? `Chapter ${wizardStep} of ${totalChapters}`
+                    : `Finish · The Full Story`}
+                </Text>
+
+                {wizardStep < lastStep ? (
+                  <TouchableOpacity
+                    style={[
+                      styles.wizardFooterNextBtn,
+                      !canAdvance && styles.wizardFooterNextDisabled,
+                    ]}
+                    disabled={!canAdvance}
+                    onPress={() => {
+                      if (!isReadOnly) {
+                        saveStepAnswerToBackend(wizardStep);
+                      }
+                      setWizardStep((prev) => Math.min(lastStep, prev + 1));
+                      setItemDraft('');
+                    }}
+                  >
+                    <Text style={styles.wizardFooterNextText}>
+                      {wizardStep === totalChapters ? 'See my story' : 'Next'}
+                    </Text>
+                    <ArrowRight size={16} color="#FFFFFF" />
+                  </TouchableOpacity>
+                ) : isReadOnly ? (
+                  <TouchableOpacity
+                    style={styles.viewStoryOutlineBtn}
+                    onPress={() => setWizardOpen(false)}
+                  >
+                    <Text style={styles.viewStoryOutlineBtnText}>Close</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    style={[styles.wizardBuildBtn, submittingCanvas && { opacity: 0.7 }]}
+                    disabled={submittingCanvas}
+                    onPress={handleBuildCanvas}
+                  >
+                    {submittingCanvas ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <>
+                        <Grid3x3 size={16} color="#FFFFFF" />
+                        <Text style={styles.wizardBuildBtnText}>Build canvas</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                )}
+              </View>
             </View>
           </View>
-        </View>
         </KeyboardAvoidingView>
       </Modal>
 

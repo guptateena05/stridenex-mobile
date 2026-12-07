@@ -707,9 +707,43 @@ export const BusinessModelCanvasScreen = () => {
     }
   };
 
+  // Restore a deleted note (Web useCanvas.ts restoreNote parity: backend has no un-delete, so re-add at original index)
+  const handleRestoreNote = async (ventureId: string, block: BmcBlockId, note: CanvasNote, index: number) => {
+    try {
+      const restored = await canvasService.addCanvasItem({
+        venture: ventureId,
+        block_name: backendBlockNames[block] ?? DEFAULT_BLOCK_NAME[block],
+        item_text: note.item_text,
+        is_assumption: note.is_assumption ? 1 : 0,
+      });
+
+      if (!restored) {
+        await loadCanvasForVenture(ventureId);
+      } else {
+        setNotes((prev) => {
+          const list = prev[block].filter((x) => x.row_id !== restored.row_id);
+          const pos = Math.min(Math.max(index, 0), list.length);
+          list.splice(pos, 0, restored);
+          return { ...prev, [block]: list };
+        });
+      }
+      showToast('Note restored', 'success');
+      getVentureDetails(ventureId)
+        .then((d) => {
+          if (d?.name) {
+            setActiveVenture((prev) => (prev && prev.name === d.name ? { ...prev, ...d } : prev));
+          }
+        })
+        .catch(() => {});
+    } catch (err: any) {
+      showToast(`Couldn’t restore the note: ${err?.message || 'Error'}`, 'error');
+    }
+  };
+
   // 4. Delete Note (API 4)
   const handleConfirmDelete = async () => {
     if (!activeVenture || !canEdit || !pendingDelete) return;
+    const ventureId = activeVenture.name;
     const { block, note } = pendingDelete;
     const index = notes[block].findIndex((x) => x.row_id === note.row_id);
 
@@ -721,9 +755,24 @@ export const BusinessModelCanvasScreen = () => {
     }));
 
     try {
-      await canvasService.deleteCanvasItem(activeVenture.name, note.row_id);
+      await canvasService.deleteCanvasItem(ventureId, note.row_id);
       setPendingDelete(null);
-      showToast('Note deleted', 'success');
+      getVentureDetails(ventureId)
+        .then((d) => {
+          if (d?.name) {
+            setActiveVenture((prev) => (prev && prev.name === d.name ? { ...prev, ...d } : prev));
+          }
+        })
+        .catch(() => {});
+      showToast('Note deleted', 'success', {
+        duration: 8000,
+        action: {
+          label: 'Undo',
+          onPress: () => {
+            void handleRestoreNote(ventureId, block, note, index);
+          },
+        },
+      });
     } catch (err: any) {
       // Rollback
       setNotes((prev) => {
@@ -1915,6 +1964,10 @@ export const BusinessModelCanvasScreen = () => {
                 >
                   <Text style={styles.deletePreviewText}>“{pendingDelete.note.item_text}”</Text>
                 </View>
+
+                <Text style={[styles.modalDescription, { marginTop: 10, marginBottom: 0, fontSize: 12 }]}>
+                  You can undo this for a few seconds after deleting.
+                </Text>
               </>
             )}
 

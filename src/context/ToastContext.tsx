@@ -1,18 +1,29 @@
 import React, { createContext, useContext, useState, useCallback, useRef } from 'react';
-import { View, Text, StyleSheet, Animated, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, Animated, TouchableOpacity, Platform } from 'react-native';
 import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export type ToastType = 'success' | 'error' | 'info' | 'warning';
 
+export interface ToastAction {
+  label: string;
+  onPress: () => void;
+}
+
+export interface ToastOptions {
+  duration?: number;
+  action?: ToastAction;
+}
+
 interface ToastItem {
   id: string;
   message: string;
   type: ToastType;
+  action?: ToastAction;
 }
 
 interface ToastContextType {
-  showToast: (message: string, type?: ToastType) => void;
+  showToast: (message: string, type?: ToastType, options?: ToastOptions) => void;
 }
 
 const ToastContext = createContext<ToastContextType | undefined>(undefined);
@@ -25,6 +36,10 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const timerRef = useRef<any>(null);
 
   const hideToast = useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 0,
@@ -41,13 +56,13 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   }, [fadeAnim, slideAnim]);
 
-  const showToast = useCallback((message: string, type: ToastType = 'success') => {
+  const showToast = useCallback((message: string, type: ToastType = 'success', options?: ToastOptions) => {
     if (timerRef.current) {
       clearTimeout(timerRef.current);
     }
 
     const id = Math.random().toString(36).substring(2, 9);
-    setToast({ id, message, type });
+    setToast({ id, message, type, action: options?.action });
 
     fadeAnim.setValue(0);
     slideAnim.setValue(40);
@@ -68,7 +83,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     timerRef.current = setTimeout(() => {
       hideToast();
-    }, 3500);
+    }, options?.duration ?? 3500);
   }, [fadeAnim, slideAnim, hideToast]);
 
   const getToastConfig = (type: ToastType) => {
@@ -110,7 +125,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           style={[
             styles.container,
             {
-              bottom: Math.max(24, insets.bottom + 16),
+              bottom: Platform.OS === 'ios' ? Math.max(96, insets.bottom + 62) : Math.max(82, insets.bottom + 24),
               opacity: fadeAnim,
               transform: [{ translateY: slideAnim }],
             },
@@ -130,6 +145,19 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             <Text style={styles.toastText} numberOfLines={2}>
               {toast.message}
             </Text>
+            {toast.action && (
+              <TouchableOpacity
+                onPress={() => {
+                  const fn = toast.action?.onPress;
+                  hideToast();
+                  fn?.();
+                }}
+                style={styles.actionBtn}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.actionBtnText}>{toast.action.label}</Text>
+              </TouchableOpacity>
+            )}
             <TouchableOpacity onPress={hideToast} style={styles.closeBtn} activeOpacity={0.7}>
               <X size={14} color="#94A3B8" />
             </TouchableOpacity>
@@ -184,5 +212,18 @@ const styles = StyleSheet.create({
   closeBtn: {
     padding: 2,
     marginLeft: 4,
+  },
+  actionBtn: {
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.24)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  actionBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
   },
 });
