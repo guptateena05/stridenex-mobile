@@ -1176,12 +1176,8 @@ export const BusinessModelCanvasScreen = () => {
             </View>
           </View>
 
-          {/* Action Buttons Bar matching Web */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.actionButtonsRow}
-          >
+          {/* Action Buttons Bar matching Web (wraps cleanly so buttons aren't clipped on iOS) */}
+          <View style={styles.actionButtonsRow}>
             {canEdit && (
               <TouchableOpacity
                 style={[styles.outlineActionBtn, !!viewingVersion && { opacity: 0.5 }]}
@@ -1223,7 +1219,7 @@ export const BusinessModelCanvasScreen = () => {
               </Text>
               <ArrowRight size={14} color="#FFFFFF" style={{ marginLeft: 6 }} />
             </TouchableOpacity>
-          </ScrollView>
+          </View>
 
           {/* Versions Dropdown Trigger & KPIs Row */}
           <View style={styles.metaRow}>
@@ -1340,25 +1336,41 @@ export const BusinessModelCanvasScreen = () => {
             {/* 3 Stat Tiles (KPIs) */}
             <View style={styles.kpiTilesRow}>
               <View style={[styles.kpiTile, styles.kpiTileTotal]}>
-                <StickyNote size={14} color="#475569" style={{ marginRight: 5 }} />
-                <View>
-                  <Text style={styles.kpiLabel}>TOTAL</Text>
+                <StickyNote size={13} color="#475569" style={{ marginRight: 5 }} />
+                <View style={styles.kpiTextWrap}>
+                  <Text style={styles.kpiLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+                    TOTAL
+                  </Text>
                   <Text style={styles.kpiValue}>{counts.total}</Text>
                 </View>
               </View>
 
               <View style={[styles.kpiTile, styles.kpiTileAssumptions]}>
-                <FlaskConical size={14} color="#B45309" style={{ marginRight: 5 }} />
-                <View>
-                  <Text style={[styles.kpiLabel, { color: '#B45309' }]}>ASSUMPTIONS</Text>
+                <FlaskConical size={13} color="#B45309" style={{ marginRight: 5 }} />
+                <View style={styles.kpiTextWrap}>
+                  <Text
+                    style={[styles.kpiLabel, { color: '#B45309' }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.75}
+                  >
+                    ASSUMPTIONS
+                  </Text>
                   <Text style={[styles.kpiValue, { color: '#78350F' }]}>{counts.assumptions}</Text>
                 </View>
               </View>
 
               <View style={[styles.kpiTile, styles.kpiTileValidated]}>
-                <BadgeCheck size={14} color="#047857" style={{ marginRight: 5 }} />
-                <View>
-                  <Text style={[styles.kpiLabel, { color: '#047857' }]}>VALIDATED</Text>
+                <BadgeCheck size={13} color="#047857" style={{ marginRight: 5 }} />
+                <View style={styles.kpiTextWrap}>
+                  <Text
+                    style={[styles.kpiLabel, { color: '#047857' }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.75}
+                  >
+                    VALIDATED
+                  </Text>
                   <Text style={[styles.kpiValue, { color: '#065F46' }]}>{counts.validated}</Text>
                 </View>
               </View>
@@ -2442,6 +2454,7 @@ const styles = StyleSheet.create({
   },
   actionButtonsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 16,
@@ -2564,31 +2577,39 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   kpiTile: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 8,
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     borderRadius: 10,
     borderWidth: 1,
+    minWidth: 0,
+    overflow: 'hidden',
+  },
+  kpiTextWrap: {
+    flex: 1,
+    minWidth: 0,
   },
   kpiTileTotal: {
+    flex: 0.85,
     backgroundColor: '#FFFFFF',
     borderColor: '#E2E8F0',
   },
   kpiTileAssumptions: {
+    flex: 1.2,
     backgroundColor: '#FFFBEB',
     borderColor: '#FDE68A',
   },
   kpiTileValidated: {
+    flex: 1.05,
     backgroundColor: '#ECFDF5',
     borderColor: '#A7F3D0',
   },
   kpiLabel: {
-    fontSize: 9.5,
+    fontSize: 9,
     fontWeight: '800',
     color: '#64748B',
-    letterSpacing: 0.5,
+    letterSpacing: 0.2,
   },
   kpiValue: {
     fontSize: 16,
@@ -2603,9 +2624,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
     marginBottom: 6,
   },
   validationMeterCopy: {
+    flex: 1,
+    flexShrink: 1,
     fontSize: 12,
     fontWeight: '600',
     color: '#334155',
