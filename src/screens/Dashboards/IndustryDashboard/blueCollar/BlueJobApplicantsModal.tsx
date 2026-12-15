@@ -3,10 +3,11 @@ import {
   ActivityIndicator,
   Alert,
   Image,
-  Linking,
   Modal,
+  Platform,
   RefreshControl,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -14,9 +15,12 @@ import {
   View,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Dirs, FileSystem } from 'react-native-file-access';
 import { WebView } from 'react-native-webview';
 import {
+  AlertCircle,
   CheckCircle2,
+  Download,
   Eye,
   FileText,
   Lock,
@@ -26,8 +30,8 @@ import {
   Users,
   X,
 } from 'lucide-react-native';
-import { BASE_URL } from '@/api/api.services';
 import {
+  buildIndustryApplicationDocUrl,
   getBlueJobApplicants,
   updateBlueApplicationStatus,
   verifyBlueApplicationDocument,
@@ -94,31 +98,94 @@ const DOC_STATUSES: BlueDocumentVerificationStatus[] = [
   'Rejected',
 ];
 
-const SITE_ORIGIN = BASE_URL.replace(/\/api\/?$/, '');
-
-function resolvePrivateOrPublicUrl(filePath?: string | null): string {
-  const clean = (filePath || '').trim();
-  if (!clean) return '';
-  if (clean.startsWith('/private/')) {
-    return `${SITE_ORIGIN}/api/method/download_file?file_url=${encodeURIComponent(clean)}`;
-  }
-  if (clean.startsWith(`${SITE_ORIGIN}/private/`)) {
-    const rel = clean.slice(SITE_ORIGIN.length);
-    return `${SITE_ORIGIN}/api/method/download_file?file_url=${encodeURIComponent(rel)}`;
-  }
-  if (/^https?:\/\//i.test(clean)) return clean;
-  return `${SITE_ORIGIN}${clean.startsWith('/') ? clean : `/${clean}`}`;
-}
-
 function getFileName(path?: string | null): string {
   if (!path) return '';
   const clean = path.split('?')[0];
   return clean.split('/').pop() || clean;
 }
 
-function isImagePath(path?: string | null): boolean {
-  if (!path) return false;
-  return /\.(png|jpe?g|webp|gif)(\?.*)?$/i.test(path.trim());
+function parseContentDispositionFileName(header: string | null): string {
+  if (!header) return '';
+  const match = /filename\*?=(?:UTF-8'')?["']?([^"';]+)["']?/i.exec(header);
+  return match?.[1]?.trim() || '';
+}
+
+function friendlyDocHttpError(status: number, serverMsg?: string): string {
+  if (serverMsg) return serverMsg;
+  if (status === 400) return 'Missing identifier parameter.';
+  if (status === 401) return 'Unauthorized / Invalid token.';
+  if (status === 403) return 'No permission to access this file / application.';
+  if (status === 404) return 'Document / Application / File not found.';
+  return `Unable to load document (HTTP ${status}).`;
+}
+
+function isImageKind(mime: string, pathHint?: string | null): boolean {
+  if (mime.startsWith('image/')) return true;
+  if (!pathHint) return false;
+  return /\.(png|jpe?g|webp|gif|bmp)(\?.*)?$/i.test(pathHint.trim());
+}
+
+function isPdfKind(mime: string, pathHint?: string | null): boolean {
+  if (mime.includes('pdf')) return true;
+  if (!pathHint) return false;
+  return /\.pdf(\?.*)?$/i.test(pathHint.trim());
+}
+
+function extractBase64(dataUri: string): string {
+  const idx = dataUri.indexOf('base64,');
+  return idx >= 0 ? dataUri.slice(idx + 7) : '';
+}
+
+function buildPdfViewerHtml(base64Pdf: string): string {
+  const safeB64 = base64Pdf.replace(/[^A-Za-z0-9+/=]/g, '');
+  return `<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+<style>
+  body { margin: 0; padding: 12px; background-color: #0F172A; text-align: center; }
+  canvas { width: 100%; height: auto; margin: 0 auto 12px auto; display: block; background: #FFFFFF; border-radius: 8px; }
+  #msg { color: #E2E8F0; font-family: sans-serif; font-size: 13px; margin-top: 32px; }
+</style>
+</head>
+<body>
+<div id="msg">Rendering PDF...</div>
+<div id="pdf-container"></div>
+<script>
+  try {
+    var raw = atob("${safeB64}");
+    var bytes = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+    pdfjsLib.getDocument({ data: bytes }).promise.then(function(pdf) {
+      document.getElementById('msg').style.display = 'none';
+      var container = document.getElementById('pdf-container');
+      var renderPage = function(num) {
+        pdf.getPage(num).then(function(page) {
+          var scale = Math.min(window.devicePixelRatio || 1.5, 2.5);
+          var viewport = page.getViewport({ scale: 1.5 });
+          var canvas = document.createElement('canvas');
+          var ctx = canvas.getContext('2d');
+          canvas.height = viewport.height * scale;
+          canvas.width = viewport.width * scale;
+          ctx.scale(scale, scale);
+          page.render({ canvasContext: ctx, viewport: viewport }).promise.then(function() {
+            container.appendChild(canvas);
+            if (num < pdf.numPages) renderPage(num + 1);
+          });
+        });
+      };
+      if (pdf.numPages > 0) renderPage(1);
+    }).catch(function(err) {
+      document.getElementById('msg').innerText = err && err.message ? err.message : 'Unable to render PDF';
+    });
+  } catch (e) {
+    document.getElementById('msg').innerText = e && e.message ? e.message : 'Invalid PDF data';
+  }
+</script>
+</body>
+</html>`;
 }
 
 function inferImageMime(uri: string): string {
@@ -190,14 +257,24 @@ export const BlueJobApplicantsModal: React.FC<Props> = ({
   const [savingDoc, setSavingDoc] = useState(false);
 
   const [previewDoc, setPreviewDoc] = useState<{
+    applicationId: string;
+    documentId?: string;
+    fileType?: 'resume';
     title: string;
     filePath: string;
   } | null>(null);
   const [previewAuthHeader, setPreviewAuthHeader] = useState<string | null>(
     null,
   );
+  const [previewKind, setPreviewKind] = useState<'image' | 'pdf' | 'other'>(
+    'other',
+  );
   const [previewDataUri, setPreviewDataUri] = useState<string | null>(null);
+  const [previewPdfHtml, setPreviewPdfHtml] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewFileName, setPreviewFileName] = useState<string>('');
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [downloadingDoc, setDownloadingDoc] = useState(false);
 
   const loadApplicants = useCallback(async () => {
     if (!job?.name) return;
@@ -233,48 +310,109 @@ export const BlueJobApplicantsModal: React.FC<Props> = ({
 
   useEffect(() => {
     let cancelled = false;
-    if (!previewDoc?.filePath) {
+    if (!previewDoc) {
       setPreviewDataUri(null);
+      setPreviewPdfHtml(null);
+      setPreviewError(null);
       setPreviewLoading(false);
       return;
     }
 
-    const resolvedUrl = resolvePrivateOrPublicUrl(previewDoc.filePath);
-    const isImg = isImagePath(previewDoc.filePath);
+    const inlineUrl = buildIndustryApplicationDocUrl({
+      application_id: previewDoc.applicationId,
+      document_id: previewDoc.documentId,
+      file_type: previewDoc.fileType,
+      download: 0,
+    });
 
     const preparePreview = async () => {
       setPreviewLoading(true);
+      setPreviewError(null);
+      setPreviewDataUri(null);
+      setPreviewPdfHtml(null);
       try {
         const auth = await getIndustryAuthHeader();
         if (cancelled) return;
         setPreviewAuthHeader(auth);
 
-        if (!isImg) {
-          setPreviewDataUri(null);
-          setPreviewLoading(false);
-          return;
-        }
-
-        const res = await fetch(resolvedUrl, {
+        const res = await fetch(inlineUrl, {
+          method: 'GET',
           headers: auth ? { Authorization: auth } : undefined,
         });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const blob = await res.blob();
-        let dataUri = await blobToDataUri(blob);
-        if (dataUri.startsWith('data:application/octet-stream;')) {
-          dataUri = dataUri.replace(
-            'data:application/octet-stream;',
-            `data:${inferImageMime(previewDoc.filePath)};`,
-          );
-        } else if (dataUri.startsWith('data:;base64,')) {
-          dataUri = dataUri.replace(
-            'data:;base64,',
-            `data:${inferImageMime(previewDoc.filePath)};base64,`,
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+
+        if (!res.ok) {
+          let serverMsg: string | undefined;
+          if (contentType.includes('application/json')) {
+            try {
+              const json = await res.json();
+              serverMsg = json?.message?.message || json?.message;
+            } catch {
+              // ignore JSON parse failure
+            }
+          }
+          throw new Error(friendlyDocHttpError(res.status, serverMsg));
+        }
+
+        if (contentType.includes('application/json')) {
+          const json = await res.json();
+          throw new Error(
+            json?.message?.message ||
+              json?.message ||
+              'Unexpected server response instead of file',
           );
         }
-        if (!cancelled) setPreviewDataUri(dataUri);
-      } catch {
-        if (!cancelled) setPreviewDataUri(null);
+
+        const dispName = parseContentDispositionFileName(
+          res.headers.get('content-disposition'),
+        );
+        const fileHint =
+          dispName ||
+          getFileName(previewDoc.filePath) ||
+          (previewDoc.fileType === 'resume' ? 'resume.pdf' : 'document');
+        if (!cancelled) setPreviewFileName(fileHint);
+
+        const blob = await res.blob();
+        if (!blob || blob.size === 0) {
+          throw new Error('File is empty.');
+        }
+
+        const rawUri = await blobToDataUri(blob);
+        const effectiveMime = (contentType || blob.type || '').toLowerCase();
+
+        if (isImageKind(effectiveMime, fileHint)) {
+          let dataUri = rawUri;
+          if (dataUri.startsWith('data:application/octet-stream;')) {
+            dataUri = dataUri.replace(
+              'data:application/octet-stream;',
+              `data:${inferImageMime(fileHint)};`,
+            );
+          } else if (dataUri.startsWith('data:;base64,')) {
+            dataUri = dataUri.replace(
+              'data:;base64,',
+              `data:${inferImageMime(fileHint)};base64,`,
+            );
+          }
+          if (!cancelled) {
+            setPreviewKind('image');
+            setPreviewDataUri(dataUri);
+          }
+        } else if (isPdfKind(effectiveMime, fileHint)) {
+          const b64 = extractBase64(rawUri);
+          if (!cancelled) {
+            setPreviewKind('pdf');
+            setPreviewPdfHtml(buildPdfViewerHtml(b64));
+          }
+        } else if (!cancelled) {
+          setPreviewKind('other');
+          setPreviewDataUri(rawUri);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setPreviewError(
+            err instanceof Error ? err.message : 'Unable to load document.',
+          );
+        }
       } finally {
         if (!cancelled) setPreviewLoading(false);
       }
@@ -285,6 +423,50 @@ export const BlueJobApplicantsModal: React.FC<Props> = ({
       cancelled = true;
     };
   }, [previewDoc]);
+
+  const handleDownloadPreviewDoc = async () => {
+    if (!previewDoc || downloadingDoc) return;
+    setDownloadingDoc(true);
+    try {
+      const auth = previewAuthHeader || (await getIndustryAuthHeader());
+      const dlUrl = buildIndustryApplicationDocUrl({
+        application_id: previewDoc.applicationId,
+        document_id: previewDoc.documentId,
+        file_type: previewDoc.fileType,
+        download: 1,
+      });
+      const safeName =
+        (
+          previewFileName ||
+          getFileName(previewDoc.filePath) ||
+          (previewDoc.fileType === 'resume' ? 'resume.pdf' : 'document')
+        ).replace(/[^A-Za-z0-9._-]/g, '_') || 'document';
+      const localPath = `${Dirs.CacheDir}/${Date.now()}_${safeName}`;
+      const res = await FileSystem.fetch(dlUrl, {
+        method: 'GET',
+        headers: auth ? { Authorization: auth } : undefined,
+        path: localPath,
+      });
+
+      if (!res.ok) {
+        throw new Error(friendlyDocHttpError(res.status));
+      }
+
+      if (Platform.OS === 'android') {
+        await FileSystem.cpExternal(localPath, safeName, 'downloads');
+        Alert.alert('Downloaded', `Saved ${safeName} to Downloads.`);
+      } else {
+        await Share.share({ url: `file://${localPath}`, title: safeName });
+      }
+    } catch (err) {
+      Alert.alert(
+        'Download Failed',
+        err instanceof Error ? err.message : 'Unable to download document.',
+      );
+    } finally {
+      setDownloadingDoc(false);
+    }
+  };
 
   const handleOpenStatusEdit = (app: BlueJobApplicant) => {
     if (app.status === 'Withdrawn') return;
@@ -553,6 +735,34 @@ export const BlueJobApplicantsModal: React.FC<Props> = ({
                       </Text>
                     ) : null}
 
+                    {app.resume ? (
+                      <View style={styles.docsBox}>
+                        <View style={styles.docItem}>
+                          <FileText size={15} color="#1769E0" />
+                          <View style={styles.flexOne}>
+                            <Text style={styles.docType}>Applicant Resume</Text>
+                            <Text style={styles.docFileName} numberOfLines={1}>
+                              {getFileName(app.resume)}
+                            </Text>
+                          </View>
+                          <TouchableOpacity
+                            onPress={() =>
+                              setPreviewDoc({
+                                applicationId: app.name,
+                                fileType: 'resume',
+                                title: `${app.worker_name} — Resume`,
+                                filePath: app.resume || '',
+                              })
+                            }
+                            style={styles.docViewBtn}
+                          >
+                            <Eye size={12} color="#1769E0" />
+                            <Text style={styles.docViewText}>View</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    ) : null}
+
                     {/* Shared Documents with View & Per-Doc Verify Trigger (4.3) */}
                     {app.application_documents &&
                     app.application_documents.length > 0 ? (
@@ -592,10 +802,12 @@ export const BlueJobApplicantsModal: React.FC<Props> = ({
                                 ) : null}
                               </View>
                               <View style={styles.docRightCol}>
-                                {fileUrl ? (
+                                {fileUrl || doc.name ? (
                                   <TouchableOpacity
                                     onPress={() =>
                                       setPreviewDoc({
+                                        applicationId: app.name,
+                                        documentId: doc.name,
                                         title: doc.document_type,
                                         filePath: fileUrl,
                                       })
@@ -775,7 +987,7 @@ export const BlueJobApplicantsModal: React.FC<Props> = ({
             </View>
           ) : null}
 
-          {/* Inline Document Preview Overlay */}
+          {/* Inline Document Preview Overlay (uses download_application_document API) */}
           {previewDoc ? (
             <View style={styles.previewOverlay}>
               <View style={styles.previewHeader}>
@@ -784,7 +996,7 @@ export const BlueJobApplicantsModal: React.FC<Props> = ({
                     {previewDoc.title}
                   </Text>
                   <Text style={styles.docRemark} numberOfLines={1}>
-                    {getFileName(previewDoc.filePath)}
+                    {previewFileName || getFileName(previewDoc.filePath)}
                   </Text>
                 </View>
                 <TouchableOpacity
@@ -797,22 +1009,32 @@ export const BlueJobApplicantsModal: React.FC<Props> = ({
               <View style={styles.previewBody}>
                 {previewLoading ? (
                   <ActivityIndicator size="large" color="#FFFFFF" />
-                ) : isImagePath(previewDoc.filePath) ? (
-                  previewDataUri ? (
-                    <Image
-                      source={{ uri: previewDataUri }}
-                      style={styles.previewImage}
-                      resizeMode="contain"
-                    />
-                  ) : (
-                    <Text style={styles.previewErrorText}>
-                      Unable to load image preview.
-                    </Text>
-                  )
+                ) : previewError ? (
+                  <View style={styles.previewErrorBox}>
+                    <AlertCircle size={36} color="#F87171" />
+                    <Text style={styles.previewErrorText}>{previewError}</Text>
+                  </View>
+                ) : previewKind === 'image' && previewDataUri ? (
+                  <Image
+                    source={{ uri: previewDataUri }}
+                    style={styles.previewImage}
+                    resizeMode="contain"
+                  />
+                ) : previewKind === 'pdf' && previewPdfHtml ? (
+                  <WebView
+                    originWhitelist={['*']}
+                    source={{ html: previewPdfHtml }}
+                    style={styles.previewWebView}
+                  />
                 ) : (
                   <WebView
                     source={{
-                      uri: resolvePrivateOrPublicUrl(previewDoc.filePath),
+                      uri: buildIndustryApplicationDocUrl({
+                        application_id: previewDoc.applicationId,
+                        document_id: previewDoc.documentId,
+                        file_type: previewDoc.fileType,
+                        download: 0,
+                      }),
                       headers: previewAuthHeader
                         ? { Authorization: previewAuthHeader }
                         : undefined,
@@ -824,14 +1046,22 @@ export const BlueJobApplicantsModal: React.FC<Props> = ({
               </View>
               <View style={styles.previewFooter}>
                 <TouchableOpacity
-                  onPress={() =>
-                    Linking.openURL(
-                      resolvePrivateOrPublicUrl(previewDoc.filePath),
-                    ).catch(() => {})
-                  }
-                  style={styles.saveBtn}
+                  onPress={handleDownloadPreviewDoc}
+                  disabled={previewLoading || downloadingDoc || Boolean(previewError)}
+                  style={[
+                    styles.downloadBtn,
+                    (previewLoading || downloadingDoc || Boolean(previewError)) &&
+                      styles.btnDisabled,
+                  ]}
                 >
-                  <Text style={styles.saveBtnText}>Open in Browser</Text>
+                  {downloadingDoc ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Download size={16} color="#FFFFFF" />
+                  )}
+                  <Text style={styles.saveBtnText}>
+                    {downloadingDoc ? 'Downloading...' : 'Download'}
+                  </Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -1136,11 +1366,22 @@ const styles = StyleSheet.create({
   },
   previewImage: { width: '100%', height: '100%' },
   previewWebView: { flex: 1, width: '100%' },
-  previewErrorText: { color: '#E2E8F0', fontSize: 13 },
+  previewErrorBox: { alignItems: 'center', padding: 24, gap: 10 },
+  previewErrorText: { color: '#FCA5A5', fontSize: 13, textAlign: 'center' },
   previewFooter: {
     padding: 14,
     borderTopWidth: 1,
     borderTopColor: '#E2E8F0',
     backgroundColor: '#FFFFFF',
   },
+  downloadBtn: {
+    paddingVertical: 12,
+    borderRadius: 10,
+    backgroundColor: '#1769E0',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  btnDisabled: { opacity: 0.5 },
 });

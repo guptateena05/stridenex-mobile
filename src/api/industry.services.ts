@@ -1042,6 +1042,29 @@ export const getBlueRequestMessages = async (params: {
   return Array.isArray(data) ? data : [];
 };
 
+// Industry View / Download Shared Application Document API
+export const buildIndustryApplicationDocUrl = (params: {
+  application_id: string;
+  document_id?: string;
+  file_type?: "resume";
+  download?: 0 | 1;
+}): string => {
+  const apiBase =
+    (typeof baseApi.defaults.baseURL === "string" && baseApi.defaults.baseURL) ||
+    "https://devstridenex.quantcloud.in/api/";
+  const normalizedBase = apiBase.replace(/\/?$/, "/");
+  const queryParts = [
+    `application_id=${encodeURIComponent(params.application_id)}`,
+  ];
+  if (params.file_type) {
+    queryParts.push(`file_type=${encodeURIComponent(params.file_type)}`);
+  } else if (params.document_id) {
+    queryParts.push(`document_id=${encodeURIComponent(params.document_id)}`);
+  }
+  queryParts.push(`download=${params.download ?? 0}`);
+  return `${normalizedBase}method/stridenex_app.stridenex_blue.industry_bridge.download_application_document?${queryParts.join("&")}`;
+};
+
 export type BlueDocItem = BlueApplicationDocument;
 
 
