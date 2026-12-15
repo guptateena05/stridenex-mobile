@@ -26,9 +26,12 @@ import {
   HardHat,
   Lock,
   MapPin,
+  MessageSquare,
   Plus,
   Search,
+  Send,
   ShieldAlert,
+  Sparkles,
   Users,
   X,
 } from 'lucide-react-native';
@@ -39,7 +42,9 @@ import {
   getBlueCollarCities,
   getBlueCollarTradeCategories,
   getIndustryBlueCollarJobs,
+  getSentBlueDirectRequests,
   publishBlueCollarJob,
+  searchBlueWorkers,
   updateJobProfile,
 } from '@/api/industry.services';
 import {
@@ -51,14 +56,30 @@ import {
   BlueCollarTargetPlatform,
   BlueCollarTradeCategory,
   BlueCollarWorkType,
+  BlueDirectRequestStatus,
+  BlueJobApplicant,
+  BlueMessageReferenceDoctype,
+  BlueSentDirectRequest,
+  BlueWorkerSearchItem,
   PublishBlueCollarJobPayload,
 } from '@/types/industry';
 import { SkeletonLoader } from '@/components/Shared/SkeletonLoader';
 import { SwipeableRow, SwipeAction } from '@/components/Shared/SwipeableRow';
+import { BlueJobApplicantsModal } from './blueCollar/BlueJobApplicantsModal';
+import { BlueRequestMessagesModal } from './blueCollar/BlueRequestMessagesModal';
+import { SendDirectRequestModal } from './blueCollar/SendDirectRequestModal';
 
+type SectionTab = 'jobs' | 'workers' | 'requests';
 type StatusFilter = 'All' | 'Open' | 'Closed';
 
 const STATUS_FILTERS: StatusFilter[] = ['All', 'Open', 'Closed'];
+const REQUEST_FILTERS: ReadonlyArray<'All' | BlueDirectRequestStatus> = [
+  'All',
+  'Pending',
+  'Accepted',
+  'Declined',
+  'Expired',
+];
 const TARGET_PLATFORMS: BlueCollarTargetPlatform[] = ['Blue-Collar Portal', 'Both'];
 const WORK_TYPES: BlueCollarWorkType[] = ['Full-Time', 'Contract', 'Daily Wage'];
 const SHIFT_TYPES: BlueCollarShiftType[] = ['Day Shift', 'Night Shift', 'Rotational'];
@@ -158,11 +179,43 @@ export const IndustryBlueCollarJobsScreen = () => {
   const defaultCity = industryData?.location?.city || '';
   const defaultAddress = industryData?.location?.address_line_1 || defaultCity;
 
+  const [activeSection, setActiveSection] = useState<SectionTab>('jobs');
   const [jobs, setJobs] = useState<BlueCollarJob[]>([]);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All');
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [closingJobName, setClosingJobName] = useState<string | null>(null);
+
+  const [applicantsJob, setApplicantsJob] = useState<BlueCollarJob | null>(null);
+
+  // Phase 3 - 5.1 Search Workers
+  const [workers, setWorkers] = useState<BlueWorkerSearchItem[]>([]);
+  const [workersTotal, setWorkersTotal] = useState(0);
+  const [workersLoading, setWorkersLoading] = useState(false);
+  const [workerSearch, setWorkerSearch] = useState('');
+  const [workerTradeFilter, setWorkerTradeFilter] = useState('');
+  const [workerCityFilter, setWorkerCityFilter] = useState('');
+  const [workerAvailability, setWorkerAvailability] = useState<
+    'All' | 'Available for Work' | 'Busy / On Assignment'
+  >('All');
+  const [workerMinExp, setWorkerMinExp] = useState('');
+  const [workerMaxPay, setWorkerMaxPay] = useState('');
+  const [requestWorker, setRequestWorker] =
+    useState<BlueWorkerSearchItem | null>(null);
+
+  // Phase 3 - 5.3 Sent Direct Requests
+  const [sentRequests, setSentRequests] = useState<BlueSentDirectRequest[]>([]);
+  const [sentReqFilter, setSentReqFilter] =
+    useState<'All' | BlueDirectRequestStatus>('All');
+  const [sentReqLoading, setSentReqLoading] = useState(false);
+
+  // Phase 3 - 6.3/6.4 2-Way Messaging Modal
+  const [chatState, setChatState] = useState<{
+    doctype: BlueMessageReferenceDoctype;
+    name: string;
+    title: string;
+    subtitle?: string;
+  } | null>(null);
 
   const [tradeCategories, setTradeCategories] = useState<BlueCollarTradeCategory[]>([]);
   const [tradesLoading, setTradesLoading] = useState(false);
@@ -213,6 +266,73 @@ export const IndustryBlueCollarJobsScreen = () => {
       setRefreshing(false);
     }
   }, [statusFilter]);
+
+  const fetchWorkers = useCallback(async () => {
+    try {
+      setWorkersLoading(true);
+      const minExpNum = Number(workerMinExp);
+      const maxPayNum = Number(workerMaxPay);
+      const res = await searchBlueWorkers({
+        trade: workerTradeFilter || undefined,
+        city: workerCityFilter.trim() || undefined,
+        availability:
+          workerAvailability === 'All' ? undefined : workerAvailability,
+        min_exp:
+          workerMinExp.trim() && Number.isFinite(minExpNum)
+            ? minExpNum
+            : undefined,
+        max_pay:
+          workerMaxPay.trim() && Number.isFinite(maxPayNum)
+            ? maxPayNum
+            : undefined,
+        search: workerSearch.trim() || undefined,
+        limit: 30,
+        offset: 0,
+      });
+      setWorkers(res.items);
+      setWorkersTotal(res.total);
+    } catch (err: any) {
+      Alert.alert('Search Workers', err?.message || 'Could not search workers');
+    } finally {
+      setWorkersLoading(false);
+      setRefreshing(false);
+    }
+  }, [
+    workerTradeFilter,
+    workerCityFilter,
+    workerAvailability,
+    workerMinExp,
+    workerMaxPay,
+    workerSearch,
+  ]);
+
+  const fetchSentRequests = useCallback(async () => {
+    try {
+      setSentReqLoading(true);
+      const list = await getSentBlueDirectRequests({
+        status: sentReqFilter === 'All' ? undefined : sentReqFilter,
+        limit: 30,
+        offset: 0,
+      });
+      setSentRequests(list);
+    } catch (err: any) {
+      Alert.alert(
+        'Sent Requests',
+        err?.message || 'Could not load sent requests',
+      );
+    } finally {
+      setSentReqLoading(false);
+      setRefreshing(false);
+    }
+  }, [sentReqFilter]);
+
+  useEffect(() => {
+    if (activeSection === 'workers') {
+      fetchWorkers();
+    } else if (activeSection === 'requests') {
+      fetchSentRequests();
+    }
+  }, [activeSection, fetchWorkers, fetchSentRequests]);
 
   useEffect(() => {
     fetchTrades();
@@ -500,7 +620,13 @@ export const IndustryBlueCollarJobsScreen = () => {
             refreshing={refreshing}
             onRefresh={() => {
               setRefreshing(true);
-              fetchJobs();
+              if (activeSection === 'workers') {
+                fetchWorkers();
+              } else if (activeSection === 'requests') {
+                fetchSentRequests();
+              } else {
+                fetchJobs();
+              }
             }}
           />
         }
@@ -534,43 +660,393 @@ export const IndustryBlueCollarJobsScreen = () => {
           </View>
         </Animated.View>
 
-        {/* Primary CTA */}
-        <Animated.View entering={FadeInUp.delay(130)} style={styles.ctaWrap}>
-          <TouchableOpacity style={styles.postBtn} onPress={openPostModal}>
-            <Plus size={17} color="#FFFFFF" />
-            <Text style={styles.postBtnText}>Post Blue-Collar Job</Text>
-          </TouchableOpacity>
-        </Animated.View>
-
-        {/* Status Filter Chips */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterChipsRow}
-        >
-          {STATUS_FILTERS.map(st => {
-            const active = statusFilter === st;
+        {/* Phase 3 Section Tabs: Job Postings | Find Workers | Sent Requests */}
+        <View style={styles.sectionTabsWrap}>
+          {(
+            [
+              { id: 'jobs' as const, label: 'Job Postings' },
+              { id: 'workers' as const, label: 'Find Workers' },
+              { id: 'requests' as const, label: 'Sent Requests' },
+            ] as const
+          ).map(tab => {
+            const active = activeSection === tab.id;
             return (
               <TouchableOpacity
-                key={st}
-                onPress={() => setStatusFilter(st)}
-                style={[styles.filterChip, active && styles.filterChipActive]}
+                key={tab.id}
+                onPress={() => setActiveSection(tab.id)}
+                style={[styles.sectionTabBtn, active && styles.sectionTabBtnActive]}
               >
                 <Text
                   style={[
-                    styles.filterChipText,
-                    active && styles.filterChipTextActive,
+                    styles.sectionTabText,
+                    active && styles.sectionTabTextActive,
                   ]}
+                  numberOfLines={1}
                 >
-                  {st}
+                  {tab.label}
                 </Text>
               </TouchableOpacity>
             );
           })}
-        </ScrollView>
+        </View>
 
-        {/* Jobs List */}
-        {loading && !refreshing ? (
+        {activeSection === 'jobs' ? (
+          <>
+            {/* Primary CTA */}
+            <Animated.View entering={FadeInUp.delay(130)} style={styles.ctaWrap}>
+              <TouchableOpacity style={styles.postBtn} onPress={openPostModal}>
+                <Plus size={17} color="#FFFFFF" />
+                <Text style={styles.postBtnText}>Post Blue-Collar Job</Text>
+              </TouchableOpacity>
+            </Animated.View>
+
+            {/* Status Filter Chips */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filterChipsRow}
+            >
+              {STATUS_FILTERS.map(st => {
+                const active = statusFilter === st;
+                return (
+                  <TouchableOpacity
+                    key={st}
+                    onPress={() => setStatusFilter(st)}
+                    style={[styles.filterChip, active && styles.filterChipActive]}
+                  >
+                    <Text
+                      style={[
+                        styles.filterChipText,
+                        active && styles.filterChipTextActive,
+                      ]}
+                    >
+                      {st}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </>
+        ) : null}
+
+        {activeSection === 'workers' ? (
+          <View style={styles.listGap}>
+            <View style={styles.workerFilterCard}>
+              <View style={styles.searchWrap}>
+                <Search size={16} color="#64748B" />
+                <TextInput
+                  value={workerSearch}
+                  onChangeText={setWorkerSearch}
+                  placeholder="Search name, skill, or keyword..."
+                  placeholderTextColor="#94A3B8"
+                  style={styles.searchInput}
+                />
+              </View>
+
+              <View style={styles.row2}>
+                <TextInput
+                  value={workerCityFilter}
+                  onChangeText={setWorkerCityFilter}
+                  placeholder="City (e.g. Pune)"
+                  placeholderTextColor="#94A3B8"
+                  style={[styles.input, styles.col]}
+                />
+                <TextInput
+                  value={workerMinExp}
+                  onChangeText={setWorkerMinExp}
+                  placeholder="Min Exp (yrs)"
+                  keyboardType="numeric"
+                  placeholderTextColor="#94A3B8"
+                  style={[styles.input, styles.col]}
+                />
+                <TextInput
+                  value={workerMaxPay}
+                  onChangeText={setWorkerMaxPay}
+                  placeholder="Max Pay (₹)"
+                  keyboardType="numeric"
+                  placeholderTextColor="#94A3B8"
+                  style={[styles.input, styles.col]}
+                />
+              </View>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.filterChipsRowCompact}
+              >
+                <TouchableOpacity
+                  onPress={() => setWorkerTradeFilter('')}
+                  style={[
+                    styles.filterChip,
+                    !workerTradeFilter && styles.filterChipActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.filterChipText,
+                      !workerTradeFilter && styles.filterChipTextActive,
+                    ]}
+                  >
+                    All Trades
+                  </Text>
+                </TouchableOpacity>
+                {tradeCategories.map(tr => {
+                  const active = workerTradeFilter === tr.name;
+                  return (
+                    <TouchableOpacity
+                      key={tr.name}
+                      onPress={() =>
+                        setWorkerTradeFilter(active ? '' : tr.name)
+                      }
+                      style={[
+                        styles.filterChip,
+                        active && styles.filterChipActive,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.filterChipText,
+                          active && styles.filterChipTextActive,
+                        ]}
+                      >
+                        {tr.trade_name}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.filterChipsRowCompact}
+              >
+                {(
+                  [
+                    'All',
+                    'Available for Work',
+                    'Busy / On Assignment',
+                  ] as const
+                ).map(av => {
+                  const active = workerAvailability === av;
+                  return (
+                    <TouchableOpacity
+                      key={av}
+                      onPress={() => setWorkerAvailability(av)}
+                      style={[
+                        styles.filterChip,
+                        active && styles.filterChipActive,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.filterChipText,
+                          active && styles.filterChipTextActive,
+                        ]}
+                      >
+                        {av}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              <Text style={styles.resultCountText}>
+                {workersTotal} workers matching
+              </Text>
+            </View>
+
+            {workersLoading && !refreshing ? (
+              <View style={styles.emptyContainer}>
+                <ActivityIndicator size="large" color="#1769E0" />
+              </View>
+            ) : workers.length > 0 ? (
+              workers.map(w => (
+                <View key={w.name} style={styles.card}>
+                  <View style={styles.cardHeader}>
+                    <View style={styles.titleArea}>
+                      <View style={styles.iconBox}>
+                        <Users size={18} color="#1769E0" />
+                      </View>
+                      <View style={styles.titleInfo}>
+                        <Text style={styles.jobTitle}>{w.full_name}</Text>
+                        <Text style={styles.jobSub}>
+                          {w.primary_trade || 'Worker'} •{' '}
+                          {w.years_of_experience ?? 0} yrs exp
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={styles.availBadge}>
+                      <Text style={styles.availBadgeText}>
+                        {w.availability_status || 'Available'}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {w.headline ? (
+                    <Text style={styles.workerHeadline}>{w.headline}</Text>
+                  ) : null}
+
+                  <View style={styles.infoGrid}>
+                    <View style={styles.infoItem}>
+                      <MapPin size={14} color="#1769E0" />
+                      <Text style={styles.infoText}>
+                        {[w.area_locality, w.city].filter(Boolean).join(', ') ||
+                          '—'}
+                      </Text>
+                    </View>
+                    {w.expected_pay_amount ? (
+                      <View style={styles.infoItem}>
+                        <Banknote size={14} color="#16A34A" />
+                        <Text style={styles.infoText}>
+                          ₹{Math.round(w.expected_pay_amount).toLocaleString('en-IN')}{' '}
+                          {w.expected_pay_unit || ''}
+                        </Text>
+                      </View>
+                    ) : null}
+                    {w.preferred_shift ? (
+                      <View style={styles.infoItem}>
+                        <Clock size={14} color="#475569" />
+                        <Text style={styles.infoText}>{w.preferred_shift}</Text>
+                      </View>
+                    ) : null}
+                  </View>
+
+                  <TouchableOpacity
+                    onPress={() => setRequestWorker(w)}
+                    style={styles.sendReqBtn}
+                  >
+                    <Send size={15} color="#FFFFFF" />
+                    <Text style={styles.sendReqBtnText}>
+                      Send Direct Request / Offer
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              ))
+            ) : (
+              <View style={styles.emptyContainer}>
+                <Users size={44} color="#CBD5E1" />
+                <Text style={styles.emptyTitle}>No matching workers</Text>
+                <Text style={styles.emptySub}>
+                  Try clearing trade, city, or pay filters to discover more
+                  workers.
+                </Text>
+              </View>
+            )}
+          </View>
+        ) : activeSection === 'requests' ? (
+          <View style={styles.listGap}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filterChipsRowCompact}
+            >
+              {REQUEST_FILTERS.map(st => {
+                const active = sentReqFilter === st;
+                return (
+                  <TouchableOpacity
+                    key={st}
+                    onPress={() => setSentReqFilter(st)}
+                    style={[styles.filterChip, active && styles.filterChipActive]}
+                  >
+                    <Text
+                      style={[
+                        styles.filterChipText,
+                        active && styles.filterChipTextActive,
+                      ]}
+                    >
+                      {st}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            {sentReqLoading && !refreshing ? (
+              <View style={styles.emptyContainer}>
+                <ActivityIndicator size="large" color="#1769E0" />
+              </View>
+            ) : sentRequests.length > 0 ? (
+              sentRequests.map(req => (
+                <View key={req.name} style={styles.card}>
+                  <View style={styles.cardHeader}>
+                    <View style={styles.titleArea}>
+                      <View style={styles.iconBox}>
+                        <Sparkles size={18} color="#1769E0" />
+                      </View>
+                      <View style={styles.titleInfo}>
+                        <Text style={styles.jobTitle}>{req.role_title}</Text>
+                        <Text style={styles.jobSub}>
+                          {req.worker_name || req.worker} •{' '}
+                          {req.primary_trade || 'Worker'}
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={styles.platformPill}>
+                      <Text style={styles.platformPillText}>{req.status}</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.infoGrid}>
+                    {req.offered_pay_display ? (
+                      <View style={styles.infoItem}>
+                        <Banknote size={14} color="#16A34A" />
+                        <Text style={styles.infoText}>
+                          {req.offered_pay_display}
+                        </Text>
+                      </View>
+                    ) : null}
+                    {req.work_site || req.worker_city ? (
+                      <View style={styles.infoItem}>
+                        <MapPin size={14} color="#1769E0" />
+                        <Text style={styles.infoText}>
+                          {req.work_site || req.worker_city}
+                        </Text>
+                      </View>
+                    ) : null}
+                    {req.start_date ? (
+                      <View style={styles.infoItem}>
+                        <Calendar size={14} color="#F59E0B" />
+                        <Text style={styles.infoText}>
+                          Start: {req.start_date}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+
+                  <TouchableOpacity
+                    onPress={() =>
+                      setChatState({
+                        doctype: 'Industry Direct Request',
+                        name: req.name,
+                        title: req.role_title,
+                        subtitle: `${req.worker_name || req.worker} • ${req.name}`,
+                      })
+                    }
+                    style={styles.msgWorkerBtn}
+                  >
+                    <MessageSquare size={15} color="#1769E0" />
+                    <Text style={styles.msgWorkerBtnText}>Message Worker</Text>
+                  </TouchableOpacity>
+                </View>
+              ))
+            ) : (
+              <View style={styles.emptyContainer}>
+                <Sparkles size={44} color="#CBD5E1" />
+                <Text style={styles.emptyTitle}>No direct requests sent</Text>
+                <Text style={styles.emptySub}>
+                  Switch to Find Workers to send direct requests or formal job
+                  offers.
+                </Text>
+              </View>
+            )}
+          </View>
+        ) : null}
+
+        {activeSection === 'jobs' ? (
+          <>
+            {/* Jobs List */}
+            {loading && !refreshing ? (
           <View style={styles.listGap}>
             {[1, 2, 3].map(k => (
               <View key={k} style={styles.card}>
@@ -589,6 +1065,13 @@ export const IndustryBlueCollarJobsScreen = () => {
               const isOpen = job.status === 'Open';
               const accentColor = isOpen ? '#1769E0' : '#94A3B8';
               const swipeActions: SwipeAction[] = [
+                {
+                  label: 'Applicants',
+                  icon: Users,
+                  color: '#0F766E',
+                  bgColor: '#CCFBF1',
+                  onPress: () => setApplicantsJob(job),
+                },
                 {
                   label: 'Update',
                   icon: Edit3,
@@ -711,12 +1194,18 @@ export const IndustryBlueCollarJobsScreen = () => {
                       <View style={styles.divider} />
 
                       <View style={styles.footerRow}>
-                        <View style={styles.appCountBox}>
+                        <TouchableOpacity
+                          onPress={() => setApplicantsJob(job)}
+                          style={styles.appCountBox}
+                          activeOpacity={0.75}
+                        >
                           <Text style={styles.appCountNum}>
                             {job.applicant_count ?? 0}
                           </Text>
-                          <Text style={styles.appCountLabel}>APPLICANTS</Text>
-                        </View>
+                          <Text style={styles.appCountLabel}>
+                            APPLICANTS • VIEW
+                          </Text>
+                        </TouchableOpacity>
                         {closingJobName === job.name ? (
                           <ActivityIndicator size="small" color="#DC2626" />
                         ) : null}
@@ -736,6 +1225,8 @@ export const IndustryBlueCollarJobsScreen = () => {
             </Text>
           </View>
         )}
+          </>
+        ) : null}
 
         <View style={styles.bottomSpacer} />
       </ScrollView>
@@ -1230,6 +1721,44 @@ export const IndustryBlueCollarJobsScreen = () => {
           onCancel={() => setShowDatePicker(false)}
         />
       </Modal>
+
+      {/* Phase 3 - 4.1, 4.2, 4.3 Job Applicants & Document Verification Modal */}
+      <BlueJobApplicantsModal
+        job={applicantsJob}
+        onClose={() => setApplicantsJob(null)}
+        onOpenChat={(applicant: BlueJobApplicant) => {
+          setApplicantsJob(null);
+          setChatState({
+            doctype: 'Worker Job Application',
+            name: applicant.name,
+            title: applicant.worker_name,
+            subtitle: `${applicant.primary_trade || 'Applicant'} • ${applicant.name}`,
+          });
+        }}
+      />
+
+      {/* Phase 3 - 5.2 Send Direct Request / Formal Job Offer Modal */}
+      <SendDirectRequestModal
+        worker={requestWorker}
+        openJobs={jobs.filter(j => j.status === 'Open')}
+        defaultWorkSite={defaultAddress || defaultCity}
+        onClose={() => setRequestWorker(null)}
+        onSuccess={() => {
+          setRequestWorker(null);
+          setActiveSection('requests');
+          fetchSentRequests();
+        }}
+      />
+
+      {/* Phase 3 - 6.3, 6.4 2-Way Messages Modal */}
+      <BlueRequestMessagesModal
+        visible={Boolean(chatState)}
+        onClose={() => setChatState(null)}
+        referenceDoctype={chatState?.doctype || 'Industry Direct Request'}
+        referenceName={chatState?.name || ''}
+        title={chatState?.title || 'Messages'}
+        subtitle={chatState?.subtitle}
+      />
     </SafeAreaView>
   );
 };
@@ -1559,4 +2088,68 @@ const styles = StyleSheet.create({
   placeholderMuted: { color: '#94A3B8' },
   btnDisabled: { opacity: 0.65 },
   modalBottomSpacer: { height: 40 },
+  sectionTabsWrap: {
+    flexDirection: 'row',
+    backgroundColor: '#E2E8F0',
+    borderRadius: 12,
+    padding: 4,
+    marginBottom: 14,
+    gap: 4,
+  },
+  sectionTabBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: 9,
+    alignItems: 'center',
+  },
+  sectionTabBtnActive: { backgroundColor: '#1769E0' },
+  sectionTabText: { fontSize: 12, fontWeight: '700', color: '#475569' },
+  sectionTabTextActive: { color: '#FFFFFF' },
+  workerFilterCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 10,
+  },
+  filterChipsRowCompact: { gap: 8, paddingVertical: 2 },
+  resultCountText: { fontSize: 11, fontWeight: '700', color: '#64748B' },
+  availBadge: {
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  availBadgeText: { fontSize: 10, fontWeight: '800', color: '#059669' },
+  workerHeadline: {
+    fontSize: 12.5,
+    color: '#334155',
+    marginBottom: 8,
+    fontWeight: '500',
+  },
+  sendReqBtn: {
+    marginTop: 8,
+    backgroundColor: '#1769E0',
+    borderRadius: 10,
+    paddingVertical: 11,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  sendReqBtnText: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' },
+  msgWorkerBtn: {
+    marginTop: 8,
+    backgroundColor: '#EFF6FF',
+    borderRadius: 10,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  msgWorkerBtnText: { color: '#1769E0', fontSize: 12.5, fontWeight: '800' },
 });

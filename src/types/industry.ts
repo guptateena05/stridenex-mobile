@@ -128,3 +128,122 @@ export interface BlueCollarJob {
   applicant_count?: number;
 }
 
+// Phase 3: Blue-Collar Applicants, Document Verification, Worker Discovery, Direct Requests & Messaging
+
+export type BlueApplicantStatus =
+  | "Under Review"
+  | "Shortlisted"
+  | "Site Trial / Call"
+  | "Offer"
+  | "Hired"
+  | "Rejected";
+
+export type BlueAllApplicantStatus = "Applied" | BlueApplicantStatus | "Withdrawn";
+
+export type BlueDocumentVerificationStatus =
+  | "Pending"
+  | "Under Review"
+  | "Verified"
+  | "Rejected";
+
+export interface BlueApplicationDocument {
+  name: string;
+  document_type: string;
+  masked_number?: string | null;
+  document_file?: string | null;
+  verification_status: BlueDocumentVerificationStatus | string;
+  verified_by_user?: string | null;
+  verified_on?: string | null;
+  verification_remarks?: string | null;
+}
+
+export interface BlueJobApplicant {
+  name: string;
+  worker: string;
+  worker_name: string;
+  mobile_no?: string | null;
+  primary_trade?: string | null;
+  years_of_experience?: number | null;
+  city?: string | null;
+  availability_status?: string | null;
+  status: BlueAllApplicantStatus | string;
+  expected_pay?: number | null;
+  available_from?: string | null;
+  application_date?: string | null;
+  industry_remarks?: string | null;
+  resume?: string | null;
+  application_documents: BlueApplicationDocument[];
+}
+
+export interface BlueWorkerSearchItem {
+  name: string;
+  full_name: string;
+  primary_trade?: string | null;
+  years_of_experience?: number | null;
+  headline?: string | null;
+  availability_status?: string | null;
+  expected_pay_amount?: number | null;
+  expected_pay_unit?: string | null;
+  preferred_shift?: string | null;
+  city?: string | null;
+  area_locality?: string | null;
+  distance_km?: number | null;
+}
+
+export type BlueDirectRequestKind = "Direct Request" | "Formal Job Offer";
+export type BlueDirectRequestStatus = "Pending" | "Accepted" | "Declined" | "Expired";
+
+export interface SendBlueDirectRequestPayload {
+  worker: string;
+  request_kind?: BlueDirectRequestKind;
+  job_profile?: string;
+  role_title: string;
+  offered_pay_display: string;
+  offered_pay_amount?: number;
+  pay_unit?: BlueCollarPayUnit;
+  start_date: string;
+  duration_text?: string;
+  work_site: string;
+  sent_by_name?: string;
+  expires_on?: string;
+  supervisor_note?: string;
+  reporting_instructions?: string;
+}
+
+export interface BlueSentDirectRequest {
+  name: string;
+  request_kind: BlueDirectRequestKind | string;
+  worker: string;
+  worker_name?: string | null;
+  primary_trade?: string | null;
+  worker_city?: string | null;
+  job_profile?: string | null;
+  role_title: string;
+  offered_pay_display?: string | null;
+  offered_pay_amount?: number | null;
+  pay_unit?: string | null;
+  start_date?: string | null;
+  duration_text?: string | null;
+  work_site?: string | null;
+  expires_on?: string | null;
+  supervisor_note?: string | null;
+  reporting_instructions?: string | null;
+  status: BlueDirectRequestStatus | string;
+  responded_on?: string | null;
+  creation?: string | null;
+}
+
+export type BlueMessageReferenceDoctype =
+  | "Industry Direct Request"
+  | "Worker Job Application";
+
+export interface BlueRequestMessage {
+  name: string;
+  reference_doctype?: BlueMessageReferenceDoctype | string;
+  reference_name?: string;
+  sender_user?: string;
+  sender_type: "Worker" | "Industry" | string;
+  message_text: string;
+  sent_at: string;
+}
+

@@ -1,11 +1,22 @@
 import { api as baseApi } from "./api.services";
 import { Alert } from "@/utils/alert";
 import {
+  BlueAllApplicantStatus,
+  BlueApplicantStatus,
+  BlueApplicationDocument,
   BlueCollarCityOption,
   BlueCollarJob,
   BlueCollarJobStatus,
   BlueCollarTradeCategory,
+  BlueDirectRequestStatus,
+  BlueDocumentVerificationStatus,
+  BlueJobApplicant,
+  BlueMessageReferenceDoctype,
+  BlueRequestMessage,
+  BlueSentDirectRequest,
+  BlueWorkerSearchItem,
   PublishBlueCollarJobPayload,
+  SendBlueDirectRequestPayload,
 } from "@/types/industry";
 
 const api = {
@@ -841,5 +852,196 @@ export const closeBlueCollarJob = async (
     response.data
   );
 };
+
+// Phase 3 - 4.1 Get Job Applicants (Industry Role)
+export const getBlueJobApplicants = async (params: {
+  job_profile: string;
+  status?: BlueAllApplicantStatus;
+  limit?: number;
+  offset?: number;
+}): Promise<BlueJobApplicant[]> => {
+  const queryParams: Record<string, string | number> = {
+    job_profile: params.job_profile,
+    limit: params.limit ?? 20,
+    offset: params.offset ?? 0,
+  };
+  if (params.status) {
+    queryParams.status = params.status;
+  }
+  const response = await baseApi.get(
+    "method/stridenex_app.stridenex_blue.industry_bridge.get_job_applicants",
+    { params: queryParams }
+  );
+  const data = unwrapBlueEnvelope<BlueJobApplicant[]>(response.data);
+  return Array.isArray(data) ? data : [];
+};
+
+// Phase 3 - 4.2 Update Application Status (Industry Role)
+export const updateBlueApplicationStatus = async (payload: {
+  application_id: string;
+  status: BlueApplicantStatus;
+  industry_remarks?: string;
+}): Promise<{
+  name: string;
+  status: string;
+  industry_remarks?: string;
+  status_updated_on?: string;
+}> => {
+  const response = await baseApi.post(
+    "method/stridenex_app.stridenex_blue.industry_bridge.update_application_status",
+    payload
+  );
+  return unwrapBlueEnvelope<{
+    name: string;
+    status: string;
+    industry_remarks?: string;
+    status_updated_on?: string;
+  }>(response.data);
+};
+
+// Phase 3 - 4.3 Verify Application Document (Industry Role)
+export const verifyBlueApplicationDocument = async (payload: {
+  application_id: string;
+  document_id: string;
+  verification_status: BlueDocumentVerificationStatus;
+  verification_remarks?: string;
+}): Promise<{
+  application_id: string;
+  document_id: string;
+  document_type: string;
+  verification_status: string;
+  verified_by_user?: string;
+  verified_on?: string;
+  verification_remarks?: string;
+}> => {
+  const response = await baseApi.post(
+    "method/stridenex_app.stridenex_blue.industry_bridge.verify_application_document",
+    payload
+  );
+  return unwrapBlueEnvelope(response.data);
+};
+
+// Phase 3 - 5.1 Search Workers (Industry Role)
+export const searchBlueWorkers = async (params?: {
+  trade?: string;
+  city?: string;
+  availability?: "Available for Work" | "Busy / On Assignment";
+  min_exp?: number;
+  max_pay?: number;
+  lat?: number;
+  lng?: number;
+  radius_km?: number;
+  search?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<{ items: BlueWorkerSearchItem[]; total: number }> => {
+  const queryParams: Record<string, string | number> = {
+    limit: params?.limit ?? 20,
+    offset: params?.offset ?? 0,
+  };
+  if (params?.trade) queryParams.trade = params.trade;
+  if (params?.city) queryParams.city = params.city;
+  if (params?.availability) queryParams.availability = params.availability;
+  if (params?.min_exp != null) queryParams.min_exp = params.min_exp;
+  if (params?.max_pay != null) queryParams.max_pay = params.max_pay;
+  if (params?.lat != null) queryParams.lat = params.lat;
+  if (params?.lng != null) queryParams.lng = params.lng;
+  if (params?.radius_km != null) queryParams.radius_km = params.radius_km;
+  if (params?.search) queryParams.search = params.search;
+
+  const response = await baseApi.get(
+    "method/stridenex_app.stridenex_blue.industry_bridge.search_workers",
+    { params: queryParams }
+  );
+  const items = unwrapBlueEnvelope<BlueWorkerSearchItem[]>(response.data);
+  const total = Number(
+    response.data?.message?.total ?? (Array.isArray(items) ? items.length : 0)
+  );
+  return {
+    items: Array.isArray(items) ? items : [],
+    total,
+  };
+};
+
+// Phase 3 - 5.2 Send Direct Request / Formal Job Offer (Industry Role)
+export const sendBlueDirectRequest = async (
+  payload: SendBlueDirectRequestPayload
+): Promise<{
+  name: string;
+  request_kind: string;
+  worker: string;
+  role_title: string;
+  status: string;
+  start_date: string;
+  expires_on?: string;
+}> => {
+  const response = await baseApi.post(
+    "method/stridenex_app.stridenex_blue.industry_bridge.send_direct_request",
+    payload
+  );
+  return unwrapBlueEnvelope(response.data);
+};
+
+// Phase 3 - 5.3 Get Sent Direct Requests (Industry Role)
+export const getSentBlueDirectRequests = async (params?: {
+  status?: BlueDirectRequestStatus;
+  limit?: number;
+  offset?: number;
+}): Promise<BlueSentDirectRequest[]> => {
+  const queryParams: Record<string, string | number> = {
+    limit: params?.limit ?? 20,
+    offset: params?.offset ?? 0,
+  };
+  if (params?.status) queryParams.status = params.status;
+  const response = await baseApi.get(
+    "method/stridenex_app.stridenex_blue.industry_bridge.get_sent_direct_requests",
+    { params: queryParams }
+  );
+  const data = unwrapBlueEnvelope<BlueSentDirectRequest[]>(response.data);
+  return Array.isArray(data) ? data : [];
+};
+
+// Phase 3 - 6.3 Send Message (Worker or Industry)
+export const sendBlueRequestMessage = async (payload: {
+  reference_doctype?: BlueMessageReferenceDoctype;
+  reference_name: string;
+  message_text: string;
+}): Promise<BlueRequestMessage> => {
+  const response = await baseApi.post(
+    "method/stridenex_app.stridenex_blue.doctype.industry_direct_request.industry_direct_request.send_request_message",
+    {
+      reference_doctype:
+        payload.reference_doctype || "Industry Direct Request",
+      reference_name: payload.reference_name,
+      message_text: payload.message_text,
+    }
+  );
+  return unwrapBlueEnvelope<BlueRequestMessage>(response.data);
+};
+
+// Phase 3 - 6.4 Get Message Thread (Worker or Industry)
+export const getBlueRequestMessages = async (params: {
+  reference_doctype?: BlueMessageReferenceDoctype;
+  reference_name: string;
+  limit?: number;
+  offset?: number;
+}): Promise<BlueRequestMessage[]> => {
+  const response = await baseApi.get(
+    "method/stridenex_app.stridenex_blue.doctype.industry_direct_request.industry_direct_request.get_request_messages",
+    {
+      params: {
+        reference_doctype:
+          params.reference_doctype || "Industry Direct Request",
+        reference_name: params.reference_name,
+        limit: params.limit ?? 50,
+        offset: params.offset ?? 0,
+      },
+    }
+  );
+  const data = unwrapBlueEnvelope<BlueRequestMessage[]>(response.data);
+  return Array.isArray(data) ? data : [];
+};
+
+export type BlueDocItem = BlueApplicationDocument;
 
 
