@@ -7,6 +7,7 @@ import { IndustryPipelineScreen } from '@/screens/Dashboards/IndustryDashboard/I
 import { IndustryProjectsScreen } from '@/screens/Dashboards/IndustryDashboard/IndustryProjectsScreen';
 import { IndustryInternshipsScreen } from '@/screens/Dashboards/IndustryDashboard/IndustryInternshipsScreen';
 import { IndustryJobsScreen } from '@/screens/Dashboards/IndustryDashboard/IndustryJobsScreen';
+import { IndustryBlueCollarJobsScreen } from '@/screens/Dashboards/IndustryDashboard/IndustryBlueCollarJobsScreen';
 import { IndustryFeedbackScreen } from '@/screens/Dashboards/IndustryDashboard/IndustryFeedbackScreen';
 import { IndustryAnalyticsScreen } from '@/screens/Dashboards/IndustryDashboard/IndustryAnalyticsScreen';
 import { IndustryPlansScreen } from '@/screens/Dashboards/IndustryDashboard/IndustryPlansScreen';
@@ -18,6 +19,7 @@ import {
   LayoutDashboard,
   Building2,
   Briefcase,
+  HardHat,
   Mail,
   FolderGit2,
   UserCheck,
@@ -75,6 +77,13 @@ export const IndustryDrawerNavigator = () => {
         name="ModuleTabs"
         component={IndustryTabs}
         options={{ drawerItemStyle: { display: 'none' } }}
+      />
+      <Drawer.Screen
+        name="Blue-Collar Jobs"
+        component={IndustryBlueCollarJobsScreen}
+        options={{
+          drawerIcon: ({ color, size }) => <HardHat color={color} size={size} />
+        }}
       />
       <Drawer.Screen
         name="Company Profile"

@@ -13,7 +13,9 @@ import {
   Clock,
   Trophy,
   X,
-  Target
+  Target,
+  HardHat,
+  ChevronRight
 } from 'lucide-react-native';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import { SkeletonLoader } from '@/components/Shared/SkeletonLoader';
@@ -381,10 +383,20 @@ export const IndustryJobsScreen = () => {
           <Text style={styles.subtitle}>Manage active and draft job postings</Text>
         </Animated.View>
 
-        <Animated.View entering={FadeInUp.delay(150)} style={{ marginBottom: 24 }}>
+        <Animated.View entering={FadeInUp.delay(150)} style={{ marginBottom: 24, gap: 10 }}>
           <TouchableOpacity style={styles.postBtn} onPress={handlePostNew}>
             <Plus size={16} color="#FFF" />
             <Text style={styles.postBtnText}>Post Job Profile</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.blueCollarBtn}
+            onPress={() => navigation.navigate('Blue-Collar Jobs')}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <HardHat size={16} color="#1769E0" />
+              <Text style={styles.blueCollarBtnText}>Blue-Collar Worker Jobs</Text>
+            </View>
+            <ChevronRight size={16} color="#1769E0" />
           </TouchableOpacity>
         </Animated.View>
 
@@ -551,6 +563,18 @@ const styles = StyleSheet.create({
 
   postBtn: { backgroundColor: colors.purple[600], flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 14, borderRadius: 12, shadowColor: colors.purple[600], shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.2, shadowRadius: 8 },
   postBtnText: { color: '#FFF', fontSize: 14, fontWeight: '800' },
+  blueCollarBtn: {
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  blueCollarBtnText: { color: '#1769E0', fontSize: 13, fontWeight: '800' },
 
   card: { backgroundColor: '#FFF', borderRadius: 20, padding: 16, borderWidth: 1, borderColor: '#E2E8F0', marginBottom: 16, shadowColor: '#64748B', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 1 },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },

@@ -25,7 +25,8 @@ import {
   ChevronRight,
   ShieldCheck,
   CreditCard,
-  BookOpen
+  BookOpen,
+  HardHat
 } from 'lucide-react-native';
 import Animated, { FadeInUp, FadeInRight } from 'react-native-reanimated';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
@@ -382,6 +383,12 @@ export const IndustryDashboardScreen = () => {
                   <Briefcase size={16} color="#F97316" />
                 </View>
                 <Text style={styles.actionBtnText}>Post Job Profile</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.actionBtn} onPress={() => navigation.navigate('Blue-Collar Jobs', { openForm: true })}>
+                <View style={[styles.actionIconBox, { backgroundColor: 'rgba(23, 105, 224, 0.1)' }]}>
+                  <HardHat size={16} color="#1769E0" />
+                </View>
+                <Text style={styles.actionBtnText}>Post Blue-Collar Job</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.actionBtn}

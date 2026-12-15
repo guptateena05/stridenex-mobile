@@ -1,5 +1,12 @@
 import { api as baseApi } from "./api.services";
 import { Alert } from "@/utils/alert";
+import {
+  BlueCollarCityOption,
+  BlueCollarJob,
+  BlueCollarJobStatus,
+  BlueCollarTradeCategory,
+  PublishBlueCollarJobPayload,
+} from "@/types/industry";
 
 const api = {
   get: async (url: string, config?: any) => {
@@ -753,4 +760,86 @@ export const deleteOfferTemplate = async (name: string) => {
     throw error;
   }
 };
+
+function unwrapBlueEnvelope<T>(raw: any): T {
+  const envelope = raw?.message;
+  if (envelope && typeof envelope === "object") {
+    if (envelope.status === "error") {
+      throw new Error(envelope.message || "Operation failed");
+    }
+    if ("data" in envelope) {
+      return envelope.data as T;
+    }
+  }
+  return (raw?.data ?? raw?.message ?? raw) as T;
+}
+
+export const getBlueCollarTradeCategories = async (): Promise<BlueCollarTradeCategory[]> => {
+  const response = await baseApi.get(
+    "method/stridenex_app.stridenex_blue.doctype.trade_category.trade_category.get_trade_categories"
+  );
+  const data = unwrapBlueEnvelope<BlueCollarTradeCategory[]>(response.data);
+  return Array.isArray(data) ? data : [];
+};
+
+export const getBlueCollarCities = async (
+  search = "",
+  limit = 20
+): Promise<BlueCollarCityOption[]> => {
+  const response = await baseApi.get(
+    "method/stridenex_app.stridenex_blue.doctype.worker_profile.worker_profile.get_cities",
+    { params: { search: search.trim(), limit } }
+  );
+  const data = unwrapBlueEnvelope<BlueCollarCityOption[]>(response.data);
+  return Array.isArray(data) ? data : [];
+};
+
+// 4.1 Publish Blue-Collar Job (Industry Role)
+export const publishBlueCollarJob = async (
+  payload: PublishBlueCollarJobPayload
+): Promise<BlueCollarJob> => {
+  const response = await baseApi.post(
+    "method/stridenex_app.stridenex_blue.industry_bridge.publish_job",
+    payload
+  );
+  return unwrapBlueEnvelope<BlueCollarJob>(response.data);
+};
+
+// 4.2 Get Industry Blue-Collar Jobs (Industry Role)
+export const getIndustryBlueCollarJobs = async (params?: {
+  status?: BlueCollarJobStatus;
+  limit?: number;
+  offset?: number;
+}): Promise<BlueCollarJob[]> => {
+  const queryParams: Record<string, string | number> = {
+    limit: params?.limit ?? 20,
+    offset: params?.offset ?? 0,
+  };
+  if (params?.status) {
+    queryParams.status = params.status;
+  }
+  const response = await baseApi.get(
+    "method/stridenex_app.stridenex_blue.industry_bridge.get_industry_blue_jobs",
+    { params: queryParams }
+  );
+  const data = unwrapBlueEnvelope<any>(response.data);
+  if (Array.isArray(data)) return data;
+  if (data && Array.isArray(data.items)) return data.items;
+  if (data && Array.isArray(data.jobs)) return data.jobs;
+  return [];
+};
+
+// 4.3 Close Blue-Collar Job (Industry Role)
+export const closeBlueCollarJob = async (
+  job_profile: string
+): Promise<{ name: string; status: string; is_active: number }> => {
+  const response = await baseApi.post(
+    "method/stridenex_app.stridenex_blue.industry_bridge.close_job",
+    { job_profile }
+  );
+  return unwrapBlueEnvelope<{ name: string; status: string; is_active: number }>(
+    response.data
+  );
+};
+
 
