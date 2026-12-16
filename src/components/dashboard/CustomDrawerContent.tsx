@@ -573,6 +573,10 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
               });
             }
 
+            if ((drawerItemStyle as any)?.display === 'none') {
+              return null;
+            }
+
             const isStudentWithoutPlan = role === 'Student' && (props.hasActivePlan === false || studentPlanActive === false);
             const isRouteLocked = isStudentWithoutPlan && route.name !== 'Plans' && route.name !== 'Support';
 
