@@ -1,4 +1,5 @@
 import { api as baseApi } from "./api.services";
+import { API_BASE_URL } from "@/config/env";
 import { Alert } from "@/utils/alert";
 import {
   BlueAllApplicantStatus,
@@ -1051,7 +1052,7 @@ export const buildIndustryApplicationDocUrl = (params: {
 }): string => {
   const apiBase =
     (typeof baseApi.defaults.baseURL === "string" && baseApi.defaults.baseURL) ||
-    "https://devstridenex.quantcloud.in/api/";
+    API_BASE_URL;
   const normalizedBase = apiBase.replace(/\/?$/, "/");
   const queryParts = [
     `application_id=${encodeURIComponent(params.application_id)}`,

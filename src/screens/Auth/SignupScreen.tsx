@@ -5,6 +5,7 @@ import { Button } from '@/components/Shared/Button';
 import { Checkbox } from '@/components/Shared/Checkbox';
 import { AnimatedAuthLayout } from '@/components/layout/AnimatedAuthLayout';
 import { api } from '@/api/api.services';
+import { SITE_URL } from '@/config/env';
 import { colors } from '@/theme/colors';
 import { typography } from '@/theme/typography';
 import { spacing, borderRadius } from '@/theme/spacing';
@@ -157,7 +158,7 @@ export const SignupScreen = () => {
             const loginData = loginRes.data;
             if (loginData?.message === "Logged In") {
               const { api_key, api_secret } = loginData.key_details || {};
-              const webOnboardingUrl = `https://testwebstridenex.quantcloud.in/onboarding/${selectedRole}?source=mobile&apiKey=${encodeURIComponent(api_key || '')}&apiSecret=${encodeURIComponent(api_secret || '')}`;
+              const webOnboardingUrl = `${SITE_URL}/onboarding/${selectedRole}?source=mobile&apiKey=${encodeURIComponent(api_key || '')}&apiSecret=${encodeURIComponent(api_secret || '')}`;
 
               navigation.navigate('WebOnboarding', {
                 url: webOnboardingUrl,
@@ -181,7 +182,7 @@ export const SignupScreen = () => {
             console.error("Auto-login failed after signup:", loginErr);
           }
 
-          const webOnboardingUrl = `https://testwebstridenex.quantcloud.in/onboarding/${selectedRole}?source=mobile`;
+          const webOnboardingUrl = `${SITE_URL}/onboarding/${selectedRole}?source=mobile`;
           navigation.navigate('WebOnboarding', {
             url: webOnboardingUrl,
             email: email,

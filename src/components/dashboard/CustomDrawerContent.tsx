@@ -10,6 +10,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useLmsAccess } from '@/utils/lmsAccess';
 import { LmsUpgradeModal } from '@/components/modals/LmsUpgradeModal';
 import { getCachedStudentPlanStatus } from '@/api/studentPlan';
+import { SITE_URL } from '@/config/env';
 import circularLogo from '@/assets/images/circularLogo.jpg';
 import {
   BarChart2,
@@ -560,7 +561,7 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
                         if (tab.isLms) {
                           props.navigation.closeDrawer();
                           (props.navigation as any).navigate('WebLms', {
-                            url: 'https://testwebstridenex.quantcloud.in/lms/courses?source=mobile',
+                            url: `${SITE_URL}/lms/courses?source=mobile`,
                           });
                           return;
                         }

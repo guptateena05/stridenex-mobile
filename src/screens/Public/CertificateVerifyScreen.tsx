@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-nati
 import { useRoute, useNavigation } from '@react-navigation/native';
 import { CheckCircle, Award, Calendar, User, ShieldCheck, Cpu, BookOpen, AlertCircle, ArrowLeft } from 'lucide-react-native';
 import { colors } from '@/theme/colors';
+import { API_BASE_URL } from '@/config/env';
 
 interface Skill {
   name: string;
@@ -50,7 +51,7 @@ export default function CertificateVerifyScreen() {
     const fetchCertificate = async () => {
       try {
         setLoading(true);
-        const url = `https://devstridenex.quantcloud.in/api/method/stridenex_app.api_stridenex_app.student.masters.get_student_certificate_info?sr_no=${id}`;
+        const url = `${API_BASE_URL}method/stridenex_app.api_stridenex_app.student.masters.get_student_certificate_info?sr_no=${id}`;
         
         const res = await fetch(url, {
           method: 'GET',

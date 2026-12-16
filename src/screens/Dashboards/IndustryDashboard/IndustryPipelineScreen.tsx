@@ -17,6 +17,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { colors } from '@/theme/colors';
 import { typography } from '@/theme/typography';
 import { SkeletonLoader } from '@/components/Shared/SkeletonLoader';
+import { API_DOMAIN } from '@/config/env';
 import {
   MapPin,
   Clock,
@@ -784,7 +785,7 @@ export const IndustryPipelineScreen = ({ route, navigation }: any) => {
                         <TouchableOpacity 
                           onPress={() => {
                             const url = selectedCandidate?.resume || studentDetails?.resume || "";
-                            const fullUrl = url.startsWith('http') ? url : `https://devstridenex.quantcloud.in${url}`;
+                            const fullUrl = url.startsWith('http') ? url : `${API_DOMAIN}${url}`;
                             Linking.openURL(fullUrl).catch(err => {
                               console.error("Failed to open URL:", err);
                               Alert.alert("Error", "Could not open the resume link.");

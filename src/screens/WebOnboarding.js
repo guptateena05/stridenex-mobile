@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { colors } from '@/theme/colors';
+import { SITE_HOST } from '@/config/env';
 
 const WebOnboarding = ({ route, navigation }) => {
   const { url, sessionData, email } = route.params;
@@ -119,7 +120,7 @@ const WebOnboarding = ({ route, navigation }) => {
     console.log("Navigation URL:", navState.url);
 
     // Check for ANY login URL (http, https, or any subpath)
-    if (navState.url.includes('testwebstridenex.quantcloud.in/login')) {
+    if (navState.url.includes(`${SITE_HOST}/login`)) {
       console.log("✅ Login page detected! Opening mobile login");
       navigation.replace('Login');
       return;

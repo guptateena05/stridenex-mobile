@@ -14,6 +14,7 @@ import {
   Linking,
   AppState,
 } from 'react-native';
+import { API_DOMAIN, SITE_URL } from '@/config/env';
 import {
   LogOut,
   Bell,
@@ -76,7 +77,7 @@ const preprocessHtml = (rawHtml: string): string => {
         return match;
       }
       const cleanPath = url.startsWith('/') ? url : `/${url}`;
-      return `${p1}https://devstridenex.quantcloud.in${cleanPath}${p3}`;
+      return `${p1}${API_DOMAIN}${cleanPath}${p3}`;
     }
   );
 
@@ -88,7 +89,7 @@ const preprocessHtml = (rawHtml: string): string => {
         return match;
       }
       const cleanPath = url.startsWith('/') ? url : `/${url}`;
-      return `url("https://devstridenex.quantcloud.in${cleanPath}")`;
+      return `url("${API_DOMAIN}${cleanPath}")`;
     }
   );
 
@@ -107,7 +108,7 @@ const preprocessHtml = (rawHtml: string): string => {
         return match;
       }
       const cleanPath = url.startsWith('/') ? url : `/${url}`;
-      return `${p1}https://devstridenex.quantcloud.in${cleanPath}${p3}`;
+      return `${p1}${API_DOMAIN}${cleanPath}${p3}`;
     }
   );
 
@@ -644,7 +645,7 @@ export const DashboardHeader = ({
       // Check if it's an LMS course link
       if (lowerPath.includes('/lms') || lowerPath.includes('/courses') || docType === 'course') {
         navigation.navigate('WebLms', {
-          url: rawUrl || 'https://testwebstridenex.quantcloud.in/lms/courses?source=mobile',
+          url: rawUrl || `${SITE_URL}/lms/courses?source=mobile`,
         });
         return;
       }

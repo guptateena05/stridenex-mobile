@@ -7,6 +7,7 @@ import { Checkbox } from '@/components/Shared/Checkbox';
 import { AnimatedAuthLayout } from '@/components/layout/AnimatedAuthLayout';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/api/api.services';
+import { SITE_URL } from '@/config/env';
 import { sendEmailOTP, verifyEmailOTP } from '@/api/onboarding.services';
 import { colors } from '@/theme/colors';
 import { typography } from '@/theme/typography';
@@ -291,7 +292,7 @@ export const LoginScreen = () => {
           if (isOnboardedVal < 3) {
             const userEmail = data.user || username;
             await AsyncStorage.setItem('userEmail', userEmail);
-            const webOnboardingUrl = `https://testwebstridenex.quantcloud.in/onboarding/industry?source=mobile&apiKey=${encodeURIComponent(api_key || '')}&apiSecret=${encodeURIComponent(api_secret || '')}`;
+            const webOnboardingUrl = `${SITE_URL}/onboarding/industry?source=mobile&apiKey=${encodeURIComponent(api_key || '')}&apiSecret=${encodeURIComponent(api_secret || '')}`;
             (navigation as any).navigate('WebOnboarding', {
               url: webOnboardingUrl,
               sessionData: {
@@ -316,7 +317,7 @@ export const LoginScreen = () => {
           if (isOnboardedVal < 3) {
             const userEmail = data.user || username;
             await AsyncStorage.setItem('userEmail', userEmail);
-            const webOnboardingUrl = `https://testwebstridenex.quantcloud.in/onboarding/mentor?source=mobile&apiKey=${encodeURIComponent(api_key || '')}&apiSecret=${encodeURIComponent(api_secret || '')}`;
+            const webOnboardingUrl = `${SITE_URL}/onboarding/mentor?source=mobile&apiKey=${encodeURIComponent(api_key || '')}&apiSecret=${encodeURIComponent(api_secret || '')}`;
             (navigation as any).navigate('WebOnboarding', {
               url: webOnboardingUrl,
               sessionData: {
@@ -341,7 +342,7 @@ export const LoginScreen = () => {
           if (isOnboardedVal < 4) {
             const userEmail = data.user || username;
             await AsyncStorage.setItem('userEmail', userEmail);
-            const webOnboardingUrl = `https://testwebstridenex.quantcloud.in/onboarding/college?source=mobile&apiKey=${encodeURIComponent(api_key || '')}&apiSecret=${encodeURIComponent(api_secret || '')}`;
+            const webOnboardingUrl = `${SITE_URL}/onboarding/college?source=mobile&apiKey=${encodeURIComponent(api_key || '')}&apiSecret=${encodeURIComponent(api_secret || '')}`;
             (navigation as any).navigate('WebOnboarding', {
               url: webOnboardingUrl,
               sessionData: {

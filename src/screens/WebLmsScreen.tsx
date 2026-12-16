@@ -12,9 +12,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { useAuth } from '@/context/AuthContext';
 import { colors } from '@/theme/colors';
+import { SITE_URL } from '@/config/env';
 import { RootStackParamList } from '@/navigation/types';
 
-const DEFAULT_LMS_URL = 'https://testwebstridenex.quantcloud.in/lms/courses?source=mobile';
+const DEFAULT_LMS_URL = `${SITE_URL}/lms/courses?source=mobile`;
 
 const STRIDENEX_RETURN_PATHS = [
   '/student/dashboard',

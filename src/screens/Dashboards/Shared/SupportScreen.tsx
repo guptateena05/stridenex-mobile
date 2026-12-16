@@ -20,6 +20,7 @@ import { useNavigation } from '@react-navigation/native';
 import { colors } from '@/theme/colors';
 import { spacing } from '@/theme/spacing';
 import { useAuth } from '@/context/AuthContext';
+import { API_DOMAIN as BASE_DOMAIN } from '@/config/env';
 import {
   HelpCircle,
   Mail,
@@ -130,8 +131,6 @@ const FAQS_DATA: FaqItem[] = [
     roles: ['Mentor', 'mentor'],
   },
 ];
-
-const BASE_DOMAIN = 'https://devstridenex.quantcloud.in';
 
 interface MessagePart {
   type: 'text' | 'image';

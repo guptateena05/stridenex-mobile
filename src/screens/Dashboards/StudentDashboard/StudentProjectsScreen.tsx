@@ -16,6 +16,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '@/theme/colors';
 import { typography } from '@/theme/typography';
+import { API_BASE_URL } from '@/config/env';
 import { 
   Briefcase, 
   CheckCircle2, 
@@ -172,7 +173,7 @@ export const StudentProjectsScreen = () => {
       const token = storedToken ? storedToken.trim() : null;
       const authHeader: Record<string, string> = token ? { "Authorization": `token ${token}` } : {};
 
-      const response = await fetch(`https://devstridenex.quantcloud.in/api/method/stridenex_app.api_stridenex_app.app.get_offer_letter?${queryParams}`, {
+      const response = await fetch(`${API_BASE_URL}method/stridenex_app.api_stridenex_app.app.get_offer_letter?${queryParams}`, {
         method: "GET",
         headers: {
           "Content-Type": "application/json",
