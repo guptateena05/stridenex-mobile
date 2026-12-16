@@ -8,12 +8,13 @@ import { ActivityIndicator, View, Platform } from 'react-native';
 import { colors } from '@/theme/colors';
 import CertificateVerifyScreen from '@/screens/Public/CertificateVerifyScreen';
 import WebLmsScreen from '@/screens/WebLmsScreen';
+import { API_DOMAIN, SITE_URL } from '@/config/env';
 import { RootStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 const linking: LinkingOptions<any> = {
-  prefixes: ['stridenex://', 'https://devstridenex.quantcloud.in'],
+  prefixes: ['stridenex://', API_DOMAIN, SITE_URL],
   config: {
     screens: {
       Auth: {

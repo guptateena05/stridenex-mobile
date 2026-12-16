@@ -35,6 +35,7 @@ import {
   getBillingPackagesByType, 
   getUserSubscriptionDashboard 
 } from '@/api/student.services';
+import { API_DOMAIN, API_HOST, BILLING_URL } from '@/config/env';
 
 interface BillingPackage {
   package_name: string;
@@ -79,13 +80,13 @@ async function handleSelectPlan(
 ) {
   setRedirectingPlan(plan.package_name);
   try {
-    const fromSite = "devstridenex.quantcloud.in";
-    const billingUrl = "https://uat-dev.stridenex.ai";
+    const fromSite = API_HOST;
+    const billingUrl = BILLING_URL;
 
     // Use URLSearchParams to ensure identical query parameter encoding as web (e.g. + for spaces)
     const paymentParams = new URLSearchParams({
       from_site: fromSite,
-      frontend_url: "https://devstridenex.quantcloud.in/mentor/dashboard/plans",
+      frontend_url: `${API_DOMAIN}/mentor/dashboard/plans`,
       pkg_name: plan.package_name || "",
       pkg_type: plan.package_type || "",
       pkg_app: plan.app_name || plan.app || "",

@@ -15,6 +15,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '@/theme/colors';
 import { typography } from '@/theme/typography';
+import { API_BASE_URL } from '@/config/env';
 import { 
   Target, 
   CheckCircle2, 
@@ -188,7 +189,7 @@ export const StudentPathScreen = () => {
       const pathData = activePath?.data || activePath;
       const assessmentName = pathData?.career_path || pathData?.career_path_name || pathData?.path_name || pathData?.title || "Data Scientist";
 
-      const rawUrl = `https://devstridenex.quantcloud.in/api/method/stridenex_app.api_stridenex_app.app.get_certificate?student_name=${encodeURIComponent(studentEmail)}&assessment_name=${encodeURIComponent(assessmentName)}&sr_no=1&email_id=${encodeURIComponent(studentEmail)}`;
+      const rawUrl = `${API_BASE_URL}method/stridenex_app.api_stridenex_app.app.get_certificate?student_name=${encodeURIComponent(studentEmail)}&assessment_name=${encodeURIComponent(assessmentName)}&sr_no=1&email_id=${encodeURIComponent(studentEmail)}`;
       
       Linking.openURL(rawUrl).catch(err => {
         console.error("Failed to open URL:", err);
@@ -521,7 +522,7 @@ export const StudentPathScreen = () => {
 
   const handlePreviewReport = async () => {
     const studentEmail = userName || "ac1@gmail.com";
-    const url = `https://devstridenex.quantcloud.in/api/method/nexedu.path_finder.app_api.get_career_path_pdf?student=${encodeURIComponent(studentEmail)}`;
+    const url = `${API_BASE_URL}method/nexedu.path_finder.app_api.get_career_path_pdf?student=${encodeURIComponent(studentEmail)}`;
     
     try {
       const supported = await Linking.canOpenURL(url);
@@ -1647,7 +1648,7 @@ export const StudentPathScreen = () => {
                                       email_id: studentName
                                     };
                                     const params = new URLSearchParams(payload as any).toString();
-                                    const rawUrl = `https://devstridenex.quantcloud.in/api/method/stridenex_app.api_stridenex_app.app.get_certificate?${params}`;
+                                    const rawUrl = `${API_BASE_URL}method/stridenex_app.api_stridenex_app.app.get_certificate?${params}`;
                                     const viewerUrl = `https://mozilla.github.io/pdf.js/web/viewer.html?file=${encodeURIComponent(rawUrl)}`;
                                     
                                     Linking.openURL(viewerUrl).catch(err => {

@@ -55,8 +55,9 @@ import {
   ChevronLeft
 } from 'lucide-react-native';
 import { useNavigation, DrawerActions } from '@react-navigation/native';
+import { API_DOMAIN as BASE_DOMAIN } from '@/config/env';
 
-const formatMediaUrl = (urlOrPath: string, baseDomain: string = "https://devstridenex.quantcloud.in"): string => {
+const formatMediaUrl = (urlOrPath: string, baseDomain: string = BASE_DOMAIN): string => {
   if (!urlOrPath) return "";
   const full = urlOrPath.startsWith("http://") || urlOrPath.startsWith("https://")
     ? urlOrPath
@@ -203,7 +204,7 @@ const VideoPlayerWebView = ({ video, isPlaying, isMuted }: { video: any, isPlayi
   return (
     <WebView 
       ref={webViewRef}
-      source={{ html: htmlContent, baseUrl: 'https://devstridenex.quantcloud.in' }} 
+      source={{ html: htmlContent, baseUrl: BASE_DOMAIN }} 
       style={StyleSheet.absoluteFillObject}
       scrollEnabled={false}
       bounces={false}
@@ -433,7 +434,6 @@ export const StudentShortsScreen = () => {
     const existsIdx = shortsList.findIndex(s => String(s.id) === shortId);
     
     if (existsIdx === -1) {
-      const BASE_DOMAIN = "https://devstridenex.quantcloud.in";
       const videoUrl = shortItem.video ? formatMediaUrl(shortItem.video, BASE_DOMAIN) : '';
       const posterUrl = shortItem.thumbnail ? formatMediaUrl(shortItem.thumbnail, BASE_DOMAIN) : 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=500';
       
@@ -684,7 +684,6 @@ export const StudentShortsScreen = () => {
           rawShorts = res.data;
         }
 
-        const BASE_DOMAIN = "https://devstridenex.quantcloud.in";
         const savedIdsFromFeed: string[] = [];
         const likedIdsFromFeed: string[] = [];
         const mapped = rawShorts.map((item: any) => {
@@ -1514,7 +1513,6 @@ export const StudentShortsScreen = () => {
                     </View>
                   ) : (
                     selectedPlaylistForView.shorts.map((shortItem: any, idx: number) => {
-                      const BASE_DOMAIN = "https://devstridenex.quantcloud.in";
                       const posterUrl = shortItem.thumbnail ? (shortItem.thumbnail.startsWith('http') ? shortItem.thumbnail : `${BASE_DOMAIN}${shortItem.thumbnail}`) : 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=500';
                       return (
                         <TouchableOpacity 
@@ -1770,7 +1768,6 @@ export const StudentShortsScreen = () => {
                     </View>
                   ) : (
                     selectedPlaylistForAddView.shorts.map((shortItem: any, idx: number) => {
-                      const BASE_DOMAIN = "https://devstridenex.quantcloud.in";
                       const posterUrl = shortItem.thumbnail ? (shortItem.thumbnail.startsWith('http') ? shortItem.thumbnail : `${BASE_DOMAIN}${shortItem.thumbnail}`) : 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=500';
                       return (
                         <TouchableOpacity 

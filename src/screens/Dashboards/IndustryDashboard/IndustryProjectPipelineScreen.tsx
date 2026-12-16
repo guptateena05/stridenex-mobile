@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '@/theme/colors';
 import { typography } from '@/theme/typography';
 import { SkeletonLoader } from '@/components/Shared/SkeletonLoader';
+import { API_DOMAIN } from '@/config/env';
 import {
   MapPin,
   Clock,
@@ -244,7 +245,10 @@ export const IndustryProjectPipelineScreen = ({ route, navigation }: any) => {
 
   const openResume = (url: string) => {
     if (!url) return;
-    Linking.openURL(url).catch(err => Alert.alert("Error", "Cannot open resume link"));
+    const fullUrl = url.startsWith('http://') || url.startsWith('https://')
+      ? url
+      : `${API_DOMAIN}${url.startsWith('/') ? '' : '/'}${url}`;
+    Linking.openURL(fullUrl).catch(err => Alert.alert("Error", "Cannot open resume link"));
   };
 
   const activeColor = pipelineColumns.find(c => c.id === activeTab)?.color || colors.purple[600];

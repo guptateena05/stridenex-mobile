@@ -11,6 +11,7 @@ import { colors } from '@/theme/colors';
 import { typography } from '@/theme/typography';
 import { spacing } from '@/theme/spacing';
 import { api } from '@/api/api.services';
+import { API_DOMAIN } from '@/config/env';
 
 export interface FormField {
   fieldname: string;
@@ -861,7 +862,7 @@ export default function DynamicField({ field, value, onChange, onCreateCustomVal
 
       case 'File':
         const isUrl = typeof value === 'string' && value.length > 0;
-        const fullUrl = isUrl ? (value.startsWith('http') ? value : `https://devstridenex.quantcloud.in${value}`) : null;
+        const fullUrl = isUrl ? (value.startsWith('http') ? value : `${API_DOMAIN}${value}`) : null;
         const fileSizeMB = value?.size ? (value.size / (1024 * 1024)).toFixed(2) : null;
 
         return (

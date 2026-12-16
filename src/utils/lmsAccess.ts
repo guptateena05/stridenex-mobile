@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/api/api.services';
+import { SITE_URL } from '@/config/env';
 
 /**
  * Utility to verify and enforce LMS Studio access based on role & subscription plans
@@ -87,7 +88,7 @@ export const useLmsAccess = () => {
 
         if (allowed) {
           navigation.navigate('WebLms', {
-            url: 'https://testwebstridenex.quantcloud.in/lms/courses?source=mobile',
+            url: `${SITE_URL}/lms/courses?source=mobile`,
           });
         } else {
           setShowUpgradeModal(true);

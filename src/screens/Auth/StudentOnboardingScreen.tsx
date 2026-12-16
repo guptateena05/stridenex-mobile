@@ -14,8 +14,7 @@ import { typography } from '@/theme/typography';
 import { spacing } from '@/theme/spacing';
 import DynamicForm from '@/components/forms/DynamicForm';
 import { FormField } from '@/components/forms/DynamicField';
-
-const API_BASE_URL = "https://devstridenex.quantcloud.in";
+import { API_DOMAIN as API_BASE_URL } from '@/config/env';
 
 // Type definitions
 interface DepartmentOption {

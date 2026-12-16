@@ -12,8 +12,9 @@ import { WebView, WebViewMessageEvent, WebViewNavigation } from 'react-native-we
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from '@/context/AuthContext';
 import { colors } from '@/theme/colors';
+import { SITE_URL } from '@/config/env';
 
-const BASE_PARTNER_URL = 'https://testwebstridenex.quantcloud.in/partner?source=mobile&from=mobile';
+const BASE_PARTNER_URL = `${SITE_URL}/partner?source=mobile&from=mobile`;
 
 export const PartnerWebScreen: React.FC = () => {
   const { logout, userName, userFullName } = useAuth();

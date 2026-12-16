@@ -47,8 +47,7 @@ import { StatsCard } from '@/components/dashboard/StatsCard';
 import { Tabs } from '@/components/Shared/Tabs';
 import { Pagination } from '@/components/Shared/Pagination';
 import DateTimePickerModal from 'react-native-modal-datetime-picker';
-
-const BASE_DOMAIN = "https://devstridenex.quantcloud.in";
+import { API_DOMAIN as BASE_DOMAIN } from '@/config/env';
 
 export const MentorRequestsScreen = () => {
   const { userName } = useAuth();
