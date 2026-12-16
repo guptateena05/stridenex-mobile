@@ -18,9 +18,9 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { colors } from '@/theme/colors';
+import { API_DOMAIN as BASE_DOMAIN } from '@/config/env';
 import { spacing } from '@/theme/spacing';
 import { useAuth } from '@/context/AuthContext';
-import { API_DOMAIN as BASE_DOMAIN } from '@/config/env';
 import {
   HelpCircle,
   Mail,
@@ -580,10 +580,10 @@ export const SupportScreen: React.FC = () => {
       normalizedRole === 'college'
         ? 'START_COLLEGE_TAB_TOUR'
         : normalizedRole === 'industry'
-        ? 'START_INDUSTRY_TAB_TOUR'
-        : normalizedRole === 'mentor'
-        ? 'START_MENTOR_TAB_TOUR'
-        : 'START_STUDENT_TAB_TOUR';
+          ? 'START_INDUSTRY_TAB_TOUR'
+          : normalizedRole === 'mentor'
+            ? 'START_MENTOR_TAB_TOUR'
+            : 'START_STUDENT_TAB_TOUR';
 
     // Navigate to the module dashboard overview screen
     navigation.navigate('ModuleTabs', { screen: 'Overview' });

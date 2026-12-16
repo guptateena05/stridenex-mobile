@@ -14,7 +14,7 @@ import {
   Linking,
   AppState,
 } from 'react-native';
-import { API_DOMAIN, SITE_URL } from '@/config/env';
+import { API_DOMAIN, API_HOST, SITE_URL, SITE_HOST } from '@/config/env';
 import {
   LogOut,
   Bell,
@@ -644,8 +644,13 @@ export const DashboardHeader = ({
 
       // Check if it's an LMS course link
       if (lowerPath.includes('/lms') || lowerPath.includes('/courses') || docType === 'course') {
+        const lmsUrl = !rawUrl
+          ? `${SITE_URL}/lms/courses?source=mobile`
+          : rawUrl.startsWith('/')
+            ? `${SITE_URL}${rawUrl}`
+            : rawUrl;
         navigation.navigate('WebLms', {
-          url: rawUrl || `${SITE_URL}/lms/courses?source=mobile`,
+          url: lmsUrl,
         });
         return;
       }
@@ -832,6 +837,8 @@ export const DashboardHeader = ({
       // Fallback: If external URL outside StrideNex domain
       if (
         (rawUrl.startsWith('http://') || rawUrl.startsWith('https://')) &&
+        !rawUrl.includes(API_HOST) &&
+        !rawUrl.includes(SITE_HOST) &&
         !rawUrl.includes('quantcloud.in') &&
         !rawUrl.includes('stridenex')
       ) {

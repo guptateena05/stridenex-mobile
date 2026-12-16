@@ -267,66 +267,66 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
               </TouchableOpacity>
             )}
             {props.state.routes.map((route, i) => {
-            if (route.name === 'ModuleTabs' || route.name === 'Support') return null;
+              if (route.name === 'ModuleTabs' || route.name === 'Support') return null;
 
-            const activeModuleTab = (props.state.routes.find((r: any) => r.name === 'ModuleTabs')?.state as any)?.routes[
-              (props.state.routes.find((r: any) => r.name === 'ModuleTabs')?.state as any)?.index ?? 0
-            ]?.name || "Overview";
+              const activeModuleTab = (props.state.routes.find((r: any) => r.name === 'ModuleTabs')?.state as any)?.routes[
+                (props.state.routes.find((r: any) => r.name === 'ModuleTabs')?.state as any)?.index ?? 0
+              ]?.name || "Overview";
 
-            const isFocused =
-              activeRouteName === 'ModuleTabs'
-                ? (route.name === 'Overview' && activeModuleTab === 'Overview') ||
+              const isFocused =
+                activeRouteName === 'ModuleTabs'
+                  ? (route.name === 'Overview' && activeModuleTab === 'Overview') ||
                   (route.name === 'My Ventures' && activeModuleTab === 'My Ventures') ||
                   (route.name === 'Idea Discovery' && activeModuleTab === 'Discovery') ||
                   (route.name === 'Business Model Canvas' && activeModuleTab === 'Canvas') ||
                   (route.name === 'Execution Hub' && activeModuleTab === 'Execution') ||
                   (route.name === 'Team & Collaboration' && activeModuleTab === 'Team')
-                : activeRouteName === route.name;
+                  : activeRouteName === route.name;
 
-            const { drawerIcon, drawerLabelStyle } = props.descriptors[route.key].options;
+              const { drawerIcon, drawerLabelStyle } = props.descriptors[route.key].options;
 
-            return (
-              <View key={route.key}>
-                <DrawerItem
-                  label={({ color }) => (
-                    <Text style={[drawerLabelStyle, { color, fontSize: 14, fontWeight: isFocused ? '700' : '600', marginLeft: 8 }]}>
-                      {route.name}
-                    </Text>
-                  )}
-                  icon={drawerIcon}
-                  focused={isFocused}
-                  activeTintColor="#0F0FBD"
-                  inactiveTintColor="#475569"
-                  activeBackgroundColor="#EEF2FF"
-                  style={{ borderRadius: 8, marginHorizontal: 12, marginVertical: 2 }}
-                  onPress={() => {
-                    if (route.name === 'Overview') {
-                      props.navigation.navigate('ModuleTabs', { screen: 'Overview' });
-                    } else if (route.name === 'My Ventures') {
-                      props.navigation.navigate('ModuleTabs', { screen: 'My Ventures' });
-                    } else if (route.name === 'Idea Discovery') {
-                      props.navigation.navigate('ModuleTabs', { screen: 'Discovery' });
-                    } else if (route.name === 'Business Model Canvas') {
-                      props.navigation.navigate('ModuleTabs', { screen: 'Canvas' });
-                    } else if (route.name === 'Execution Hub') {
-                      props.navigation.navigate('ModuleTabs', { screen: 'Execution' });
-                    } else if (route.name === 'Team & Collaboration') {
-                      props.navigation.navigate('ModuleTabs', { screen: 'Team' });
-                    } else {
-                      if (route.name === 'VentureLab') {
-                      props.navigation.navigate('VentureLab', {
-                        screen: 'ModuleTabs',
-                        params: { screen: 'Overview' },
-                      });
-                      return;
-                    }
-                    props.navigation.navigate(route.name);
-                    }
-                  }}
-                />
-              </View>
-            );
-          })}
+              return (
+                <View key={route.key}>
+                  <DrawerItem
+                    label={({ color }) => (
+                      <Text style={[drawerLabelStyle, { color, fontSize: 14, fontWeight: isFocused ? '700' : '600', marginLeft: 8 }]}>
+                        {route.name}
+                      </Text>
+                    )}
+                    icon={drawerIcon}
+                    focused={isFocused}
+                    activeTintColor="#0F0FBD"
+                    inactiveTintColor="#475569"
+                    activeBackgroundColor="#EEF2FF"
+                    style={{ borderRadius: 8, marginHorizontal: 12, marginVertical: 2 }}
+                    onPress={() => {
+                      if (route.name === 'Overview') {
+                        props.navigation.navigate('ModuleTabs', { screen: 'Overview' });
+                      } else if (route.name === 'My Ventures') {
+                        props.navigation.navigate('ModuleTabs', { screen: 'My Ventures' });
+                      } else if (route.name === 'Idea Discovery') {
+                        props.navigation.navigate('ModuleTabs', { screen: 'Discovery' });
+                      } else if (route.name === 'Business Model Canvas') {
+                        props.navigation.navigate('ModuleTabs', { screen: 'Canvas' });
+                      } else if (route.name === 'Execution Hub') {
+                        props.navigation.navigate('ModuleTabs', { screen: 'Execution' });
+                      } else if (route.name === 'Team & Collaboration') {
+                        props.navigation.navigate('ModuleTabs', { screen: 'Team' });
+                      } else {
+                        if (route.name === 'VentureLab') {
+                          props.navigation.navigate('VentureLab', {
+                            screen: 'ModuleTabs',
+                            params: { screen: 'Overview' },
+                          });
+                          return;
+                        }
+                        props.navigation.navigate(route.name);
+                      }
+                    }}
+                  />
+                </View>
+              );
+            })}
           </>
         ) : role === 'College' ? (
           props.state.routes.map((route, i) => {
@@ -466,13 +466,13 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
                       setNepExpanded(!nepExpanded);
                     } else {
                       if (route.name === 'VentureLab') {
-                      props.navigation.navigate('VentureLab', {
-                        screen: 'ModuleTabs',
-                        params: { screen: 'Overview' },
-                      });
-                      return;
-                    }
-                    props.navigation.navigate(route.name);
+                        props.navigation.navigate('VentureLab', {
+                          screen: 'ModuleTabs',
+                          params: { screen: 'Overview' },
+                        });
+                        return;
+                      }
+                      props.navigation.navigate(route.name);
                     }
                   }}
                 />
