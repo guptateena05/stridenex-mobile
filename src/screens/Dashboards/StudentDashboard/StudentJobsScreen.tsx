@@ -7,6 +7,7 @@ import { typography } from '@/theme/typography';
 import { spacing } from '@/theme/spacing';
 import { useAuth } from '@/context/AuthContext';
 import { API_BASE_URL } from '@/config/env';
+import { isApplicationDeadlinePassed } from '@/utils/deadline';
 import {
   Briefcase,
   Target,
@@ -280,6 +281,14 @@ export const StudentJobsScreen = () => {
     if (!userName) {
       Alert.alert("Authentication Required", "Please log in to apply.");
     }
+    if (job?.status?.toLowerCase() === 'closed') {
+      Alert.alert("Job Closed", "This job is no longer accepting applications.");
+      return;
+    }
+    if (isApplicationDeadlinePassed(job?.application_deadline)) {
+      Alert.alert("Deadline Passed", "The application deadline for this job has passed.");
+      return;
+    }
     setSelectedJob(job);
     setExpectedSalary("");
     setCoverLetter("I am interested in this position.");
@@ -289,6 +298,16 @@ export const StudentJobsScreen = () => {
 
 
   const handleSubmitApplication = async () => {
+    if (selectedJob?.status?.toLowerCase() === 'closed') {
+      Alert.alert("Job Closed", "This job is no longer accepting applications.");
+      setShowApplyModal(false);
+      return;
+    }
+    if (isApplicationDeadlinePassed(selectedJob?.application_deadline)) {
+      Alert.alert("Deadline Passed", "The application deadline for this job has passed.");
+      setShowApplyModal(false);
+      return;
+    }
     if (!expectedSalary) {
       Alert.alert("Error", "Expected salary is required.");
       return;
@@ -431,7 +450,9 @@ export const StudentJobsScreen = () => {
           ) : (
             filteredJobs.map((job, index) => {
               const hasApplied = successfullyApplied.includes(job.name) || job.applied === 1 || (job.applied_status && job.applied_status !== "Not Applied");
-              const isClosed = job.status?.toLowerCase() === 'closed';
+              const isStatusClosed = job.status?.toLowerCase() === 'closed';
+              const isDeadlinePassed = isApplicationDeadlinePassed(job.application_deadline);
+              const isClosed = isStatusClosed || isDeadlinePassed;
 
               const actions: SwipeAction[] = [
                 {
@@ -517,7 +538,9 @@ export const StudentJobsScreen = () => {
                       <View style={styles.statusBadgesRow}>
                         {isClosed ? (
                           <View style={[styles.statusTag, styles.statusClosed]}>
-                            <Text style={styles.statusTagTextClosed}>Closed</Text>
+                            <Text style={styles.statusTagTextClosed}>
+                              {isStatusClosed ? 'Closed' : 'Deadline Passed'}
+                            </Text>
                           </View>
                         ) : (
                           <View style={[styles.statusTag, styles.statusActive]}>
@@ -564,9 +587,9 @@ export const StudentJobsScreen = () => {
                           </View>
                         ) : null}
                         {job.application_deadline ? (
-                          <View style={[styles.infoBadge, { backgroundColor: '#FFF7ED', borderColor: '#FFEDD5' }]}>
-                            <Calendar size={10} color="#EA580C" />
-                            <Text style={[styles.badgeText, { color: '#EA580C', fontWeight: '700' }]}>
+                          <View style={[styles.infoBadge, isDeadlinePassed ? { backgroundColor: '#FEF2F2', borderColor: '#FEE2E2' } : { backgroundColor: '#FFF7ED', borderColor: '#FFEDD5' }]}>
+                            <Calendar size={10} color={isDeadlinePassed ? "#DC2626" : "#EA580C"} />
+                            <Text style={[styles.badgeText, { color: isDeadlinePassed ? '#DC2626' : '#EA580C', fontWeight: '700' }]}>
                               Apply By: {new Date(job.application_deadline).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
                             </Text>
                           </View>
@@ -691,12 +714,15 @@ export const StudentJobsScreen = () => {
 
                     {selectedJob?.application_deadline && (
                       <View style={styles.metaItem}>
-                        <View style={[styles.metaIconWrap, { backgroundColor: '#FFF7ED' }]}>
-                          <Calendar size={14} color="#EA580C" />
+                        <View style={[styles.metaIconWrap, { backgroundColor: isApplicationDeadlinePassed(selectedJob?.application_deadline) ? '#FEF2F2' : '#FFF7ED' }]}>
+                          <Calendar size={14} color={isApplicationDeadlinePassed(selectedJob?.application_deadline) ? "#DC2626" : "#EA580C"} />
                         </View>
                         <View style={{ flex: 1 }}>
                           <Text style={styles.metaLabelText}>DEADLINE</Text>
-                          <Text style={styles.metaValText} numberOfLines={1}>
+                          <Text style={[
+                            styles.metaValText,
+                            isApplicationDeadlinePassed(selectedJob?.application_deadline) && { color: '#DC2626' }
+                          ]} numberOfLines={1}>
                             {new Date(selectedJob.application_deadline).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
                           </Text>
                         </View>
@@ -765,29 +791,45 @@ export const StudentJobsScreen = () => {
                 >
                   <Text style={[styles.confirmBtnText, { color: '#FFFFFF' }]}>View Offer Letter</Text>
                 </TouchableOpacity>
-              ) : (
-                <TouchableOpacity
-                  activeOpacity={0.8}
-                  disabled={(successfullyApplied.includes(selectedJob?.name) || selectedJob?.applied === 1 || (selectedJob?.applied_status && selectedJob.applied_status !== "Not Applied")) || applying === selectedJob?.name}
-                  onPress={() => {
-                    handleApplyJob(selectedJob);
-                    setShowDetailsModal(false);
-                  }}
-                  style={[
-                    styles.confirmBtn, 
-                    (successfullyApplied.includes(selectedJob?.name) || selectedJob?.applied === 1 || (selectedJob?.applied_status && selectedJob.applied_status !== "Not Applied")) && styles.appliedButton
-                  ]}
-                >
-                  <Text style={[
-                    styles.confirmBtnText, 
-                    (successfullyApplied.includes(selectedJob?.name) || selectedJob?.applied === 1 || (selectedJob?.applied_status && selectedJob.applied_status !== "Not Applied")) && styles.appliedButtonText
-                  ]}>
-                    {(successfullyApplied.includes(selectedJob?.name) || selectedJob?.applied === 1 || (selectedJob?.applied_status && selectedJob.applied_status !== "Not Applied")) 
-                      ? (selectedJob?.applied_status || 'Applied') 
-                      : 'Apply Now'}
-                  </Text>
-                </TouchableOpacity>
-              )}
+              ) : (() => {
+                const modalHasApplied = Boolean(
+                  successfullyApplied.includes(selectedJob?.name) ||
+                  selectedJob?.applied === 1 ||
+                  (selectedJob?.applied_status && selectedJob.applied_status !== "Not Applied")
+                );
+                const modalStatusClosed = selectedJob?.status?.toLowerCase() === 'closed';
+                const modalDeadlinePassed = isApplicationDeadlinePassed(selectedJob?.application_deadline);
+                const modalUnavailable = modalStatusClosed || modalDeadlinePassed;
+                return (
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    disabled={modalHasApplied || modalUnavailable || applying === selectedJob?.name}
+                    onPress={() => {
+                      handleApplyJob(selectedJob);
+                      setShowDetailsModal(false);
+                    }}
+                    style={[
+                      styles.confirmBtn,
+                      modalHasApplied && styles.appliedButton,
+                      modalUnavailable && !modalHasApplied && { backgroundColor: '#F1F5F9' }
+                    ]}
+                  >
+                    <Text style={[
+                      styles.confirmBtnText,
+                      modalHasApplied && styles.appliedButtonText,
+                      modalUnavailable && !modalHasApplied && { color: '#94A3B8' }
+                    ]}>
+                      {modalHasApplied
+                        ? (selectedJob?.applied_status || 'Applied')
+                        : modalStatusClosed
+                          ? 'Closed'
+                          : modalDeadlinePassed
+                            ? 'Deadline Passed'
+                            : 'Apply Now'}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })()}
             </View>
           </View>
         </SafeAreaView>

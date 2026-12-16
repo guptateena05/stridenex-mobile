@@ -15,4 +15,3 @@ export const GENERATED_ENV = {
   },
   "forcedMode": null
 } as const;
-
