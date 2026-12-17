@@ -1,5 +1,6 @@
 import { api } from "./api.services";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { BILLING_URL } from "../config/env";
 
 /**
  * Fetch student details by email.
@@ -1268,6 +1269,32 @@ export const getBillingUrl = async (fromSite: string): Promise<string> => {
     console.error("Error fetching billing URL on mobile:", error);
     throw error;
   }
+};
+
+/**
+ * Resolve the active billing origin from the backend for the current site,
+ * falling back to the build-environment BILLING_URL if the endpoint fails
+ * or returns an invalid origin.
+ */
+export const resolveBillingOrigin = async (
+  fromSite: string,
+  fallbackOrigin: string = BILLING_URL
+): Promise<string> => {
+  try {
+    const billingUrl = await getBillingUrl(fromSite);
+    if (billingUrl) {
+      const fullUrl = billingUrl.startsWith("http")
+        ? billingUrl
+        : `https://${billingUrl}`;
+      const parsed = new URL(fullUrl);
+      if (parsed.origin && parsed.origin !== "null") {
+        return parsed.origin;
+      }
+    }
+  } catch (error) {
+    console.warn("Failed to get billing URL from server, falling back to env default:", error);
+  }
+  return fallbackOrigin;
 };
 
 /**

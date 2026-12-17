@@ -50,7 +50,7 @@ function syncGeneratedEnvModule(rootDir) {
     API_BASE_URL: 'https://officestridenex.quantcloud.in/api/',
     SITE_URL: 'https://stridenex.ai',
     CONTACT_API_BASE_URL: 'https://internal.stridenex.ai/api/',
-    BILLING_URL: 'https://uat-dev.stridenex.ai',
+    BILLING_URL: 'https://internal.stridenex.ai',
   };
 
   const devRaw = parseEnvFile(path.join(rootDir, '.env.development'));
@@ -64,8 +64,17 @@ function syncGeneratedEnvModule(rootDir) {
     process.env.ENVFILE ? { ...prodRaw, ...envFileOverride } : prodRaw,
     prodDefaults,
   );
+  const isBundleCmd = process.argv.includes('bundle');
+  const gradleOverridePath = path.join(rootDir, '.app-env.override');
+  const gradleOverride =
+    isBundleCmd && fs.existsSync(gradleOverridePath)
+      ? fs.readFileSync(gradleOverridePath, 'utf8').trim()
+      : '';
+  if (!isBundleCmd && fs.existsSync(gradleOverridePath)) {
+    fs.unlinkSync(gradleOverridePath);
+  }
   const forcedModeRaw =
-    process.env.APP_ENV || envFileOverride.APP_ENV || '';
+    process.env.APP_ENV || gradleOverride || envFileOverride.APP_ENV || '';
   const forcedMode =
     forcedModeRaw === 'development' || forcedModeRaw === 'production'
       ? forcedModeRaw
