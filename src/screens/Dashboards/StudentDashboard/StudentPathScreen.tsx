@@ -766,13 +766,31 @@ export const StudentPathScreen = () => {
                 />
                 
                 <Text style={styles.label}>Branch / Specialisation</Text>
-                <TextInput style={styles.input} value={specialisation} onChangeText={setSpecialisation} placeholder="e.g. Computer Science" />
+                <TextInput
+                  style={styles.input}
+                  value={specialisation}
+                  onChangeText={setSpecialisation}
+                  placeholder="e.g. Computer Science"
+                  placeholderTextColor="#94A3B8"
+                />
                 
                 <Text style={styles.label}>Core Interests (Comma Separated)</Text>
-                <TextInput style={styles.input} value={interests} onChangeText={setInterests} placeholder="e.g. Web Dev, AI" />
+                <TextInput
+                  style={styles.input}
+                  value={interests}
+                  onChangeText={setInterests}
+                  placeholder="e.g. Web Dev, AI"
+                  placeholderTextColor="#94A3B8"
+                />
                 
                 <Text style={styles.label}>Claimed Skills (Comma Separated)</Text>
-                <TextInput style={styles.input} value={skillsInput} onChangeText={setSkillsInput} placeholder="e.g. Python, React" />
+                <TextInput
+                  style={styles.input}
+                  value={skillsInput}
+                  onChangeText={setSkillsInput}
+                  placeholder="e.g. Python, React"
+                  placeholderTextColor="#94A3B8"
+                />
                 
                 <TouchableOpacity style={styles.primaryBtn} onPress={() => handleGetRecommendations(true)} disabled={recommendationsLoading}>
                   {recommendationsLoading ? <ActivityIndicator color="white"/> : <Text style={styles.primaryBtnText}>Find Recommended Paths</Text>}
@@ -821,6 +839,7 @@ export const StudentPathScreen = () => {
                      <TextInput 
                        style={{ flex: 1, height: 44, marginLeft: 8, color: '#1E293B', fontSize: 13 }} 
                        placeholder="Search career knowledgebase (e.g. AI Engineer, UX Designer)..." 
+                       placeholderTextColor="#94A3B8"
                        value={masterSearchQuery}
                        onChangeText={setMasterSearchQuery}
                        onSubmitEditing={() => fetchMasterCareerPaths(masterSearchQuery, 1)}

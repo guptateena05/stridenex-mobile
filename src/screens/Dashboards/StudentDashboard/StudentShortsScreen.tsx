@@ -41,7 +41,6 @@ import {
   MoreVertical,
   Volume2,
   VolumeX,
-  Search,
   Menu,
   Music,
   X,
@@ -288,10 +287,6 @@ const VerticalShortCard = ({
              ) : (
                <Volume2 size={22} color="#FFFFFF" />
              )}
-           </TouchableOpacity>
-
-           <TouchableOpacity style={styles.topCircleBtn} onPress={() => Alert.alert("Search", "Search educational shorts is coming soon!")}>
-             <Search size={22} color="#FFFFFF" />
            </TouchableOpacity>
 
            <TouchableOpacity style={styles.topCircleBtn} onPress={() => onOpenMoreOptions(video)}>

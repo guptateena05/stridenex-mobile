@@ -328,260 +328,276 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
               );
             })}
           </>
-        ) : role === 'College' ? (
-          props.state.routes.map((route, i) => {
-            const focused = i === props.state.index;
-            const { title, drawerIcon, drawerActiveTintColor, drawerInactiveTintColor, drawerActiveBackgroundColor, drawerLabelStyle, drawerItemStyle } = props.descriptors[route.key].options;
-            const isNepParent = route.name === 'NEP & UGC 2026';
-            const isNepChild = nepTabs.includes(route.name);
-            const isCampusChild = campusTabs.includes(route.name);
+        ) : (() => {
+          const userRole = role as string;
+          const moduleTabsRoute = props.state.routes.find((r: any) => r.name === 'ModuleTabs');
+          const moduleTabsState = moduleTabsRoute?.state as any;
+          const activeTabName = moduleTabsState?.routes[moduleTabsState?.index ?? 0]?.name || 'Overview';
+          const currentCampusTab =
+            moduleTabsState?.routes?.find((r: any) => r.name === 'Campus Drives')?.params?.tab || 'drives';
 
-            if (isNepChild && !nepExpanded) return null;
-            // Campus child items are rendered directly inside the Campus Drives accordion below, so skip them in the outer loop
-            if (isCampusChild) return null;
+          const isStudentWithoutPlan =
+            userRole === 'Student' && (props.hasActivePlan === false || studentPlanActive === false);
 
-            const isDisabled = false; // user requested no restriction even if profile incomplete
+          const roleActiveTint =
+            userRole === 'College'
+              ? '#10b981'
+              : userRole === 'Mentor'
+                ? '#4c1d95'
+                : userRole === 'Industry'
+                  ? colors.purple[600]
+                  : colors.accent.DEFAULT;
+          const roleActiveBg =
+            userRole === 'College'
+              ? 'rgba(16, 185, 129, 0.1)'
+              : userRole === 'Mentor'
+                ? 'rgba(76, 29, 149, 0.1)'
+                : userRole === 'Industry'
+                  ? 'rgba(10, 128, 153, 0.1)'
+                  : 'rgba(255, 107, 0, 0.1)';
 
-            if (route.name === 'ModuleTabs') {
-              const activeTabName = (route.state as any)?.routes[(route.state as any)?.index ?? 0]?.name || "Overview";
-              const currentCampusTab = (route.state as any)?.routes?.find((r: any) => r.name === 'Campus Drives')?.params?.tab || 'drives';
+          type SidebarSpec =
+            | { kind: 'tab'; name: string; icon: any }
+            | { kind: 'route'; name: string }
+            | { kind: 'courses'; name: string; icon: any }
+            | { kind: 'lmsStudio'; name: string; icon: any }
+            | { kind: 'campusAccordion'; name: string; icon: any };
 
-              const manualTabs = [
-                { name: 'Overview', icon: LayoutDashboard },
-                { name: 'Student Analytics', icon: Users },
-                { name: 'Campus Drives', icon: Briefcase },
-                { name: 'Interventions', icon: Target },
-                { name: 'Notice Board', icon: BookOpen }
-              ];
+          // Mirror web dashboardNavigation.ts menu sequences per role
+          const roleMenuSpecs: Record<string, SidebarSpec[]> = {
+            Student: [
+              { kind: 'tab', name: 'Overview', icon: LayoutDashboard },
+              { kind: 'courses', name: 'Courses', icon: BookOpen },
+              { kind: 'tab', name: 'Skill Ledger', icon: Zap },
+              { kind: 'route', name: 'Skill Path' },
+              { kind: 'tab', name: 'Habits', icon: PieChart },
+              { kind: 'tab', name: 'Projects', icon: FolderGit2 },
+              { kind: 'tab', name: 'Internships', icon: Briefcase },
+              { kind: 'tab', name: 'Jobs', icon: Award },
+              { kind: 'route', name: 'Campus Drives' },
+              { kind: 'route', name: 'Mentors' },
+              { kind: 'route', name: 'Shorts' },
+              { kind: 'route', name: 'Community' },
+              { kind: 'route', name: 'Events' },
+              { kind: 'route', name: 'Plans' },
+              { kind: 'route', name: 'VentureLab' },
+            ],
+            College: [
+              { kind: 'tab', name: 'Overview', icon: LayoutDashboard },
+              { kind: 'tab', name: 'Student Analytics', icon: Users },
+              { kind: 'campusAccordion', name: 'Campus Drives', icon: Briefcase },
+              { kind: 'tab', name: 'Interventions', icon: Target },
+              { kind: 'route', name: 'Community' },
+              { kind: 'tab', name: 'Notice Board', icon: BookOpen },
+              { kind: 'lmsStudio', name: 'LMS Studio', icon: BookOpen },
+              { kind: 'route', name: 'Plans' },
+              { kind: 'route', name: 'VentureLab' },
+            ],
+            Mentor: [
+              { kind: 'tab', name: 'Overview', icon: LayoutDashboard },
+              { kind: 'tab', name: 'Schedule', icon: Calendar },
+              { kind: 'tab', name: 'Offerings', icon: Video },
+              { kind: 'route', name: 'Community' },
+              { kind: 'tab', name: 'Requests', icon: Calendar },
+              { kind: 'tab', name: 'Session History', icon: BookOpen },
+              { kind: 'route', name: 'Payouts & Commission' },
+              { kind: 'route', name: 'My Profile' },
+              { kind: 'lmsStudio', name: 'LMS Studio', icon: BookOpen },
+              { kind: 'route', name: 'Plans' },
+              { kind: 'route', name: 'VentureLab' },
+            ],
+            Industry: [
+              { kind: 'tab', name: 'Overview', icon: LayoutDashboard },
+              { kind: 'route', name: 'Company Profile' },
+              { kind: 'tab', name: 'Pipeline', icon: Mail },
+              { kind: 'tab', name: 'Projects', icon: FolderGit2 },
+              { kind: 'tab', name: 'Internships', icon: UserCheck },
+              { kind: 'tab', name: 'Job Profiles', icon: Briefcase },
+              { kind: 'route', name: 'Community' },
+              { kind: 'lmsStudio', name: 'LMS Studio', icon: BookOpen },
+              { kind: 'route', name: 'Settings' },
+              { kind: 'route', name: 'Plans' },
+              { kind: 'route', name: 'VentureLab' },
+            ],
+          };
 
-              const campusChildItems = [
-                { name: 'Active Drives', tab: 'drives', icon: Briefcase },
-                { name: 'Placement Tracker', tab: 'tracker', icon: Users },
-                { name: 'Eligibility Checker', tab: 'eligibility', icon: Target },
-                { name: 'Placement Stats', tab: 'stats', icon: BarChart },
-              ];
+          const campusChildItems = [
+            { name: 'Active Drives', tab: 'drives', icon: Briefcase },
+            { name: 'Placement Tracker', tab: 'tracker', icon: Users },
+            { name: 'Eligibility Checker', tab: 'eligibility', icon: Target },
+            { name: 'Placement Stats', tab: 'stats', icon: BarChart },
+          ];
 
+          const configuredSpecs = roleMenuSpecs[userRole] || [];
+          const handledRouteNames = new Set(
+            configuredSpecs.filter((s) => s.kind === 'route').map((s) => s.name)
+          );
+
+          // Append any other visible drawer routes (e.g., dynamically unhidden routes) safely
+          const extraVisibleRoutes: SidebarSpec[] = props.state.routes
+            .filter((route: any) => {
+              if (route.name === 'ModuleTabs' || handledRouteNames.has(route.name)) return false;
+              if (userRole === 'College' && (nepTabs.includes(route.name) || campusTabs.includes(route.name))) {
+                return false;
+              }
+              const disp = (props.descriptors[route.key]?.options?.drawerItemStyle as any)?.display;
+              return disp !== 'none';
+            })
+            .map((route: any) => ({ kind: 'route' as const, name: route.name }));
+
+          const allSpecs = [...configuredSpecs, ...extraVisibleRoutes];
+
+          return allSpecs.map((spec) => {
+            if (spec.kind === 'campusAccordion') {
+              const isTabFocused = activeRouteName === 'ModuleTabs' && activeTabName === 'Campus Drives';
               return (
-                <View key="college-module-tabs">
-                  {manualTabs.map((tab) => {
-                    const isCampusParent = tab.name === 'Campus Drives';
-                    const isTabFocused = focused && activeTabName === tab.name;
-
-                    return (
-                      <View key={`tab-${tab.name}`} pointerEvents={isDisabled && tab.name !== 'Overview' ? 'none' : 'auto'} style={{ opacity: isDisabled && tab.name !== 'Overview' ? 0.4 : 1 }}>
-                        <DrawerItem
-                          label={({ focused: itemFocused, color }) => (
-                            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flex: 1, paddingRight: 4 }}>
-                              <Text style={{ color, fontSize: 14, fontWeight: '600', marginLeft: 8 }}>
-                                {tab.name}
-                              </Text>
-                              {isCampusParent && (
-                                <View style={{ opacity: 0.5 }}>
-                                  {campusExpanded ? <ChevronUp size={16} color={color} /> : <ChevronDown size={16} color={color} />}
-                                </View>
-                              )}
-                            </View>
-                          )}
-                          icon={({ color, size }) => <tab.icon color={color} size={size} />}
-                          focused={isTabFocused}
-                          activeTintColor={drawerActiveTintColor || '#10b981'}
-                          inactiveTintColor={drawerInactiveTintColor || colors.text.secondary}
-                          activeBackgroundColor={drawerActiveBackgroundColor || 'rgba(16, 185, 129, 0.1)'}
-                          style={{ borderRadius: 8, marginHorizontal: 12 }}
-                          onPress={() => {
-                            if (isCampusParent) {
-                              setCampusExpanded(!campusExpanded);
-                              return; // Just open/close accordion, do NOT route!
-                            }
-                            props.navigation.navigate('ModuleTabs', { screen: tab.name });
-                          }}
-                        />
-
-                        {isCampusParent && campusExpanded && (
-                          <View style={{ marginTop: 2, marginBottom: 4 }}>
-                            {campusChildItems.map((child) => {
-                              const isChildFocused = isTabFocused && currentCampusTab === child.tab;
-                              return (
-                                <DrawerItem
-                                  key={`campus-child-${child.tab}`}
-                                  label={({ color }) => (
-                                    <Text style={{ color, fontSize: 13, fontWeight: isChildFocused ? '700' : '500', marginLeft: 4 }}>
-                                      {child.name}
-                                    </Text>
-                                  )}
-                                  icon={({ color, size }) => <child.icon color={color} size={size - 2} />}
-                                  focused={isChildFocused}
-                                  activeTintColor="#10b981"
-                                  inactiveTintColor={colors.text.secondary}
-                                  activeBackgroundColor="rgba(16, 185, 129, 0.12)"
-                                  style={{
-                                    borderRadius: 8,
-                                    marginHorizontal: 12,
-                                    marginLeft: 32,
-                                    marginVertical: 1,
-                                    height: 42,
-                                  }}
-                                  onPress={() => {
-                                    props.navigation.closeDrawer();
-                                    props.navigation.navigate('ModuleTabs', {
-                                      screen: 'Campus Drives',
-                                      params: { tab: child.tab },
-                                    });
-                                  }}
-                                />
-                              );
-                            })}
-                          </View>
-                        )}
+                <View key="campus-accordion">
+                  <DrawerItem
+                    label={({ color }) => (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flex: 1, paddingRight: 4 }}>
+                        <Text style={{ color, fontSize: 14, fontWeight: '600', marginLeft: 8 }}>
+                          {spec.name}
+                        </Text>
+                        <View style={{ opacity: 0.5 }}>
+                          {campusExpanded ? <ChevronUp size={16} color={color} /> : <ChevronDown size={16} color={color} />}
+                        </View>
                       </View>
-                    );
-                  })}
+                    )}
+                    icon={({ color, size }) => <spec.icon color={color} size={size} />}
+                    focused={isTabFocused}
+                    activeTintColor={roleActiveTint}
+                    inactiveTintColor={colors.text.secondary}
+                    activeBackgroundColor={roleActiveBg}
+                    style={{ borderRadius: 8, marginHorizontal: 12 }}
+                    onPress={() => setCampusExpanded(!campusExpanded)}
+                  />
+                  {campusExpanded && (
+                    <View style={{ marginTop: 2, marginBottom: 4 }}>
+                      {campusChildItems.map((child) => {
+                        const isChildFocused = isTabFocused && currentCampusTab === child.tab;
+                        return (
+                          <DrawerItem
+                            key={`campus-child-${child.tab}`}
+                            label={({ color }) => (
+                              <Text style={{ color, fontSize: 13, fontWeight: isChildFocused ? '700' : '500', marginLeft: 4 }}>
+                                {child.name}
+                              </Text>
+                            )}
+                            icon={({ color, size }) => <child.icon color={color} size={size - 2} />}
+                            focused={isChildFocused}
+                            activeTintColor="#10b981"
+                            inactiveTintColor={colors.text.secondary}
+                            activeBackgroundColor="rgba(16, 185, 129, 0.12)"
+                            style={{
+                              borderRadius: 8,
+                              marginHorizontal: 12,
+                              marginLeft: 32,
+                              marginVertical: 1,
+                              height: 42,
+                            }}
+                            onPress={() => {
+                              props.navigation.closeDrawer();
+                              props.navigation.navigate('ModuleTabs', {
+                                screen: 'Campus Drives',
+                                params: { tab: child.tab },
+                              });
+                            }}
+                          />
+                        );
+                      })}
+                    </View>
+                  )}
                 </View>
               );
             }
 
-            return (
-              <View key={route.key} pointerEvents={isDisabled ? 'none' : 'auto'} style={{ opacity: isDisabled ? 0.5 : 1 }}>
-                <DrawerItem
-                  label={({ focused, color }) => (
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flex: 1, paddingRight: 4 }}>
-                      <Text style={[drawerLabelStyle, { color, fontSize: 13, fontWeight: '700' }]}>
-                        {title !== undefined ? title : route.name}
-                      </Text>
-                      {isNepParent && (
-                        <View style={{ opacity: 0.5 }}>
-                          {nepExpanded ? <ChevronUp size={16} color={color} /> : <ChevronDown size={16} color={color} />}
-                        </View>
-                      )}
-                    </View>
-                  )}
-                  icon={drawerIcon}
-                  focused={focused}
-                  activeTintColor={drawerActiveTintColor || '#10b981'}
-                  inactiveTintColor={drawerInactiveTintColor || colors.text.secondary}
-                  activeBackgroundColor={drawerActiveBackgroundColor || 'rgba(16, 185, 129, 0.1)'}
-                  style={[drawerItemStyle, isNepChild && { marginTop: 0, marginBottom: 2, marginLeft: 44 }]}
-                  onPress={() => {
-                    if (isNepParent) {
-                      setNepExpanded(!nepExpanded);
-                    } else {
-                      if (route.name === 'VentureLab') {
-                        props.navigation.navigate('VentureLab', {
-                          screen: 'ModuleTabs',
-                          params: { screen: 'Overview' },
+            if (spec.kind === 'lmsStudio') {
+              return (
+                <View key="lms-studio" style={{ marginTop: 2, marginBottom: 2 }}>
+                  <DrawerItem
+                    label="LMS Studio"
+                    icon={({ color, size }) => <spec.icon color={color} size={size} />}
+                    focused={false}
+                    activeTintColor={roleActiveTint}
+                    inactiveTintColor={colors.text.secondary}
+                    activeBackgroundColor={roleActiveBg}
+                    style={{ borderRadius: 8, marginHorizontal: 12 }}
+                    labelStyle={{ fontSize: 14, fontWeight: '600', marginLeft: 8 }}
+                    onPress={() => {
+                      props.navigation.closeDrawer();
+                      handleOpenLmsStudio();
+                    }}
+                  />
+                </View>
+              );
+            }
+
+            if (spec.kind === 'courses' || spec.kind === 'tab') {
+              const isTabFocused =
+                spec.kind === 'tab' && activeRouteName === 'ModuleTabs' && activeTabName === spec.name;
+              const isLocked = isStudentWithoutPlan;
+
+              return (
+                <View key={`tab-${spec.name}`} style={{ opacity: isLocked ? 0.65 : 1 }}>
+                  <DrawerItem
+                    label={({ color }) => (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flex: 1, paddingRight: 4 }}>
+                        <Text style={{ color, fontSize: 14, fontWeight: '600', marginLeft: 8 }}>
+                          {spec.name}
+                        </Text>
+                        {isLocked && <Lock size={14} color="#D97706" />}
+                      </View>
+                    )}
+                    icon={({ color, size }) => <spec.icon color={color} size={size} />}
+                    focused={isTabFocused}
+                    activeTintColor={roleActiveTint}
+                    inactiveTintColor={colors.text.secondary}
+                    activeBackgroundColor={roleActiveBg}
+                    style={{ borderRadius: 8, marginHorizontal: 12 }}
+                    onPress={() => {
+                      if (isLocked) {
+                        props.navigation.closeDrawer();
+                        props.navigation.navigate('Plans');
+                        return;
+                      }
+                      if (spec.kind === 'courses') {
+                        props.navigation.closeDrawer();
+                        (props.navigation as any).navigate('WebLms', {
+                          url: `${SITE_URL}/lms/courses?source=mobile`,
                         });
                         return;
                       }
-                      props.navigation.navigate(route.name);
-                    }
-                  }}
-                />
-              </View>
-            );
-          })
-        ) : (
-          props.state.routes.map((route: any, i: number) => {
-            const focused = i === props.state.index;
-            const { title, drawerIcon, drawerActiveTintColor, drawerInactiveTintColor, drawerActiveBackgroundColor, drawerLabelStyle, drawerItemStyle } = props.descriptors[route.key].options;
-            const isDisabled = false; // user requested no restriction even if profile incomplete
-
-            if (route.name === 'ModuleTabs') {
-              // Extract the active tab name from the nested state
-              const activeTabName = (route.state as any)?.routes[(route.state as any)?.index ?? 0]?.name || "Overview";
-
-              let manualTabs: any[] = [];
-              const userRole = role as string;
-
-              if (userRole === 'Student') {
-                manualTabs = [
-                  { name: 'Overview', icon: LayoutDashboard },
-                  { name: 'Courses', icon: BookOpen, isLms: true },
-                  { name: 'Skill Ledger', icon: Zap },
-                  { name: 'Projects', icon: FolderGit2 },
-                  { name: 'Internships', icon: Briefcase },
-                  { name: 'Jobs', icon: Award },
-                  { name: 'Habits', icon: PieChart }
-                ];
-              } else if (userRole === 'College') {
-                manualTabs = [
-                  { name: 'Overview', icon: LayoutDashboard },
-                  { name: 'Student Analytics', icon: Users },
-                  { name: 'Campus Drives', icon: Briefcase },
-                  { name: 'Interventions', icon: Target },
-                  { name: 'Notice Board', icon: BookOpen }
-                ];
-              } else if (userRole === 'Industry') {
-                manualTabs = [
-                  { name: 'Overview', icon: LayoutDashboard },
-                  { name: 'Pipeline', icon: Mail },
-                  { name: 'Projects', icon: FolderGit2 },
-                  { name: 'Internships', icon: UserCheck },
-                  { name: 'Job Profiles', icon: Briefcase }
-                ];
-              } else if (userRole === 'Mentor') {
-                manualTabs = [
-                  { name: 'Overview', icon: LayoutDashboard },
-                  { name: 'Schedule', icon: Calendar },
-                  { name: 'Offerings', icon: Video },
-                  { name: 'Requests', icon: Calendar },
-                  { name: 'Session History', icon: BookOpen }
-                ];
-              }
-
-              const isStudentWithoutPlan = role === 'Student' && (props.hasActivePlan === false || studentPlanActive === false);
-
-              return manualTabs.map((tab) => {
-                if (tab.hide) return null;
-                const isTabFocused = focused && activeTabName === tab.name;
-                const isLocked = isStudentWithoutPlan;
-
-                return (
-                  <View key={`tab-${tab.name}`} pointerEvents={isDisabled && tab.name !== 'Overview' ? 'none' : 'auto'} style={{ opacity: isLocked ? 0.65 : isDisabled && tab.name !== 'Overview' ? 0.4 : 1 }}>
-                    <DrawerItem
-                      label={({ color }) => (
-                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flex: 1, paddingRight: 4 }}>
-                          <Text style={{ color, fontSize: 14, fontWeight: '600', marginLeft: 8 }}>
-                            {tab.name}
-                          </Text>
-                          {isLocked && <Lock size={14} color="#D97706" />}
-                        </View>
-                      )}
-                      icon={({ color, size }) => <tab.icon color={color} size={size} />}
-                      focused={isTabFocused}
-                      activeTintColor={drawerActiveTintColor || colors.accent.DEFAULT}
-                      inactiveTintColor={drawerInactiveTintColor || colors.text.secondary}
-                      activeBackgroundColor={drawerActiveBackgroundColor || 'rgba(255, 107, 0, 0.1)'}
-                      style={{ borderRadius: 8, marginHorizontal: 12 }}
-                      onPress={() => {
-                        if (isLocked) {
-                          props.navigation.closeDrawer();
-                          props.navigation.navigate("Plans");
-                          return;
-                        }
-                        if (tab.isLms) {
-                          props.navigation.closeDrawer();
-                          (props.navigation as any).navigate('WebLms', {
-                            url: `${SITE_URL}/lms/courses?source=mobile`,
-                          });
-                          return;
-                        }
-                        props.navigation.navigate('ModuleTabs', { screen: tab.name });
-                      }}
-                    />
-                  </View>
-                );
-              });
+                      props.navigation.navigate('ModuleTabs', { screen: spec.name });
+                    }}
+                  />
+                </View>
+              );
             }
+
+            const route = props.state.routes.find((r: any) => r.name === spec.name);
+            if (!route) return null;
+
+            const routeIndex = props.state.routes.findIndex((r: any) => r.key === route.key);
+            const focused = routeIndex === props.state.index;
+            const {
+              title,
+              drawerIcon,
+              drawerActiveTintColor,
+              drawerInactiveTintColor,
+              drawerActiveBackgroundColor,
+              drawerLabelStyle,
+              drawerItemStyle,
+            } = props.descriptors[route.key].options;
 
             if ((drawerItemStyle as any)?.display === 'none') {
               return null;
             }
 
-            const isStudentWithoutPlan = role === 'Student' && (props.hasActivePlan === false || studentPlanActive === false);
-            const isRouteLocked = isStudentWithoutPlan && route.name !== 'Plans' && route.name !== 'Support';
+            const isRouteLocked =
+              isStudentWithoutPlan && route.name !== 'Plans' && route.name !== 'Support';
 
             return (
-              <View key={route.key} pointerEvents={isDisabled ? 'none' : 'auto'} style={{ opacity: isRouteLocked ? 0.65 : isDisabled ? 0.4 : 1 }}>
+              <View key={route.key} style={{ opacity: isRouteLocked ? 0.65 : 1 }}>
                 <DrawerItem
                   label={({ color }) => (
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flex: 1, paddingRight: 4 }}>
@@ -593,14 +609,14 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
                   )}
                   icon={drawerIcon}
                   focused={focused}
-                  activeTintColor={drawerActiveTintColor || colors.accent.DEFAULT}
+                  activeTintColor={drawerActiveTintColor || roleActiveTint}
                   inactiveTintColor={drawerInactiveTintColor || colors.text.secondary}
-                  activeBackgroundColor={drawerActiveBackgroundColor || 'rgba(255, 107, 0, 0.1)'}
+                  activeBackgroundColor={drawerActiveBackgroundColor || roleActiveBg}
                   style={drawerItemStyle}
                   onPress={() => {
                     if (isRouteLocked) {
                       props.navigation.closeDrawer();
-                      props.navigation.navigate("Plans");
+                      props.navigation.navigate('Plans');
                       return;
                     }
                     if (route.name === 'VentureLab') {
@@ -615,42 +631,8 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
                 />
               </View>
             );
-          })
-        )}
-
-        {/* LMS Studio at the very last position in the sidebar */}
-        {role !== 'Student' && role !== 'Entrepreneur' && (
-          <View style={{ marginTop: 2, marginBottom: 8 }}>
-            <DrawerItem
-              label="LMS Studio"
-              icon={({ color, size }) => <BookOpen color={color} size={size} />}
-              focused={false}
-              activeTintColor={
-                role === 'College'
-                  ? '#10b981'
-                  : role === 'Mentor'
-                    ? '#4c1d95'
-                    : role === 'Industry'
-                      ? colors.purple[600]
-                      : '#EA580C'
-              }
-              inactiveTintColor={colors.text.secondary}
-              activeBackgroundColor={
-                role === 'College'
-                  ? 'rgba(16, 185, 129, 0.1)'
-                  : role === 'Mentor'
-                    ? 'rgba(76, 29, 149, 0.1)'
-                    : '#FFF4EB'
-              }
-              style={{ borderRadius: 8, marginHorizontal: 12 }}
-              labelStyle={{ fontSize: 14, fontWeight: '600', marginLeft: 8 }}
-              onPress={() => {
-                props.navigation.closeDrawer();
-                handleOpenLmsStudio();
-              }}
-            />
-          </View>
-        )}
+          });
+        })()}
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + spacing.md }]}>
