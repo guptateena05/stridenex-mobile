@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, RefreshControl, Modal, BackHandler, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, RefreshControl, Modal, BackHandler, Alert, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Users, MessageSquare, Heart, Search, ArrowLeft, Folder, Tag, Plus, Send, X, ChevronRight, Check, Clock, Trash2, ShieldCheck } from 'lucide-react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getCommunities, joinCommunity, leaveCommunity, getPosts, getPostDetail, postComment, createPost, createCategory, createTag, getCommunityDetail, api, toggleCommentLike, updateCommunityMemberStatus, removeCommunityMember } from '@/api/api.services';
+import { extractCommunityDetailsPayload, extractPostDetailsPayload, extractCommunityErrorMessage } from '@/utils/communityHelpers';
 
 const formatChannelNameStr = (name: string): string => {
   if (!name) return "";
@@ -75,6 +76,9 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
 
   const [newTagTitle, setNewTagTitle] = useState("");
   const [newTopicContent, setNewTopicContent] = useState("");
+  const [replyText, setReplyText] = useState("");
+  const [replyingToComment, setReplyingToComment] = useState<{ id: string; author: string } | null>(null);
+  const [isSubmittingReply, setIsSubmittingReply] = useState(false);
 
   const [userEmail, setUserEmail] = useState("");
 
@@ -152,12 +156,19 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
     try {
       setChannelDetailsLoading(true);
       const detailRes = await getCommunityDetail({ community: channelId });
-      const channelDetails = detailRes?.message?.data || detailRes?.data || detailRes?.data?.message?.data || null;
+      const channelDetails = extractCommunityDetailsPayload(detailRes);
 
       if (channelDetails) {
         setSelectedChannel({
           ...commObj,
           ...channelDetails,
+          id: channelDetails.name || commObj?.id || channelId,
+          categories: Array.isArray(channelDetails.categories)
+            ? channelDetails.categories
+            : (Array.isArray(commObj?.categories) ? commObj.categories : []),
+          tags: Array.isArray(channelDetails.tags)
+            ? channelDetails.tags
+            : (Array.isArray(commObj?.tags) ? commObj.tags : []),
           prettyName: formatChannelNameStr(channelDetails.community_name || channelDetails.name),
           community_owner: channelDetails.community_owner || channelDetails.owner || commObj?.community_owner || commObj?.owner,
           owner: channelDetails.owner || channelDetails.community_owner || commObj?.owner || commObj?.community_owner,
@@ -314,15 +325,44 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
 
   const handlePostClick = async (post: any) => {
     setSelectedPost(post);
+    setReplyText("");
+    setReplyingToComment(null);
     try {
       setRepliesLoading(true);
       const res = await getPostDetail({ post: post.name });
-      const details = res?.message?.data || res?.data?.data || null;
+      const details = extractPostDetailsPayload(res);
       setPostDetails(details);
     } catch (err) {
       console.error(err);
     } finally {
       setRepliesLoading(false);
+    }
+  };
+
+  const handleReply = async () => {
+    if (!replyText.trim() || !selectedPost?.name || isSubmittingReply) return;
+    try {
+      setIsSubmittingReply(true);
+      const res = await postComment({
+        post: selectedPost.name,
+        comment: replyText.trim(),
+        parent_comment: replyingToComment?.id || "",
+        student: userEmail
+      });
+      if (res?.message?.success === false || res?.success === false) {
+        throw new Error(res?.message?.message || res?.message || "Failed to submit reply");
+      }
+      setReplyText("");
+      setReplyingToComment(null);
+      const detailRes = await getPostDetail({ post: selectedPost.name });
+      setPostDetails(extractPostDetailsPayload(detailRes));
+      if (selectedCategory) {
+        loadPosts(selectedCategory.category_name || selectedCategory.name);
+      }
+    } catch (err: any) {
+      Alert.alert("Error", extractCommunityErrorMessage(err, "Failed to post reply"));
+    } finally {
+      setIsSubmittingReply(false);
     }
   };
 
@@ -350,7 +390,7 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
       await toggleCommentLike({ comment: commentId });
       if (selectedPost) {
         const res = await getPostDetail({ post: selectedPost.name });
-        setPostDetails(res?.message?.data || res?.data?.data || null);
+        setPostDetails(extractPostDetailsPayload(res));
       }
     } catch (err) {
       console.error(err);
@@ -386,33 +426,41 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
       return;
     }
     if (!newCatName.trim()) return;
-    const exists = selectedChannel?.categories?.some((c: any) => (c.category_name || c.name)?.toLowerCase() === newCatName.trim().toLowerCase());
+    const targetName = newCatName.trim();
+    const exists = selectedChannel?.categories?.some((c: any) => (c.category_name || c.name)?.toLowerCase() === targetName.toLowerCase());
     if (exists) {
-      Alert.alert("Already Present", "This category is already present.");
+      Alert.alert("Already Present", "This category is already present in your community.");
       return;
     }
     
     try {
-      await createCategory({
-        category_name: newCatName.trim(),
+      const createRes = await createCategory({
+        category_name: targetName,
         description: newCatDesc.trim(),
         parent_category: selectedChannel?.id
       });
+      if (createRes?.message?.success === false || createRes?.success === false) {
+        throw new Error(createRes?.message?.message || createRes?.message || "Failed to create category");
+      }
       setShowCreateCategoryModal(false);
       setNewCatName("");
       setNewCatDesc("");
       
       const detailRes = await getCommunityDetail({ community: selectedChannel?.id });
-      const channelDetails = detailRes?.message?.data || detailRes?.data || null;
+      const channelDetails = extractCommunityDetailsPayload(detailRes);
       if (channelDetails) {
-        setSelectedChannel({ ...selectedChannel, ...channelDetails });
+        setSelectedChannel((prev: any) => ({ ...prev, ...channelDetails }));
       }
     } catch (err: any) {
-      const errStr = typeof err?.response?.data === 'string' ? err.response.data : JSON.stringify(err?.response?.data || err?.message || "").toLowerCase();
-      if (errStr.includes("duplicate") || errStr.includes("exist") || errStr.includes("present") || errStr.includes("unique")) {
-        Alert.alert("Already Present", "This category is already present.");
+      const errMsg = extractCommunityErrorMessage(err, "Failed to create category");
+      const errLower = errMsg.toLowerCase();
+      if (errLower.includes("duplicate") || errLower.includes("exist") || errLower.includes("present") || errLower.includes("unique")) {
+        Alert.alert(
+          "Category Unavailable",
+          `The category "${targetName}" already exists globally on the server (used by another community). Please use a unique category name or update the backend to allow per-community category names.`
+        );
       } else {
-        Alert.alert("Error", "Failed to create category");
+        Alert.alert("Error", errMsg);
       }
     }
   };
@@ -431,25 +479,32 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
     }
     
     try {
-      await createCategory({
+      const createRes = await createCategory({
         category_name: selectedSuggestedCategory.name,
         description: selectedSuggestedCategory.desc,
         parent_category: selectedChannel?.id
       });
+      if (createRes?.message?.success === false || createRes?.success === false) {
+        throw new Error(createRes?.message?.message || createRes?.message || "Failed to create category");
+      }
       setShowCategoryOptionsModal(false);
       setSelectedSuggestedCategory(null);
       
       const detailRes = await getCommunityDetail({ community: selectedChannel?.id });
-      const channelDetails = detailRes?.message?.data || detailRes?.data || null;
+      const channelDetails = extractCommunityDetailsPayload(detailRes);
       if (channelDetails) {
-        setSelectedChannel({ ...selectedChannel, ...channelDetails });
+        setSelectedChannel((prev: any) => ({ ...prev, ...channelDetails }));
       }
     } catch (err: any) {
-      const errStr = typeof err?.response?.data === 'string' ? err.response.data : JSON.stringify(err?.response?.data || err?.message || "").toLowerCase();
-      if (errStr.includes("duplicate") || errStr.includes("exist") || errStr.includes("present") || errStr.includes("unique")) {
-        Alert.alert("Already Present", "This category is already present in your community.");
+      const errMsg = extractCommunityErrorMessage(err, "Failed to create category");
+      const errLower = errMsg.toLowerCase();
+      if (errLower.includes("duplicate") || errLower.includes("exist") || errLower.includes("present") || errLower.includes("unique")) {
+        Alert.alert(
+          "Suggested Category Unavailable",
+          `The category "${selectedSuggestedCategory.name}" already exists in another community on the server and cannot be reused across communities yet. Please use a custom category name instead.`
+        );
       } else {
-        Alert.alert("Error", "Failed to create category");
+        Alert.alert("Error", errMsg);
       }
     }
   };
@@ -472,16 +527,17 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
       setNewTagTitle("");
       
       const detailRes = await getCommunityDetail({ community: selectedChannel?.id });
-      const channelDetails = detailRes?.message?.data || detailRes?.data || null;
+      const channelDetails = extractCommunityDetailsPayload(detailRes);
       if (channelDetails) {
-        setSelectedChannel({ ...selectedChannel, ...channelDetails });
+        setSelectedChannel((prev: any) => ({ ...prev, ...channelDetails }));
       }
     } catch (err: any) {
-      const errStr = typeof err?.response?.data === 'string' ? err.response.data : JSON.stringify(err?.response?.data || err?.message || "").toLowerCase();
-      if (errStr.includes("duplicate") || errStr.includes("exist") || errStr.includes("present") || errStr.includes("unique")) {
+      const errMsg = extractCommunityErrorMessage(err, "Failed to create tag");
+      const errLower = errMsg.toLowerCase();
+      if (errLower.includes("duplicate") || errLower.includes("exist") || errLower.includes("present") || errLower.includes("unique")) {
         Alert.alert("Already Present", "This tag is already present.");
       } else {
-        Alert.alert("Error", "Failed to create tag");
+        Alert.alert("Error", errMsg);
       }
     }
   };
@@ -499,16 +555,20 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
   // ============================================
 
   if (selectedPost) {
+    const commentsList = Array.isArray(postDetails?.comments) ? postDetails.comments : [];
     return (
-      <View style={[styles.container]}>
+      <KeyboardAvoidingView
+        style={styles.container}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
         <View style={styles.header}>
-          <TouchableOpacity onPress={() => setSelectedPost(null)} style={styles.headerBack}>
+          <TouchableOpacity onPress={() => { setSelectedPost(null); setReplyingToComment(null); }} style={styles.headerBack}>
             <ArrowLeft size={20} color="#334155" />
             <Text style={styles.headerBackText}>Back</Text>
           </TouchableOpacity>
           <Text style={styles.headerTitle} numberOfLines={1}>Discussion</Text>
         </View>
-        <ScrollView style={styles.body} contentContainerStyle={{ paddingBottom: 20 }}>
+        <ScrollView style={styles.body} contentContainerStyle={{ paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
           {repliesLoading ? <ActivityIndicator size="small" color="#FF6B00" style={{ marginTop: 20 }} /> : (
             <>
               <View style={styles.postDetailCard}>
@@ -524,40 +584,117 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
                 <Text style={styles.postDetailContent}>{postDetails?.content || selectedPost?.content}</Text>
               </View>
 
-              <Text style={styles.repliesTitle}>Replies</Text>
-              {postDetails?.comments?.map((comment: any, idx: number) => (
-                <View key={idx} style={styles.replyCard}>
-                  <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-                    <View style={[styles.postAvatar, { width: 36, height: 36, borderRadius: 18, marginTop: 4 }]}>
-                      <Text style={[styles.postAvatarTxt, { fontSize: 14 }]}>{(comment.comment_by || '?').substring(0, 1).toUpperCase()}</Text>
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <View style={styles.replyBubble}>
-                        <Text style={styles.postDetailAuthor}>{comment.comment_by}</Text>
-                        <Text style={styles.replyContentText}>{comment.content}</Text>
+              <Text style={styles.repliesTitle}>Comments ({commentsList.length})</Text>
+              {commentsList.length > 0 ? (
+                commentsList.map((comment: any, idx: number) => {
+                  const commentAuthor = comment.comment_by || comment.student || comment.author || 'Anonymous';
+                  const commentId = comment.name || comment.id;
+                  const commentLiked = Boolean(comment.is_liked_by_user || comment.is_liked);
+                  return (
+                    <View key={commentId || idx} style={styles.replyCard}>
+                      <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+                        <View style={[styles.postAvatar, { width: 36, height: 36, borderRadius: 18, marginTop: 4 }]}>
+                          <Text style={[styles.postAvatarTxt, { fontSize: 14 }]}>{commentAuthor.substring(0, 1).toUpperCase()}</Text>
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <View style={styles.replyBubble}>
+                            <Text style={styles.postDetailAuthor}>{commentAuthor}</Text>
+                            <Text style={styles.replyContentText}>{comment.content}</Text>
+                          </View>
+
+                          <View style={styles.replyFooter}>
+                            <Text style={styles.replyTime}>{(comment.posted_on || comment.creation)?.replace('T', ' ').substring(0, 19)}</Text>
+                            <TouchableOpacity onPress={() => handleToggleCommentLike(commentId)} style={styles.replyLikeBtn}>
+                              <Heart size={14} color={commentLiked ? "#EF4444" : "#64748B"} fill={commentLiked ? "#EF4444" : "none"} />
+                              <Text style={[styles.replyLikeTxt, commentLiked && { color: "#EF4444" }]}>{comment.like_count || 0}</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              onPress={() => setReplyingToComment({ id: commentId, author: commentAuthor })}
+                              style={styles.replyLikeBtn}
+                            >
+                              <MessageSquare size={14} color="#64748B" />
+                              <Text style={styles.replyLikeTxt}>Reply</Text>
+                            </TouchableOpacity>
+                          </View>
+
+                          {Array.isArray(comment.replies) && comment.replies.length > 0 && (
+                            <View style={styles.nestedRepliesWrap}>
+                              {comment.replies.map((reply: any, rIdx: number) => {
+                                const replyAuthor = reply.comment_by || reply.student || reply.author || 'Anonymous';
+                                const replyId = reply.name || reply.id;
+                                const replyLiked = Boolean(reply.is_liked_by_user || reply.is_liked);
+                                return (
+                                  <View key={replyId || rIdx} style={styles.nestedReplyItem}>
+                                    <View style={[styles.replyBubble, { marginLeft: 0, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0' }]}>
+                                      <Text style={[styles.postDetailAuthor, { fontSize: 13 }]}>{replyAuthor}</Text>
+                                      <Text style={[styles.replyContentText, { fontSize: 13 }]}>{reply.content}</Text>
+                                    </View>
+                                    <View style={[styles.replyFooter, { paddingLeft: 4 }]}>
+                                      <Text style={styles.replyTime}>{(reply.posted_on || reply.creation)?.replace('T', ' ').substring(0, 19)}</Text>
+                                      <TouchableOpacity onPress={() => handleToggleCommentLike(replyId)} style={styles.replyLikeBtn}>
+                                        <Heart size={13} color={replyLiked ? "#EF4444" : "#64748B"} fill={replyLiked ? "#EF4444" : "none"} />
+                                        <Text style={[styles.replyLikeTxt, replyLiked && { color: "#EF4444" }]}>{reply.like_count || 0}</Text>
+                                      </TouchableOpacity>
+                                    </View>
+                                  </View>
+                                );
+                              })}
+                            </View>
+                          )}
+                        </View>
                       </View>
-                      
-                      <View style={styles.replyFooter}>
-                        <Text style={styles.replyTime}>{comment.posted_on?.replace('T', ' ').substring(0, 19)}</Text>
-                        <TouchableOpacity onPress={() => handleToggleCommentLike(comment.name)} style={styles.replyLikeBtn}>
-                          <Heart size={14} color={comment.is_liked_by_user ? "#EF4444" : "#64748B"} fill={comment.is_liked_by_user ? "#EF4444" : "none"} />
-                          <Text style={[styles.replyLikeTxt, comment.is_liked_by_user && { color: "#EF4444" }]}>{comment.like_count || 0}</Text>
-                        </TouchableOpacity>
-                      </View>
                     </View>
-                  </View>
-                </View>
-              ))}
+                  );
+                })
+              ) : (
+                <Text style={styles.emptyText}>No comments yet. Be the first to reply!</Text>
+              )}
             </>
           )}
         </ScrollView>
-      </View>
+
+        {replyingToComment && (
+          <View style={styles.replyingBanner}>
+            <Text style={styles.replyingBannerText} numberOfLines={1}>
+              Replying to {replyingToComment.author}
+            </Text>
+            <TouchableOpacity onPress={() => setReplyingToComment(null)}>
+              <Text style={styles.replyingCancelText}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        <View style={[styles.replyInputWrapper, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+          <TextInput
+            style={styles.replyInput}
+            placeholder={replyingToComment ? `Reply to ${replyingToComment.author}...` : "Write a comment or reply..."}
+            placeholderTextColor="#94A3B8"
+            value={replyText}
+            onChangeText={setReplyText}
+            multiline
+          />
+          <TouchableOpacity
+            style={[styles.sendButton, (!replyText.trim() || isSubmittingReply) && { opacity: 0.5 }]}
+            onPress={handleReply}
+            disabled={!replyText.trim() || isSubmittingReply}
+          >
+            {isSubmittingReply ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Send size={16} color="#FFFFFF" />
+            )}
+          </TouchableOpacity>
+        </View>
+      </KeyboardAvoidingView>
     );
   }
 
   if (selectedCategory) {
     return (
-      <View style={[styles.container]}>
+      <KeyboardAvoidingView
+        style={styles.container}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
         <View style={styles.header}>
           <TouchableOpacity onPress={() => setSelectedCategory(null)} style={styles.headerBack}>
             <ArrowLeft size={20} color="#334155" />
@@ -565,7 +702,7 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
           </TouchableOpacity>
           <Text style={styles.headerTitle} numberOfLines={1}>{selectedCategory.category_name || selectedCategory.name}</Text>
         </View>
-        <ScrollView style={styles.body}>
+        <ScrollView style={styles.body} keyboardShouldPersistTaps="handled">
           {postsLoading ? <ActivityIndicator size="small" color="#FF6B00" style={{ marginTop: 20 }} /> : (
             posts.length > 0 ? posts.map((post, idx) => (
               <TouchableOpacity key={idx} style={styles.postCard} onPress={() => handlePostClick(post)}>
@@ -594,7 +731,7 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
           )}
         </ScrollView>
 
-        <View style={styles.replyInputWrapper}>
+        <View style={[styles.replyInputWrapper, { paddingBottom: Math.max(insets.bottom, 14) }]}>
           <TextInput
             style={styles.replyInput}
             placeholder={`Post something in ${selectedCategory.category_name || selectedCategory.name}...`}
@@ -607,7 +744,7 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
             <Send size={16} color="#FFFFFF" />
           </TouchableOpacity>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     );
   }
 
@@ -652,16 +789,28 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
                   </TouchableOpacity>
                 )}
               </View>
-              {categories.map((cat: any, idx: number) => (
-                <TouchableOpacity key={idx} style={styles.categoryCard} onPress={() => setSelectedCategory(cat)}>
-                  <Folder size={20} color="#FF6B00" />
-                  <View style={{ flex: 1, marginLeft: 12 }}>
-                    <Text style={styles.categoryName}>{cat.category_name || cat.name}</Text>
-                    <Text style={styles.categoryDesc}>{cat.description || "Discussion category"}</Text>
-                  </View>
-                  <ChevronRight size={18} color="#94A3B8" />
-                </TouchableOpacity>
-              ))}
+              {channelDetailsLoading ? (
+                <ActivityIndicator size="small" color="#FF6B00" style={{ marginVertical: 20 }} />
+              ) : categories.length > 0 ? (
+                categories.map((cat: any, idx: number) => (
+                  <TouchableOpacity key={cat.name || idx} style={styles.categoryCard} onPress={() => setSelectedCategory(cat)}>
+                    <Folder size={20} color="#FF6B00" />
+                    <View style={{ flex: 1, marginLeft: 12 }}>
+                      <Text style={styles.categoryName}>{cat.category_name || cat.name || cat.title}</Text>
+                      <Text style={styles.categoryDesc}>{cat.description || "Discussion category"}</Text>
+                    </View>
+                    <ChevronRight size={18} color="#94A3B8" />
+                  </TouchableOpacity>
+                ))
+              ) : (
+                <View style={styles.emptyCategoryBox}>
+                  <Folder size={24} color="#CBD5E1" />
+                  <Text style={styles.emptyCategoryTitle}>No categories yet</Text>
+                  <Text style={styles.emptyCategorySub}>
+                    {isOwner ? "Tap Add above to create a discussion category." : "No discussion categories have been added yet."}
+                  </Text>
+                </View>
+              )}
 
               <View style={styles.sectionHeader}>
                 <Text style={styles.sectionTitle}>Tags</Text>
@@ -1133,6 +1282,14 @@ const styles = StyleSheet.create({
   replyLikeBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   replyLikeTxt: { fontSize: 12, color: '#64748B', fontWeight: '700' },
   replyInputWrapper: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingTop: 10, paddingBottom: 14, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#F1F5F9' },
+  replyingBanner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 8, backgroundColor: '#FFF7ED', borderTopWidth: 1, borderTopColor: '#FED7AA' },
+  replyingBannerText: { fontSize: 12, fontWeight: '600', color: '#9A3412', flex: 1, marginRight: 12 },
+  replyingCancelText: { fontSize: 12, fontWeight: '700', color: '#EA580C' },
+  nestedRepliesWrap: { marginTop: 10, marginLeft: 12, paddingLeft: 10, borderLeftWidth: 2, borderLeftColor: '#E2E8F0', gap: 10 },
+  nestedReplyItem: { marginBottom: 2 },
+  emptyCategoryBox: { backgroundColor: '#FFFFFF', borderRadius: 14, padding: 20, alignItems: 'center', borderWidth: 1, borderColor: '#E2E8F0', borderStyle: 'dashed', marginBottom: 8 },
+  emptyCategoryTitle: { fontSize: 14, fontWeight: '700', color: '#475569', marginTop: 8 },
+  emptyCategorySub: { fontSize: 12, color: '#94A3B8', marginTop: 4, textAlign: 'center' },
   replyInput: { flex: 1, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 8, minHeight: 40, maxHeight: 100, fontSize: 14, color: '#0F172A', marginRight: 10 },
   sendButton: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#FF6B00', alignItems: 'center', justifyContent: 'center', shadowColor: '#FF6B00', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 4, elevation: 3 },
   memberCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', padding: 16, borderRadius: 16, marginBottom: 12, shadowColor: '#94A3B8', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 1, borderWidth: 1, borderColor: '#F8FAFC' },
