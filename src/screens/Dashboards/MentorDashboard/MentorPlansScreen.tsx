@@ -33,7 +33,8 @@ import Animated, { FadeInUp, FadeInRight } from 'react-native-reanimated';
 import { useAuth } from '@/context/AuthContext';
 import { 
   getBillingPackagesByType, 
-  getUserSubscriptionDashboard 
+  getUserSubscriptionDashboard,
+  resolveBillingOrigin
 } from '@/api/student.services';
 import { API_DOMAIN, API_HOST, BILLING_URL } from '@/config/env';
 
@@ -81,7 +82,7 @@ async function handleSelectPlan(
   setRedirectingPlan(plan.package_name);
   try {
     const fromSite = API_HOST;
-    const billingUrl = BILLING_URL;
+    const billingUrl = await resolveBillingOrigin(fromSite, BILLING_URL);
 
     // Use URLSearchParams to ensure identical query parameter encoding as web (e.g. + for spaces)
     const paymentParams = new URLSearchParams({

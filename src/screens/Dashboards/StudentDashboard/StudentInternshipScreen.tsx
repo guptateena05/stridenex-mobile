@@ -17,6 +17,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { colors } from '@/theme/colors';
 import { typography } from '@/theme/typography';
 import { API_BASE_URL } from '@/config/env';
+import { isApplicationDeadlinePassed } from '@/utils/deadline';
 import { 
   Briefcase, 
   Send, 
@@ -315,6 +316,16 @@ export const StudentInternshipScreen = () => {
       return;
     }
 
+    if (internship?.status?.toLowerCase() === 'closed') {
+      Alert.alert("Internship Closed", "This internship is no longer accepting applications.");
+      return;
+    }
+
+    if (isApplicationDeadlinePassed(internship?.application_deadline)) {
+      Alert.alert("Deadline Passed", "The application deadline for this internship has passed.");
+      return;
+    }
+
     try {
       setApplying(internship.name);
       const payload = {
@@ -462,7 +473,9 @@ export const StudentInternshipScreen = () => {
           ) : (
             internships.map((internship, index) => {
               const statusConf = getInternshipStatusConfig(internship.applied_status || "");
-              const isClosed = internship.status?.toLowerCase() === 'closed';
+              const isStatusClosed = internship.status?.toLowerCase() === 'closed';
+              const isDeadlinePassed = isApplicationDeadlinePassed(internship.application_deadline);
+              const isClosed = isStatusClosed || isDeadlinePassed;
               const hasApplied = internship.applied_status && internship.applied_status !== "Not Applied";
               const isCurrentApplying = applying === internship.name;
 
@@ -543,7 +556,9 @@ export const StudentInternshipScreen = () => {
                       <View style={styles.statusBadgesRow}>
                         {isClosed ? (
                           <View style={[styles.statusTag, styles.statusClosed]}>
-                            <Text style={styles.statusTagTextClosed}>Closed</Text>
+                            <Text style={styles.statusTagTextClosed}>
+                              {isStatusClosed ? 'Closed' : 'Deadline Passed'}
+                            </Text>
                           </View>
                         ) : (
                           <View style={[styles.statusTag, styles.statusActive]}>
@@ -590,9 +605,9 @@ export const StudentInternshipScreen = () => {
                           </View>
                         ) : null}
                         {internship.application_deadline ? (
-                          <View style={[styles.infoBadge, { backgroundColor: '#FFF7ED', borderColor: '#FFEDD5' }]}>
-                            <Calendar size={10} color="#EA580C" />
-                            <Text style={[styles.badgeText, { color: '#EA580C', fontWeight: '700' }]}>
+                          <View style={[styles.infoBadge, isDeadlinePassed ? { backgroundColor: '#FEF2F2', borderColor: '#FEE2E2' } : { backgroundColor: '#FFF7ED', borderColor: '#FFEDD5' }]}>
+                            <Calendar size={10} color={isDeadlinePassed ? "#DC2626" : "#EA580C"} />
+                            <Text style={[styles.badgeText, { color: isDeadlinePassed ? '#DC2626' : '#EA580C', fontWeight: '700' }]}>
                               Apply By: {new Date(internship.application_deadline).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
                             </Text>
                           </View>
@@ -712,12 +727,15 @@ export const StudentInternshipScreen = () => {
 
                   {selectedInternship?.application_deadline && (
                     <View style={styles.metaItem}>
-                      <View style={[styles.metaIconWrap, { backgroundColor: '#FFF7ED' }]}>
-                        <Calendar size={16} color="#EA580C" />
+                      <View style={[styles.metaIconWrap, { backgroundColor: isApplicationDeadlinePassed(selectedInternship?.application_deadline) ? '#FEF2F2' : '#FFF7ED' }]}>
+                        <Calendar size={16} color={isApplicationDeadlinePassed(selectedInternship?.application_deadline) ? "#DC2626" : "#EA580C"} />
                       </View>
                       <View>
                         <Text style={styles.metaLabelText}>DEADLINE</Text>
-                        <Text style={styles.metaValText}>
+                        <Text style={[
+                          styles.metaValText,
+                          isApplicationDeadlinePassed(selectedInternship?.application_deadline) && { color: '#DC2626' }
+                        ]}>
                           {new Date(selectedInternship.application_deadline).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
                         </Text>
                       </View>
@@ -786,29 +804,41 @@ export const StudentInternshipScreen = () => {
                 >
                   <Text style={[styles.modalApplyBtnText, { color: '#FFFFFF' }]}>View Offer Letter</Text>
                 </TouchableOpacity>
-              ) : (
-                <TouchableOpacity 
-                  activeOpacity={0.7}
-                  disabled={selectedInternship?.status?.toLowerCase() === 'closed' || (selectedInternship?.applied_status && selectedInternship.applied_status !== "Not Applied")}
-                  onPress={() => {
-                    handleApplyInternship(selectedInternship);
-                    setShowDetailsModal(false);
-                  }}
-                  style={[
-                    styles.modalApplyBtn,
-                    selectedInternship?.status?.toLowerCase() === 'closed' && { backgroundColor: '#F1F5F9' },
-                    (selectedInternship?.applied_status && selectedInternship.applied_status !== "Not Applied") && { backgroundColor: '#EFF6FF' }
-                  ]}
-                >
-                  <Text style={[
-                    styles.modalApplyBtnText,
-                    selectedInternship?.status?.toLowerCase() === 'closed' && { color: '#94A3B8' },
-                    (selectedInternship?.applied_status && selectedInternship.applied_status !== "Not Applied") && { color: '#2563EB' }
-                  ]}>
-                    {selectedInternship?.applied_status && selectedInternship.applied_status !== "Not Applied" ? selectedInternship.applied_status : (selectedInternship?.status?.toLowerCase() === 'closed' ? 'Closed' : 'Apply Now')}
-                  </Text>
-                </TouchableOpacity>
-              )}
+              ) : (() => {
+                const modalStatusClosed = selectedInternship?.status?.toLowerCase() === 'closed';
+                const modalDeadlinePassed = isApplicationDeadlinePassed(selectedInternship?.application_deadline);
+                const modalHasApplied = Boolean(selectedInternship?.applied_status && selectedInternship.applied_status !== "Not Applied");
+                const modalUnavailable = modalStatusClosed || modalDeadlinePassed;
+                return (
+                  <TouchableOpacity 
+                    activeOpacity={0.7}
+                    disabled={modalUnavailable || modalHasApplied}
+                    onPress={() => {
+                      handleApplyInternship(selectedInternship);
+                      setShowDetailsModal(false);
+                    }}
+                    style={[
+                      styles.modalApplyBtn,
+                      modalUnavailable && !modalHasApplied && { backgroundColor: '#F1F5F9' },
+                      modalHasApplied && { backgroundColor: '#EFF6FF' }
+                    ]}
+                  >
+                    <Text style={[
+                      styles.modalApplyBtnText,
+                      modalUnavailable && !modalHasApplied && { color: '#94A3B8' },
+                      modalHasApplied && { color: '#2563EB' }
+                    ]}>
+                      {modalHasApplied
+                        ? selectedInternship.applied_status
+                        : modalStatusClosed
+                          ? 'Closed'
+                          : modalDeadlinePassed
+                            ? 'Deadline Passed'
+                            : 'Apply Now'}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })()}
             </View>
           </View>
         </SafeAreaView>

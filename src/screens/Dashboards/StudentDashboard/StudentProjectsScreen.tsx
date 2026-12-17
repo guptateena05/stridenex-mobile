@@ -17,6 +17,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { colors } from '@/theme/colors';
 import { typography } from '@/theme/typography';
 import { API_BASE_URL } from '@/config/env';
+import { isApplicationDeadlinePassed } from '@/utils/deadline';
 import { 
   Briefcase, 
   CheckCircle2, 
@@ -310,6 +311,16 @@ export const StudentProjectsScreen = () => {
       return;
     }
 
+    if (project?.status?.toLowerCase() === 'disabled' || project?.status?.toLowerCase() === 'disable') {
+      Alert.alert("Project Closed", "This project is currently disabled.");
+      return;
+    }
+
+    if (isApplicationDeadlinePassed(project?.application_deadline)) {
+      Alert.alert("Deadline Passed", "The application deadline for this project has passed.");
+      return;
+    }
+
     try {
       setApplying(project.name);
       const payload = {
@@ -419,7 +430,9 @@ export const StudentProjectsScreen = () => {
             </View>
           ) : (
             projects.map((project, index) => {
-              const isClosed = project.status?.toLowerCase() === 'disabled' || project.status?.toLowerCase() === 'disable';
+              const isStatusDisabled = project.status?.toLowerCase() === 'disabled' || project.status?.toLowerCase() === 'disable';
+              const isDeadlinePassed = isApplicationDeadlinePassed(project.application_deadline);
+              const isClosed = isStatusDisabled || isDeadlinePassed;
               const hasApplied = project.applied_status && project.applied_status !== "Not Applied";
               const isCurrentApplying = applying === project.name;
 
@@ -491,7 +504,9 @@ export const StudentProjectsScreen = () => {
                       <View style={styles.statusBadgesRow}>
                         {isClosed ? (
                           <View style={[styles.statusTag, styles.statusClosed]}>
-                            <Text style={styles.statusTagTextClosed}>Disabled</Text>
+                            <Text style={styles.statusTagTextClosed}>
+                              {isStatusDisabled ? 'Disabled' : 'Deadline Passed'}
+                            </Text>
                           </View>
                         ) : (
                           <View style={[styles.statusTag, styles.statusActive]}>
@@ -539,9 +554,9 @@ export const StudentProjectsScreen = () => {
                           <Clock size={10} color="#64748B" />
                           <Text style={styles.badgeText}>{project.duration} Days</Text>
                         </View>
-                        <View style={styles.infoBadge}>
-                          <Calendar size={10} color="#64748B" />
-                          <Text style={styles.badgeText}>
+                        <View style={[styles.infoBadge, isDeadlinePassed && { backgroundColor: '#FEF2F2', borderColor: '#FEE2E2' }]}>
+                          <Calendar size={10} color={isDeadlinePassed ? "#DC2626" : "#64748B"} />
+                          <Text style={[styles.badgeText, isDeadlinePassed && { color: '#DC2626', fontWeight: '700' }]}>
                             Deadline: {project.application_deadline ? project.application_deadline.split("-").reverse().join("/") : "Open"}
                           </Text>
                         </View>
@@ -609,12 +624,15 @@ export const StudentProjectsScreen = () => {
                   </View>
 
                   <View style={styles.metaItem}>
-                    <View style={[styles.metaIconWrap, { backgroundColor: '#FFFBEB' }]}>
-                      <Calendar size={16} color="#D97706" />
+                    <View style={[styles.metaIconWrap, { backgroundColor: isApplicationDeadlinePassed(selectedProject?.application_deadline) ? '#FEF2F2' : '#FFFBEB' }]}>
+                      <Calendar size={16} color={isApplicationDeadlinePassed(selectedProject?.application_deadline) ? "#DC2626" : "#D97706"} />
                     </View>
                     <View>
                       <Text style={styles.metaLabelText}>APPLICATION DEADLINE</Text>
-                      <Text style={styles.metaValText}>
+                      <Text style={[
+                        styles.metaValText,
+                        isApplicationDeadlinePassed(selectedProject?.application_deadline) && { color: '#DC2626' }
+                      ]}>
                         {selectedProject?.application_deadline ? selectedProject.application_deadline.split("-").reverse().join("/") : 'Open'}
                       </Text>
                     </View>
@@ -694,29 +712,41 @@ export const StudentProjectsScreen = () => {
                 >
                   <Text style={[styles.modalApplyBtnText, { color: '#FFFFFF' }]}>View Offer Letter</Text>
                 </TouchableOpacity>
-              ) : (
-                <TouchableOpacity 
-                  activeOpacity={0.7}
-                  disabled={selectedProject?.status?.toLowerCase() === 'disabled' || selectedProject?.status?.toLowerCase() === 'disable' || (selectedProject?.applied_status && selectedProject.applied_status !== "Not Applied")}
-                  onPress={() => {
-                    handleEnrollProject(selectedProject);
-                    setShowDetailsModal(false);
-                  }}
-                  style={[
-                    styles.modalApplyBtn,
-                    (selectedProject?.status?.toLowerCase() === 'disabled' || selectedProject?.status?.toLowerCase() === 'disable') && { backgroundColor: '#F1F5F9' },
-                    (selectedProject?.applied_status && selectedProject.applied_status !== "Not Applied") && { backgroundColor: '#EFF6FF' }
-                  ]}
-                >
-                  <Text style={[
-                    styles.modalApplyBtnText,
-                    (selectedProject?.status?.toLowerCase() === 'disabled' || selectedProject?.status?.toLowerCase() === 'disable') && { color: '#94A3B8' },
-                    (selectedProject?.applied_status && selectedProject.applied_status !== "Not Applied") && { color: '#2563EB' }
-                  ]}>
-                    {selectedProject?.applied_status && selectedProject.applied_status !== "Not Applied" ? String(selectedProject.applied_status) : (selectedProject?.status?.toLowerCase() === 'disabled' || selectedProject?.status?.toLowerCase() === 'disable' ? 'Disabled' : 'Apply Now')}
-                  </Text>
-                </TouchableOpacity>
-              )}
+              ) : (() => {
+                const modalStatusDisabled = selectedProject?.status?.toLowerCase() === 'disabled' || selectedProject?.status?.toLowerCase() === 'disable';
+                const modalDeadlinePassed = isApplicationDeadlinePassed(selectedProject?.application_deadline);
+                const modalHasApplied = Boolean(selectedProject?.applied_status && selectedProject.applied_status !== "Not Applied");
+                const modalUnavailable = modalStatusDisabled || modalDeadlinePassed;
+                return (
+                  <TouchableOpacity 
+                    activeOpacity={0.7}
+                    disabled={modalUnavailable || modalHasApplied}
+                    onPress={() => {
+                      handleEnrollProject(selectedProject);
+                      setShowDetailsModal(false);
+                    }}
+                    style={[
+                      styles.modalApplyBtn,
+                      modalUnavailable && !modalHasApplied && { backgroundColor: '#F1F5F9' },
+                      modalHasApplied && { backgroundColor: '#EFF6FF' }
+                    ]}
+                  >
+                    <Text style={[
+                      styles.modalApplyBtnText,
+                      modalUnavailable && !modalHasApplied && { color: '#94A3B8' },
+                      modalHasApplied && { color: '#2563EB' }
+                    ]}>
+                      {modalHasApplied
+                        ? String(selectedProject.applied_status)
+                        : modalStatusDisabled
+                          ? 'Disabled'
+                          : modalDeadlinePassed
+                            ? 'Deadline Passed'
+                            : 'Apply Now'}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })()}
             </View>
           </View>
         </SafeAreaView>

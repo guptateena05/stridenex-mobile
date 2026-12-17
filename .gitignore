@@ -84,3 +84,6 @@ android/keystore.properties
 .env
 .env.*
 !.env.example
+!.env.development
+!.env.production
+.app-env.override

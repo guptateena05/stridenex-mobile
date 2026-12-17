@@ -106,6 +106,7 @@ const WebLmsScreen: React.FC = () => {
         const effectiveImage = userImage || storedImage || '';
         const effectiveRole = role || storedRole || 'Student';
         const lowerRole = effectiveRole.toLowerCase();
+        const isStudentRole = lowerRole === 'student';
 
         let apiKey = '';
         let apiSecret = '';
@@ -137,7 +138,25 @@ const WebLmsScreen: React.FC = () => {
               localStorage.setItem("roles", ${JSON.stringify(JSON.stringify([effectiveRole]))});
               localStorage.setItem("isOnboarded", "1");
               localStorage.setItem("has_lms_access", "true");
-              localStorage.setItem("isInstructor", "true");
+              ${isStudentRole ? `
+                localStorage.setItem("isInstructor", "false");
+                localStorage.setItem("can_switch_view", "false");
+                localStorage.setItem("lms_active_view_mode", "learner");
+                localStorage.setItem("tier", "student");
+                localStorage.removeItem("member_type");
+                localStorage.removeItem("is_org_owner");
+                localStorage.removeItem("operational_profile");
+                localStorage.removeItem("lms_saved_instructor_roles");
+                document.cookie = "tier=student; path=/; max-age=86400";
+                document.cookie = "can_switch_view=false; path=/; max-age=86400";
+                document.cookie = "lms_active_view_mode=learner; path=/; max-age=86400";
+                document.cookie = "isInstructor=false; path=/; max-age=86400";
+              ` : `
+                localStorage.setItem("isInstructor", "true");
+                if (localStorage.getItem("tier") === "student") {
+                  localStorage.removeItem("tier");
+                }
+              `}
               document.cookie = "user_role=" + encodeURIComponent(${JSON.stringify(lowerRole)}) + "; path=/";
               document.cookie = "has_lms_access=true; path=/";
             } catch (e) {}

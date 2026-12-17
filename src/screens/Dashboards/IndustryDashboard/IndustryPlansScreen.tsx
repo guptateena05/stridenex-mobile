@@ -39,7 +39,7 @@ import { useAuth } from '@/context/AuthContext';
 import { 
   getBillingPackagesByType, 
   getUserSubscriptionDashboard,
-  getBillingUrl
+  resolveBillingOrigin
 } from '@/api/student.services';
 import { API_DOMAIN, API_HOST, BILLING_URL } from '@/config/env';
 
@@ -88,19 +88,7 @@ async function handleSelectPlan(
   setRedirectingPlan(plan.package_name);
   try {
     const fromSite = API_HOST;
-    let billingOrigin = BILLING_URL;
-    try {
-      const billingUrl = await getBillingUrl(fromSite);
-      if (billingUrl) {
-        const fullUrl = billingUrl.startsWith("http") ? billingUrl : `https://${billingUrl}`;
-        const parsed = new URL(fullUrl);
-        if (parsed.origin && parsed.origin !== "null") {
-          billingOrigin = parsed.origin;
-        }
-      }
-    } catch (e) {
-      console.warn("Failed to get billing URL from server, falling back to default:", e);
-    }
+    const billingOrigin = await resolveBillingOrigin(fromSite, BILLING_URL);
 
     const isInclusive = plan.is_tax_inclusive === 1 || plan.is_tax_inclusive === true;
 
