@@ -326,6 +326,28 @@ export const getCommunityDetail = async (data: { community: string }) => {
   }
 };
 
+export const deleteCommunity = async (communityId: string) => {
+  try {
+    const response = await api.post(
+      "method/stridenex_app.stridenex_app.doctype.community.community.delete_community",
+      { community: communityId }
+    );
+    const payload =
+      response?.data?.message && typeof response.data.message === "object"
+        ? response.data.message
+        : response?.data;
+    if (payload?.success === false) {
+      throw new Error(
+        typeof payload?.message === "string" ? payload.message : "Failed to delete community"
+      );
+    }
+    return payload;
+  } catch (error) {
+    console.error("Error deleting community:", error);
+    throw error;
+  }
+};
+
 export const buildProfileImageUrl = (url?: string | null): string | null => {
   if (!url) return null;
   if (url.startsWith("http")) return url;

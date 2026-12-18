@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Users, MessageSquare, Heart, Search, ArrowLeft, Folder, Tag, Plus, Send, X, ChevronRight, Check, Clock, Trash2, ShieldCheck } from 'lucide-react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getCommunities, joinCommunity, leaveCommunity, getPosts, getPostDetail, postComment, createPost, createCategory, createTag, getCommunityDetail, api, toggleCommentLike, updateCommunityMemberStatus, removeCommunityMember } from '@/api/api.services';
+import { getCommunities, joinCommunity, leaveCommunity, getPosts, getPostDetail, postComment, createPost, createCategory, createTag, getCommunityDetail, deleteCommunity, api, toggleCommentLike, updateCommunityMemberStatus, removeCommunityMember } from '@/api/api.services';
 import { extractCommunityDetailsPayload, extractPostDetailsPayload, extractCommunityErrorMessage } from '@/utils/communityHelpers';
 
 const formatChannelNameStr = (name: string): string => {
@@ -230,6 +230,8 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
 
   const [removeConfirmData, setRemoveConfirmData] = useState<{ visible: boolean, memberName: string }>({ visible: false, memberName: '' });
   const [removeResultData, setRemoveResultData] = useState<{ visible: boolean, message: string, isError: boolean }>({ visible: false, message: '', isError: false });
+  const [communityToDelete, setCommunityToDelete] = useState<any | null>(null);
+  const [isDeletingCommunity, setIsDeletingCommunity] = useState(false);
 
   const userEmailLower = userEmail.trim().toLowerCase();
   const userPrefix = userEmailLower.includes("@") ? userEmailLower.split("@")[0] : userEmailLower;
@@ -241,6 +243,93 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
       userEmailLower === commOwner ||
       (userPrefix && commOwnerPrefix && userPrefix === commOwnerPrefix)
     )
+  );
+
+  // Case-insensitive match against community_owner or owner for Delete Community visibility
+  const isStrictCommunityOwner = useCallback((c: any) => {
+    if (!userEmailLower || !c) return false;
+    const cOwner = String(c.community_owner || "").trim().toLowerCase();
+    const docOwner = String(c.owner || "").trim().toLowerCase();
+    return (
+      (Boolean(cOwner) && cOwner === userEmailLower) ||
+      (Boolean(docOwner) && docOwner === userEmailLower)
+    );
+  }, [userEmailLower]);
+
+  const isStrictChannelOwner = isStrictCommunityOwner(selectedChannel);
+
+  const handleConfirmDeleteCommunity = async () => {
+    if (!communityToDelete || isDeletingCommunity) return;
+    const targetId = communityToDelete.id || communityToDelete.name;
+    if (!targetId) return;
+
+    try {
+      setIsDeletingCommunity(true);
+      const res = await deleteCommunity(targetId);
+      setCommunityToDelete(null);
+      setJoinedChannels(prev => prev.filter(id => id !== targetId));
+      if (selectedChannel && (selectedChannel.id === targetId || selectedChannel.name === targetId)) {
+        setSelectedPost(null);
+        setSelectedCategory(null);
+        setSelectedChannel(null);
+      }
+      await loadCommunities(false);
+      Alert.alert(
+        "Success",
+        typeof res?.message === "string" ? res.message : "Community deleted successfully"
+      );
+    } catch (err: any) {
+      const errMsg = extractCommunityErrorMessage(err, "Failed to delete community");
+      Alert.alert("Error", errMsg);
+    } finally {
+      setIsDeletingCommunity(false);
+    }
+  };
+
+  const renderDeleteCommunityModal = () => (
+    <Modal
+      visible={Boolean(communityToDelete)}
+      transparent
+      animationType="fade"
+      onRequestClose={() => !isDeletingCommunity && setCommunityToDelete(null)}
+    >
+      <View style={styles.modalBg}>
+        <View style={[styles.modalContent, { padding: 24, alignItems: 'center' }]}>
+          <View style={styles.deleteIconCircle}>
+            <Trash2 size={24} color="#DC2626" />
+          </View>
+          <Text style={styles.deleteModalTitle}>Delete Community?</Text>
+          {Boolean(communityToDelete?.prettyName || communityToDelete?.community_name || communityToDelete?.name) && (
+            <Text style={styles.deleteModalCommName} numberOfLines={2}>
+              "{communityToDelete?.prettyName || communityToDelete?.community_name || communityToDelete?.name}"
+            </Text>
+          )}
+          <Text style={styles.deleteModalDesc}>
+            All posts, comments, and members in this community will be permanently removed. This action cannot be undone.
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 12, width: '100%' }}>
+            <TouchableOpacity
+              style={[styles.deleteCancelBtn, isDeletingCommunity && { opacity: 0.6 }]}
+              onPress={() => setCommunityToDelete(null)}
+              disabled={isDeletingCommunity}
+            >
+              <Text style={styles.deleteCancelTxt}>Cancel</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.deleteConfirmBtn, isDeletingCommunity && { opacity: 0.7 }]}
+              onPress={handleConfirmDeleteCommunity}
+              disabled={isDeletingCommunity}
+            >
+              {isDeletingCommunity ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Text style={styles.deleteConfirmTxt}>Delete</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
   );
 
   const isMyComm = useCallback((c: any) => {
@@ -760,7 +849,18 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
             <Text style={styles.headerBackText}>Back</Text>
           </TouchableOpacity>
           <Text style={styles.headerTitle} numberOfLines={1}>{selectedChannel.prettyName}</Text>
-          {/* Leave button removed for admin roles */}
+          {isStrictChannelOwner ? (
+            <TouchableOpacity
+              style={styles.headerDeleteBtn}
+              onPress={() => setCommunityToDelete(selectedChannel)}
+              accessibilityLabel="Delete Community"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Trash2 size={16} color="#DC2626" />
+            </TouchableOpacity>
+          ) : (
+            <View style={{ width: 32 }} />
+          )}
         </View>
 
         <View style={styles.tabsWrapper}>
@@ -1053,6 +1153,8 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
           </View>
         </Modal>
 
+        {renderDeleteCommunityModal()}
+
       </View>
     );
   }
@@ -1102,6 +1204,19 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
                           <ShieldCheck size={11} color="#B45309" />
                           <Text style={styles.ownerBadgeTxt}>Owner</Text>
                         </View>
+                      )}
+                      {isStrictCommunityOwner(community) && (
+                        <TouchableOpacity
+                          style={styles.cardDeleteBtn}
+                          onPress={(e) => {
+                            e.stopPropagation?.();
+                            setCommunityToDelete(community);
+                          }}
+                          accessibilityLabel="Delete Community"
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                          <Trash2 size={15} color="#DC2626" />
+                        </TouchableOpacity>
                       )}
                     </View>
                     <Text style={styles.communityDesc} numberOfLines={2}>{community.description || "A community space to collaborate."}</Text>
@@ -1195,6 +1310,8 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
           </View>
         </View>
       </Modal>
+
+      {renderDeleteCommunityModal()}
 
     </View>
   );
@@ -1365,4 +1482,14 @@ const styles = StyleSheet.create({
   },
   ownerBadge: { flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: '#FEF3C7', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6, borderWidth: 1, borderColor: '#FDE68A' },
   ownerBadgeTxt: { fontSize: 11, fontWeight: '700', color: '#B45309' },
+  cardDeleteBtn: { width: 28, height: 28, borderRadius: 8, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA', alignItems: 'center', justifyContent: 'center' },
+  headerDeleteBtn: { width: 32, height: 32, borderRadius: 8, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA', alignItems: 'center', justifyContent: 'center' },
+  deleteIconCircle: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#FEF2F2', justifyContent: 'center', alignItems: 'center', marginBottom: 14 },
+  deleteModalTitle: { fontSize: 18, fontWeight: '700', color: '#0F172A', marginBottom: 6, textAlign: 'center' },
+  deleteModalCommName: { fontSize: 14, fontWeight: '700', color: '#1E293B', textAlign: 'center', marginBottom: 8 },
+  deleteModalDesc: { fontSize: 14, color: '#64748B', textAlign: 'center', lineHeight: 20, marginBottom: 22 },
+  deleteCancelBtn: { flex: 1, paddingVertical: 12, borderRadius: 12, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
+  deleteCancelTxt: { fontSize: 14, fontWeight: '600', color: '#475569' },
+  deleteConfirmBtn: { flex: 1, paddingVertical: 12, borderRadius: 12, backgroundColor: '#DC2626', alignItems: 'center', justifyContent: 'center' },
+  deleteConfirmTxt: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
 });
