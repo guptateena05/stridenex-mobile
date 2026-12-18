@@ -392,7 +392,7 @@ export const getPlacementCounts = async (college: string, name?: string) => {
 };
 
 export const getEligibleStudents = async (
-  params: string | { branch?: string; cgpa?: number | string; backlog?: number | string; drive?: string; college?: string; academic_year?: string }
+  params: string | { branch?: string; cgpa?: number | string; backlog?: number | string; drive?: string; college?: string; academic_year?: string; page?: number; page_size?: number }
 ) => {
   try {
     let queryParams: any = {};
@@ -405,6 +405,8 @@ export const getEligibleStudents = async (
       if (params.drive) queryParams.drive = params.drive;
       if (params.college) queryParams.college = params.college;
       if (params.academic_year) queryParams.academic_year = params.academic_year;
+      if (params.page !== undefined) queryParams.page = params.page;
+      if (params.page_size !== undefined) queryParams.page_size = params.page_size;
     }
     const response = await api.get(
       'method/stridenex_app.stridenex_app.doctype.campus_drive_application.campus_drive_application.get_eligible_students',
@@ -423,6 +425,8 @@ export const getNonEligibleStudents = async (params: {
   backlog?: number | string;
   college?: string;
   academic_year?: string;
+  page?: number;
+  page_size?: number;
 }) => {
   try {
     const queryParams: any = {};
@@ -431,6 +435,8 @@ export const getNonEligibleStudents = async (params: {
     if (params.backlog !== undefined && params.backlog !== "") queryParams.backlog = params.backlog;
     if (params.college) queryParams.college = params.college;
     if (params.academic_year) queryParams.academic_year = params.academic_year;
+    if (params.page !== undefined) queryParams.page = params.page;
+    if (params.page_size !== undefined) queryParams.page_size = params.page_size;
 
     const response = await api.get(
       'method/stridenex_app.stridenex_app.doctype.campus_drive_application.campus_drive_application.get_not_eligible_students',

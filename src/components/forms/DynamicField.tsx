@@ -107,22 +107,25 @@ export default function DynamicField({ field, value, onChange, onCreateCustomVal
       let responseData;
 
       if (currentField.apiEndpoint.includes('master.get_master_data')) {
+        const requestedPageSize = Number(currentField.apiParams?.page_size) || 100;
         const body = {
           ...(currentField.apiParams || {}),
           search: searchTxt,
-          page: pageNum
+          page: pageNum,
+          page_size: requestedPageSize,
         };
         const doctype = currentField.apiParams?.doctype || '';
         const separator = currentField.apiEndpoint.includes('?') ? '&' : '?';
-        const url = `${currentField.apiEndpoint}${separator}page=${pageNum}&search=${encodeURIComponent(searchTxt)}&doctype=${doctype}`;
+        const url = `${currentField.apiEndpoint}${separator}page=${pageNum}&page_size=${requestedPageSize}&search=${encodeURIComponent(searchTxt)}&doctype=${doctype}`;
         response = await api.post(url, body);
         responseData = response.data;
       } else {
+        const requestedPageSize = Number(currentField.apiParams?.page_size) || 50;
         response = await api.get(currentField.apiEndpoint, {
           params: {
             ...(currentField.apiParams || {}),
             page: pageNum,
-            page_size: 20,
+            page_size: requestedPageSize,
             search: searchTxt
           }
         });
@@ -180,8 +183,8 @@ export default function DynamicField({ field, value, onChange, onCreateCustomVal
         mappedOptions = currentField.mapOptions(responseData || data);
       } else if (data.length > 0) {
         mappedOptions = data.map((item: any) => {
-          const val = item.name || item.value || item.specialization || item.skill || item.designation || item.round || item.domain || item.sub_domain || (typeof item === 'string' ? item : '');
-          const lbl = item.label || item.name || item.specialization || item.skill || item.designation || item.round || item.domain || item.sub_domain || item.district_name || (typeof item === 'string' ? item : '');
+          const val = item.name || item.department_name || item.branch_name || item.value || item.specialization || item.skill || item.designation || item.round || item.domain || item.sub_domain || (typeof item === 'string' ? item : '');
+          const lbl = item.label || item.department_name || item.branch_name || item.name || item.specialization || item.skill || item.designation || item.round || item.domain || item.sub_domain || item.district_name || (typeof item === 'string' ? item : '');
           return {
             value: val,
             label: lbl
@@ -195,7 +198,8 @@ export default function DynamicField({ field, value, onChange, onCreateCustomVal
         setFetchError('No options available');
       }
 
-      setHasNext(nextFlag || data.length === 20);
+      const activePageSize = Number(currentField.apiParams?.page_size) || (currentField.apiEndpoint.includes('master.get_master_data') ? 100 : 50);
+      setHasNext(nextFlag || data.length >= activePageSize);
       setHasPrev(prevFlag || pageNum > 1);
       setTotalPages(totalPgs);
       setPage(pageNum);

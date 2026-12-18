@@ -129,21 +129,110 @@ export const CollegePlacementScreen = ({ route }: any) => {
   const [eligibilityActiveFilter, setEligibilityActiveFilter] = useState<'eligible' | 'ineligible'>('eligible');
   const [statsSectionActiveFilter, setStatsSectionActiveFilter] = useState<'funnel' | 'salary' | 'partners' | 'branches'>('funnel');
   const [isBranchSelectorOpen, setIsBranchSelectorOpen] = useState(false);
-  const [availableBranches, setAvailableBranches] = useState<string[]>(["CS", "CSE", "ECE", "IT", "ME", "MBA", "Civil", "EE"]);
+  const [availableBranches, setAvailableBranches] = useState<string[]>([]);
+
+  const checkStudentEligibility = useCallback((
+    student: any,
+    criteria: {
+      branches?: string[];
+      minCgpa?: number | string;
+      backlogs?: number | string;
+      academicYear?: string;
+    },
+  ): { eligible: boolean; reason?: string } => {
+    if (!student || typeof student !== 'object') {
+      return { eligible: false, reason: 'Invalid student record' };
+    }
+    if (
+      student.is_eligible === 0 ||
+      student.is_eligible === false ||
+      student.eligible === false
+    ) {
+      return { eligible: false, reason: student.reason || 'Criteria mismatch' };
+    }
+    const explicitStatus = String(
+      student.eligibility_status || student.eligibility || '',
+    )
+      .trim()
+      .toLowerCase();
+    if (explicitStatus === 'not eligible' || explicitStatus === 'ineligible') {
+      return { eligible: false, reason: student.reason || 'Criteria mismatch' };
+    }
+
+    const minCgpa =
+      criteria.minCgpa !== undefined && criteria.minCgpa !== ''
+        ? Number(criteria.minCgpa)
+        : NaN;
+    if (Number.isFinite(minCgpa) && minCgpa > 0) {
+      const rawCgpa = student.cgpa ?? student.percentage ?? student.aggregate;
+      const stdCgpa =
+        rawCgpa !== undefined && rawCgpa !== null && rawCgpa !== ''
+          ? Number(rawCgpa)
+          : NaN;
+      if (!Number.isFinite(stdCgpa) || stdCgpa < minCgpa) {
+        return { eligible: false, reason: `CGPA below ${minCgpa}` };
+      }
+    }
+
+    const maxBacklogs =
+      criteria.backlogs !== undefined && criteria.backlogs !== ''
+        ? Number(criteria.backlogs)
+        : NaN;
+    if (Number.isFinite(maxBacklogs) && maxBacklogs >= 0) {
+      const rawBacklogs = student.backlog ?? student.backlogs ?? 0;
+      const stdBacklogs = Number(rawBacklogs);
+      if (Number.isFinite(stdBacklogs) && stdBacklogs > maxBacklogs) {
+        return { eligible: false, reason: `Backlogs exceed ${maxBacklogs}` };
+      }
+    }
+
+    const allowedBranches = (criteria.branches || [])
+      .map(b => String(b).trim().toLowerCase())
+      .filter(Boolean);
+    if (allowedBranches.length > 0) {
+      const stdBranch = String(
+        student.branch ||
+          student.branch_name ||
+          student.department ||
+          student.course ||
+          '',
+      )
+        .trim()
+        .toLowerCase();
+      if (!stdBranch || !allowedBranches.includes(stdBranch)) {
+        return { eligible: false, reason: 'Branch not eligible' };
+      }
+    }
+
+    if (criteria.academicYear && criteria.academicYear !== 'All') {
+      const stdYear = String(
+        student.current_year || student.academic_year || '',
+      )
+        .trim()
+        .toLowerCase();
+      if (stdYear && stdYear !== criteria.academicYear.trim().toLowerCase()) {
+        return { eligible: false, reason: 'Academic year mismatch' };
+      }
+    }
+
+    return { eligible: true };
+  }, []);
 
   // Fetch branches dynamically
   useEffect(() => {
     if (!isCurrentFocused) return;
     const fetchBranches = async () => {
       try {
-        const res = await getMasterData("College Department");
+        const res = await getMasterData("College Department", {
+          page_size: 200,
+          fields: ["name", "department_name"],
+        });
         const raw = res?.data ?? res?.message?.data ?? res?.message ?? res;
         const arr = Array.isArray(raw) ? raw : (Array.isArray(raw?.data) ? raw.data : []);
-        if (arr.length > 0) {
-          const names = arr.map((item: any) => item.branch_name || item.branch || item.name || String(item)).filter(Boolean);
-          const uniqueBranches = Array.from(new Set([...names, "CS", "CSE", "ECE", "IT", "ME", "MBA", "Civil", "EE"]));
-          setAvailableBranches(uniqueBranches);
-        }
+        const names = arr
+          .map((item: any) => item.name || item.department_name || item.branch_name || item.branch || String(item))
+          .filter(Boolean);
+        setAvailableBranches(Array.from(new Set(names)));
       } catch (err) {
         console.error("Failed to fetch branches from master:", err);
       }
@@ -241,8 +330,9 @@ export const CollegePlacementScreen = ({ route }: any) => {
       {
         fieldname: 'branches',
         label: 'Eligible Branches',
-        fieldtype: 'Select',
-        options: availableBranches,
+        fieldtype: 'Link',
+        apiEndpoint: 'method/stridenex_app.api_stridenex_app.college.master.get_master_data',
+        apiParams: { doctype: 'College Department', page_size: 100 },
         multiSelect: true,
         required: true
       },
@@ -257,7 +347,7 @@ export const CollegePlacementScreen = ({ route }: any) => {
         allowCustom: true
       }
     ];
-  }, [availableBranches, driveFormValues.drive_date]);
+  }, [driveFormValues.drive_date]);
 
   const handleCreateCustomValue = async (fieldName: string, value: string) => {
     try {
@@ -297,7 +387,7 @@ export const CollegePlacementScreen = ({ route }: any) => {
 
     const branchesList = dbDrive.branches || dbDrive.branch || [];
     const branches = Array.isArray(branchesList)
-      ? branchesList.map((b: any) => b.branch_name || b.branch || (typeof b === 'string' ? b : "")).filter(Boolean)
+      ? branchesList.map((b: any) => b.branch_name || b.branch || b.department || (typeof b === 'string' ? b : "")).filter(Boolean)
       : [];
 
     const skillsList = dbDrive.required_skill || dbDrive.required_skills || [];
@@ -396,62 +486,104 @@ export const CollegePlacementScreen = ({ route }: any) => {
           cgpa: eligibilityCgpa,
           backlog: eligibilityBacklog,
           college: collegeName,
-          academic_year: academicYearParam
+          academic_year: academicYearParam,
+          page: 1,
+          page_size: 200
         }),
         getNonEligibleStudents({
           branch: branchStr,
           cgpa: eligibilityCgpa,
           backlog: eligibilityBacklog,
           college: collegeName,
-          academic_year: academicYearParam
+          academic_year: academicYearParam,
+          page: 1,
+          page_size: 200
         })
       ]);
 
+      const getStudentKey = (s: any) =>
+        String(s?.student_id || s?.email_id || s?.email || s?.user_email || s?.name || '');
+
+      let rawEligibleArr: any[] = [];
       if (eligibleRes.status === "fulfilled") {
         const raw = eligibleRes.value?.message ?? eligibleRes.value?.data ?? eligibleRes.value;
-        let arr: any[] = [];
         if (raw) {
           if (Array.isArray(raw)) {
-            arr = raw;
+            rawEligibleArr = raw;
           } else if (Array.isArray(raw.data)) {
-            arr = raw.data;
+            rawEligibleArr = raw.data;
           } else if (raw.eligible) {
             if (Array.isArray(raw.eligible.data)) {
-              arr = raw.eligible.data;
+              rawEligibleArr = raw.eligible.data;
             } else if (Array.isArray(raw.eligible)) {
-              arr = raw.eligible;
+              rawEligibleArr = raw.eligible;
             }
           } else if (Array.isArray(raw.students)) {
-            arr = raw.students;
+            rawEligibleArr = raw.students;
           }
         }
-        setTabEligibleStudents(arr);
       }
 
+      let rawNonEligibleArr: any[] = [];
       if (nonEligibleRes.status === "fulfilled") {
         const raw = nonEligibleRes.value?.message ?? nonEligibleRes.value?.data ?? nonEligibleRes.value;
-        let arr: any[] = [];
         if (raw) {
           if (Array.isArray(raw)) {
-            arr = raw;
+            rawNonEligibleArr = raw;
           } else if (Array.isArray(raw.data)) {
-            arr = raw.data;
+            rawNonEligibleArr = raw.data;
           } else if (Array.isArray(raw.message)) {
-            arr = raw.message;
+            rawNonEligibleArr = raw.message;
           } else if (raw.message && Array.isArray(raw.message.data)) {
-            arr = raw.message.data;
+            rawNonEligibleArr = raw.message.data;
           } else if (raw.not_eligible) {
             if (Array.isArray(raw.not_eligible.data)) {
-              arr = raw.not_eligible.data;
+              rawNonEligibleArr = raw.not_eligible.data;
             } else if (Array.isArray(raw.not_eligible)) {
-              arr = raw.not_eligible;
+              rawNonEligibleArr = raw.not_eligible;
             }
           } else if (Array.isArray(raw.students)) {
-            arr = raw.students;
+            rawNonEligibleArr = raw.students;
           }
         }
-        setTabNonEligibleStudents(arr);
       }
+
+      const verifiedEligible: any[] = [];
+      const extraNonEligible: any[] = [];
+      const criteria = {
+        branches: eligibilityBranches,
+        minCgpa: eligibilityCgpa,
+        backlogs: eligibilityBacklog,
+        academicYear: academicYearParam,
+      };
+      const seenEligible = new Set<string>();
+      for (const std of rawEligibleArr) {
+        const key = getStudentKey(std);
+        if (key && seenEligible.has(key)) continue;
+        if (key) seenEligible.add(key);
+
+        const check = checkStudentEligibility(std, criteria);
+        if (check.eligible) {
+          verifiedEligible.push(std);
+        } else {
+          extraNonEligible.push({
+            ...std,
+            reason: std.reason || check.reason || 'Criteria mismatch',
+          });
+        }
+      }
+
+      const combinedNonEligible: any[] = [];
+      const seenNonEligible = new Set<string>();
+      for (const std of [...rawNonEligibleArr, ...extraNonEligible]) {
+        const key = getStudentKey(std);
+        if (key && seenNonEligible.has(key)) continue;
+        if (key) seenNonEligible.add(key);
+        combinedNonEligible.push(std);
+      }
+
+      setTabEligibleStudents(verifiedEligible);
+      setTabNonEligibleStudents(combinedNonEligible);
     } catch (err) {
       console.error("Error loading eligibility tab:", err);
     } finally {
@@ -656,7 +788,9 @@ export const CollegePlacementScreen = ({ route }: any) => {
           cgpa: cgpaParam,
           backlog: backlogParam,
           drive: drive.name,
-          college: collegeName
+          college: collegeName,
+          page: 1,
+          page_size: 200
         })
       ]);
 
@@ -692,7 +826,18 @@ export const CollegePlacementScreen = ({ route }: any) => {
             studentsArr = raw.students;
           }
         }
-        setDriveEligibleStudents(studentsArr);
+        const seenIds = new Set<string>();
+        const filteredDriveEligible = studentsArr.filter((std: any) => {
+          const key = String(std?.student_id || std?.email_id || std?.email || std?.name || '');
+          if (key && seenIds.has(key)) return false;
+          if (key) seenIds.add(key);
+          return checkStudentEligibility(std, {
+            branches: drive.criteria?.branches,
+            minCgpa: drive.criteria?.minCgpa,
+            backlogs: drive.criteria?.backlogs,
+          }).eligible;
+        });
+        setDriveEligibleStudents(filteredDriveEligible);
       }
     } catch (err) {
       console.error("Error listing candidates on drive manage:", err);
@@ -889,7 +1034,16 @@ export const CollegePlacementScreen = ({ route }: any) => {
         }
       }
       
-      const branchesArray = (formData.branches || []).map((branch: string) => ({ branch_name: branch }));
+      const selectedBranches = Array.isArray(formData.branches)
+        ? formData.branches.map((b: string) => String(b).trim()).filter(Boolean)
+        : [];
+      if (selectedBranches.length === 0) {
+        Alert.alert("Validation", "Please select at least one valid branch.");
+        setIsSubmittingDrive(false);
+        return;
+      }
+
+      const branchesArray = selectedBranches.map((branch: string) => ({ branch_name: branch }));
       const skillsArray = (formData.required_skill || []).map((s: string) => ({ skill: s }));
 
       const payload: any = {
@@ -1341,7 +1495,7 @@ export const CollegePlacementScreen = ({ route }: any) => {
                         <View style={{ flex: 1 }}>
                           <Text style={{ fontSize: 12, fontWeight: '800', color: '#1E293B' }} numberOfLines={1}>{stdName}</Text>
                           <Text style={{ fontSize: 10, color: '#64748B', fontWeight: '500', marginTop: 1 }}>
-                            {item.branch || item.course || "CS"} • CGPA: {item.cgpa !== undefined && item.cgpa !== null ? item.cgpa : "—"} • Backlogs: {item.backlog !== undefined && item.backlog !== null ? item.backlog : (item.backlogs !== undefined ? item.backlogs : 0)}
+                            {item.branch || item.branch_name || item.department || item.course || "—"} • CGPA: {item.cgpa !== undefined && item.cgpa !== null ? item.cgpa : "—"} • Backlogs: {item.backlog !== undefined && item.backlog !== null ? item.backlog : (item.backlogs !== undefined ? item.backlogs : 0)}
                           </Text>
                         </View>
                       </View>
@@ -2098,7 +2252,7 @@ export const CollegePlacementScreen = ({ route }: any) => {
                                           <View style={{ flex: 1 }}>
                                             <Text style={styles.studentName} numberOfLines={1}>{stdName}</Text>
                                             <Text style={styles.studentSubtitle}>
-                                              {std.branch || std.course || "CS"} • Yr: {std.current_year || std.academic_year || "—"} • CGPA: {std.cgpa !== undefined && std.cgpa !== null ? std.cgpa : "—"} • Backlogs: {std.backlogs ?? std.backlog ?? 0}
+                                              {std.branch || std.branch_name || std.department || std.course || "—"} • Yr: {std.current_year || std.academic_year || "—"} • CGPA: {std.cgpa !== undefined && std.cgpa !== null ? std.cgpa : "—"} • Backlogs: {std.backlogs ?? std.backlog ?? 0}
                                             </Text>
                                           </View>
                                         </View>
@@ -2145,7 +2299,7 @@ export const CollegePlacementScreen = ({ route }: any) => {
                                           <View style={{ flex: 1 }}>
                                             <Text style={styles.studentName} numberOfLines={1}>{stdName}</Text>
                                             <Text style={styles.studentSubtitle}>
-                                              {std.branch || std.course || "CS"} • Yr: {std.current_year || std.academic_year || "—"} • CGPA: {std.cgpa !== undefined && std.cgpa !== null ? std.cgpa : "—"} • Backlogs: {std.backlogs ?? std.backlog ?? 0}
+                                              {std.branch || std.branch_name || std.department || std.course || "—"} • Yr: {std.current_year || std.academic_year || "—"} • CGPA: {std.cgpa !== undefined && std.cgpa !== null ? std.cgpa : "—"} • Backlogs: {std.backlogs ?? std.backlog ?? 0}
                                             </Text>
                                           </View>
                                         </View>
