@@ -390,6 +390,7 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
               { kind: 'route', name: 'Community' },
               { kind: 'tab', name: 'Notice Board', icon: BookOpen },
               { kind: 'lmsStudio', name: 'LMS Studio', icon: BookOpen },
+              { kind: 'route', name: 'Settings' },
               { kind: 'route', name: 'Plans' },
             ],
             Mentor: [

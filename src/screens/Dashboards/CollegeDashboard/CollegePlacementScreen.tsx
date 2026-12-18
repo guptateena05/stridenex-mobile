@@ -474,7 +474,7 @@ export const CollegePlacementScreen = ({ route }: any) => {
         minCgpa,
         backlogs: maxBacklogs,
         branches,
-        passingYear: dbDrive.passing_year || 2026
+        passingYear: dbDrive.passing_year || new Date().getFullYear()
       },
       required_skills,
       stats,
@@ -2591,7 +2591,7 @@ export const CollegePlacementScreen = ({ route }: any) => {
                       <Card style={styles.sectionCard}>
                         <View style={styles.sectionHeader}>
                           <BarChart color="#64748B" size={18} />
-                          <Text style={styles.sectionTitle}>Placement Funnel 2026</Text>
+                          <Text style={styles.sectionTitle}>Placement Funnel {new Date().getFullYear()}</Text>
                         </View>
                         <View style={styles.listContainer}>
                           {displayFunnelData.map((stage, idx) => (
@@ -2618,7 +2618,7 @@ export const CollegePlacementScreen = ({ route }: any) => {
                         </View>
                         
                         <View style={styles.ctcHighlightCard}>
-                          <Text style={styles.ctcLabel}>AVERAGE CTC 2026</Text>
+                          <Text style={styles.ctcLabel}>AVERAGE CTC {new Date().getFullYear()}</Text>
                           <Text style={styles.ctcValue}>
                             {placementStats?.average_ctc !== undefined ? `₹${Number(placementStats.average_ctc).toFixed(1)} LPA` : (placementStats?.average_package || "₹8.4 LPA")}
                           </Text>

@@ -9,6 +9,7 @@ import { CollegeNoticeBoardScreen } from '@/screens/Dashboards/CollegeDashboard/
 import { CollegeReportsScreen } from '@/screens/Dashboards/CollegeDashboard/CollegeReportsScreen';
 import { CollegePlansScreen } from '@/screens/Dashboards/CollegeDashboard/CollegePlansScreen';
 import { CollegeCommunityScreen } from '@/screens/Dashboards/CollegeDashboard/CollegeCommunityScreen';
+import { CollegeSettingsScreen } from '@/screens/Dashboards/CollegeDashboard/CollegeSettingsScreen';
 import { CustomDrawerContent } from '@/components/dashboard/CustomDrawerContent';
 import { colors } from '@/theme/colors';
 import {
@@ -23,6 +24,7 @@ import {
   FileText,
   CheckSquare,
   Briefcase,
+  Settings,
   HelpCircle
 } from 'lucide-react-native';
 import { SupportScreen } from '@/screens/Dashboards/Shared/SupportScreen';
@@ -165,6 +167,11 @@ export const CollegeDrawerNavigator = () => {
         component={CollegeReportsScreen}
         options={{ drawerIcon: ({ color, size }) => <BarChart color={color} size={size} /> }}
       /> */}
+      <Drawer.Screen
+        name="Settings"
+        component={CollegeSettingsScreen}
+        options={{ drawerIcon: ({ color, size }) => <Settings color={color} size={size} /> }}
+      />
       <Drawer.Screen
         name="Plans"
         component={CollegePlansScreen}

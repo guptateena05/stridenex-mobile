@@ -3,9 +3,9 @@ import { View, Text, StyleSheet, ActivityIndicator, RefreshControl, Platform, Sc
 import { colors } from '@/theme/colors';
 import { typography } from '@/theme/typography';
 import Animated, { FadeInUp } from 'react-native-reanimated';
-import { AlertTriangle, Target, Users, TrendingUp, GraduationCap, Bell, ChevronLeft, ChevronRight } from 'lucide-react-native';
+import { AlertTriangle, Target, Users, TrendingUp, TrendingDown, GraduationCap, Bell, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
-import { getCollegeDetails, getLowEmployabilityStudents } from '@/api/college.services';
+import { getCollegeDetails, getLowEmployabilityStudents, getCollegeEmployabilitySummary } from '@/api/college.services';
 
 const LIMIT = 20;
 
@@ -15,6 +15,7 @@ export const CollegeInterventionsScreen = () => {
   const [collegeName, setCollegeName] = useState<string>('');
   const [studentsList, setStudentsList] = useState<any[]>([]);
   const [totalCritical, setTotalCritical] = useState<number>(0);
+  const [summaryData, setSummaryData] = useState<any>(null);
   
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -44,16 +45,32 @@ export const CollegeInterventionsScreen = () => {
       }
 
       const offset = (targetPage - 1) * LIMIT;
-      const studentsRes = await getLowEmployabilityStudents(cName, LIMIT, offset);
-      const raw = studentsRes?.data ?? studentsRes?.message?.data ?? studentsRes?.message ?? studentsRes;
-      
-      if (raw && typeof raw === 'object') {
-        const list = Array.isArray(raw.students) ? raw.students : [];
-        setStudentsList(list);
-        setTotalCritical(raw.total || 0);
-      } else if (Array.isArray(raw)) {
-        setStudentsList(raw);
-        setTotalCritical(raw.length);
+      const [studentsRes, summaryRes] = await Promise.allSettled([
+        getLowEmployabilityStudents(cName, LIMIT, offset),
+        getCollegeEmployabilitySummary(cName)
+      ]);
+
+      if (studentsRes.status === 'fulfilled') {
+        const raw = studentsRes.value?.data ?? studentsRes.value?.message?.data ?? studentsRes.value?.message ?? studentsRes.value;
+        if (raw && typeof raw === 'object') {
+          const list = Array.isArray(raw.students) ? raw.students : [];
+          setStudentsList(list);
+          setTotalCritical(raw.total || 0);
+        } else if (Array.isArray(raw)) {
+          setStudentsList(raw);
+          setTotalCritical(raw.length);
+        }
+      } else {
+        console.error("Error fetching low employability students:", studentsRes.reason);
+      }
+
+      if (summaryRes.status === 'fulfilled') {
+        const rawSummary = summaryRes.value?.data ?? summaryRes.value?.message?.data ?? summaryRes.value?.message ?? summaryRes.value;
+        if (rawSummary && typeof rawSummary === 'object') {
+          setSummaryData(rawSummary);
+        }
+      } else {
+        console.error("Error fetching employability summary:", summaryRes.reason);
       }
       
       setPage(targetPage);
@@ -122,42 +139,50 @@ export const CollegeInterventionsScreen = () => {
           </View>
         </Animated.View>
 
-        {/* Top Summary Cards (4 in a row) */}
+        {/* Top Summary Cards (4 in a row, matched to Web get_college_employability_summary) */}
         <View style={styles.cardsRow}>
-          {/* ACTIVE Card */}
+          {/* Critical Risk <40 */}
           <Animated.View entering={FadeInUp.delay(100).duration(500)} style={styles.summaryCard}>
-            <View style={[styles.iconBg, { backgroundColor: '#EFF6FF' }]}>
-              <Users size={20} color="#3B82F6" />
-            </View>
-            <Text style={styles.cardValue} numberOfLines={1} adjustsFontSizeToFit>{totalCritical}</Text>
-            <Text style={styles.cardLabel}>ACTIVE</Text>
-          </Animated.View>
-
-          {/* AVG Card */}
-          <Animated.View entering={FadeInUp.delay(200).duration(500)} style={styles.summaryCard}>
-            <View style={[styles.iconBg, { backgroundColor: '#ECFDF5' }]}>
-              <TrendingUp size={20} color="#10B981" />
-            </View>
-            <Text style={styles.cardValue} numberOfLines={1} adjustsFontSizeToFit>0.8</Text>
-            <Text style={styles.cardLabel}>AVG</Text>
-          </Animated.View>
-
-          {/* AT-RISK Card */}
-          <Animated.View entering={FadeInUp.delay(300).duration(500)} style={styles.summaryCard}>
             <View style={[styles.iconBg, { backgroundColor: '#FEF2F2' }]}>
               <AlertTriangle size={20} color="#EF4444" />
             </View>
-            <Text style={styles.cardValue} numberOfLines={1} adjustsFontSizeToFit>{totalCritical}</Text>
-            <Text style={styles.cardLabel}>AT-RISK</Text>
+            <Text style={styles.cardValue} numberOfLines={1} adjustsFontSizeToFit>
+              {summaryData?.critical !== undefined ? summaryData.critical : totalCritical}
+            </Text>
+            <Text style={styles.cardLabel} numberOfLines={1}>CRITICAL</Text>
           </Animated.View>
 
-          {/* NEW Card */}
-          <Animated.View entering={FadeInUp.delay(400).duration(500)} style={styles.summaryCard}>
+          {/* High Risk 40-55 */}
+          <Animated.View entering={FadeInUp.delay(200).duration(500)} style={styles.summaryCard}>
             <View style={[styles.iconBg, { backgroundColor: '#FFFBEB' }]}>
-              <GraduationCap size={20} color="#F59E0B" />
+              <TrendingUp size={20} color="#F59E0B" />
             </View>
-            <Text style={styles.cardValue} numberOfLines={1} adjustsFontSizeToFit>0</Text>
-            <Text style={styles.cardLabel}>NEW</Text>
+            <Text style={styles.cardValue} numberOfLines={1} adjustsFontSizeToFit>
+              {summaryData?.high_risk !== undefined ? summaryData.high_risk : 0}
+            </Text>
+            <Text style={styles.cardLabel} numberOfLines={1}>HIGH RISK</Text>
+          </Animated.View>
+
+          {/* Declining Progress */}
+          <Animated.View entering={FadeInUp.delay(300).duration(500)} style={styles.summaryCard}>
+            <View style={[styles.iconBg, { backgroundColor: '#EFF6FF' }]}>
+              <TrendingDown size={20} color="#3B82F6" />
+            </View>
+            <Text style={styles.cardValue} numberOfLines={1} adjustsFontSizeToFit>
+              {summaryData?.declining_progress !== undefined ? summaryData.declining_progress : 0}
+            </Text>
+            <Text style={styles.cardLabel} numberOfLines={1}>DECLINING</Text>
+          </Animated.View>
+
+          {/* Placement-Ready */}
+          <Animated.View entering={FadeInUp.delay(400).duration(500)} style={styles.summaryCard}>
+            <View style={[styles.iconBg, { backgroundColor: '#ECFDF5' }]}>
+              <Target size={20} color="#10B981" />
+            </View>
+            <Text style={styles.cardValue} numberOfLines={1} adjustsFontSizeToFit>
+              {summaryData?.placement_ready !== undefined ? summaryData.placement_ready : 0}
+            </Text>
+            <Text style={styles.cardLabel} numberOfLines={1}>READY</Text>
           </Animated.View>
         </View>
 
