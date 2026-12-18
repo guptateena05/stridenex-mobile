@@ -757,6 +757,19 @@ export const getCollegeEventList = async (college: string, studentEmail: string)
   }
 };
 
+export const getCollegeNotices = async (college: string, page: number = 1, pageSize: number = 10) => {
+  try {
+    const response = await api.get(
+      "method/stridenex_app.stridenex_app.doctype.college_notice.college_notice.get_college_notice_list",
+      { params: { college, page, page_size: pageSize } }
+    );
+    return response.data;
+  } catch (error) {
+    console.error(`Error fetching notices for college ${college}:`, error);
+    throw error;
+  }
+};
+
 /**
  * Fetch student career path.
  */

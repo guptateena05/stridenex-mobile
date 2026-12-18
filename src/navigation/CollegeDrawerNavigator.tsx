@@ -9,6 +9,7 @@ import { CollegeNoticeBoardScreen } from '@/screens/Dashboards/CollegeDashboard/
 import { CollegeReportsScreen } from '@/screens/Dashboards/CollegeDashboard/CollegeReportsScreen';
 import { CollegePlansScreen } from '@/screens/Dashboards/CollegeDashboard/CollegePlansScreen';
 import { CollegeCommunityScreen } from '@/screens/Dashboards/CollegeDashboard/CollegeCommunityScreen';
+import { CollegeSettingsScreen } from '@/screens/Dashboards/CollegeDashboard/CollegeSettingsScreen';
 import { CustomDrawerContent } from '@/components/dashboard/CustomDrawerContent';
 import { colors } from '@/theme/colors';
 import {
@@ -23,11 +24,10 @@ import {
   FileText,
   CheckSquare,
   Briefcase,
-  Rocket,
+  Settings,
   HelpCircle
 } from 'lucide-react-native';
 import { SupportScreen } from '@/screens/Dashboards/Shared/SupportScreen';
-import { EntrepreneurDrawerNavigator } from './EntrepreneurDrawerNavigator';
 
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
 import { SharedBottomTabs, TabConfig } from './SharedBottomTabs';
@@ -40,8 +40,7 @@ const CollegeTabs = () => {
     { name: "Student Analytics", component: CollegeStudentsScreen, icon: Users },
     { name: "Campus Drives", component: CollegePlacementScreen, icon: Briefcase, initialParams: { tab: 'drives' } },
     { name: "Interventions", component: CollegeInterventionsScreen, icon: Target },
-    { name: "Notice Board", component: CollegeNoticeBoardScreen, icon: BookOpen },
-    { name: "VentureLab", component: CollegeOverviewScreen, icon: Rocket }
+    { name: "Notice Board", component: CollegeNoticeBoardScreen, icon: BookOpen }
   ];
   return <SharedBottomTabs tabs={tabs} activeTintColor="#10b981" />;
 };
@@ -163,27 +162,16 @@ export const CollegeDrawerNavigator = () => {
         component={CollegeCommunityScreen}
         options={{ drawerIcon: ({ color, size }) => <Users color={color} size={size} /> }}
       />
-      <Drawer.Screen
-        name="VentureLab"
-        component={EntrepreneurDrawerNavigator}
-        options={{
-          headerShown: false,
-          drawerIcon: ({ color, size }) => <Rocket color={color} size={size} />
-        }}
-      />
-      <Drawer.Screen
-        name="Entrepreneurship"
-        component={EntrepreneurDrawerNavigator}
-        options={{
-          headerShown: false,
-          drawerItemStyle: { display: 'none' }
-        }}
-      />
       {/* <Drawer.Screen
         name="Reports"
         component={CollegeReportsScreen}
         options={{ drawerIcon: ({ color, size }) => <BarChart color={color} size={size} /> }}
       /> */}
+      <Drawer.Screen
+        name="Settings"
+        component={CollegeSettingsScreen}
+        options={{ drawerIcon: ({ color, size }) => <Settings color={color} size={size} /> }}
+      />
       <Drawer.Screen
         name="Plans"
         component={CollegePlansScreen}

@@ -37,7 +37,7 @@ export const CollegeStudentsScreen = () => {
   const [selectedRisk, setSelectedRisk] = useState("All");
 
   // Options
-  const [availableBranches, setAvailableBranches] = useState<string[]>(["CS", "CSE", "ECE", "IT", "ME", "MBA", "Civil", "EE"]);
+  const [availableBranches, setAvailableBranches] = useState<string[]>([]);
   const [availableSkills, setAvailableSkills] = useState<string[]>(["Python", "React", "NodeJS", "TypeScript", "SQL", "Pandas"]);
   const availableYears = ["First Year", "Second Year", "Third Year", "Final Year"];
   const availableRisks = ["All", "Low", "Medium", "High"];
@@ -90,9 +90,9 @@ export const CollegeStudentsScreen = () => {
       const raw = res?.data ?? res?.message?.data ?? res?.message ?? res;
       const arr = Array.isArray(raw) ? raw : (Array.isArray(raw?.data) ? raw.data : []);
       if (arr.length > 0 || pageNum === 1) {
-        const names: string[] = arr.map((item: any) => String(item.name || item)).filter(Boolean);
+        const names: string[] = arr.map((item: any) => String(item.name || item.department_name || item)).filter(Boolean);
         const uniqueNames: string[] = Array.from(new Set(names));
-        setAvailableBranches(uniqueNames.length > 0 ? uniqueNames : ["CS", "CSE", "ECE", "IT", "ME", "MBA", "Civil", "EE"]);
+        setAvailableBranches(uniqueNames);
       }
       const paginationData = res?.pagination || res?.message?.pagination;
       if (paginationData) {

@@ -303,6 +303,13 @@ export const CollegeNoticeBoardScreen = () => {
       placeholder: "e.g. VJTI-TCS iON Internship Drive"
     },
     {
+      fieldname: "description",
+      label: "Description",
+      fieldtype: "Long Text",
+      required: false,
+      placeholder: "Add detailed notice information..."
+    },
+    {
       fieldname: "notice_type",
       label: "Notice Type",
       fieldtype: "Select",
@@ -354,6 +361,7 @@ export const CollegeNoticeBoardScreen = () => {
       setEditingNotice(noticeObj);
       setNoticeFormValues({
         notice: noticeObj.notice,
+        description: noticeObj.description || "",
         notice_type: noticeObj.notice_type,
         date: noticeObj.date,
         company: noticeObj.company || ""
@@ -418,6 +426,7 @@ export const CollegeNoticeBoardScreen = () => {
       const payload = {
         college: collegeId,
         notice: formData.notice,
+        description: formData.description || "",
         date: formData.date,
         notice_type: formData.notice_type,
         company: formData.company || null
@@ -694,6 +703,11 @@ export const CollegeNoticeBoardScreen = () => {
                             <Text style={styles.noticeDate}>{formatNoticeDate(notice.date)}</Text>
                           </View>
                           <Text style={styles.noticeText} numberOfLines={3}>{notice.notice}</Text>
+                          {!!notice.description && (
+                            <Text style={styles.noticeDescription} numberOfLines={2}>
+                              {String(notice.description).replace(/<[^>]*>/g, "")}
+                            </Text>
+                          )}
                           {notice.company && (
                             <Text style={styles.noticePartner}>Partner: {notice.company}</Text>
                           )}
@@ -872,6 +886,7 @@ const styles = StyleSheet.create({
   noticeCategory: { fontSize: 10, fontWeight: '800', color: '#64748B', textTransform: 'uppercase' },
   noticeDate: { fontSize: 10, fontWeight: '700', color: '#94A3B8' },
   noticeText: { fontSize: 14, fontWeight: '600', color: '#1E293B', lineHeight: 20 },
+  noticeDescription: { fontSize: 12, color: '#64748B', lineHeight: 17, marginTop: 4 },
   noticePartner: { fontSize: 11, fontWeight: '700', color: '#64748B', marginTop: 4 },
   noticeActionsContainer: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   iconActionBtn: { padding: 6, backgroundColor: '#F8FAFC', borderRadius: 8, borderWidth: 1, borderColor: '#E2E8F0' },

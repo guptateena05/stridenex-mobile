@@ -1068,4 +1068,210 @@ export const buildIndustryApplicationDocUrl = (params: {
 
 export type BlueDocItem = BlueApplicationDocument;
 
+export type OrgUserType = "Industry" | "College" | "Mentor";
+
+export interface MemberQuotaInfo {
+  active_package?: string | null;
+  max_users: number;
+  active_users: number;
+  remaining_users?: number;
+  can_add_more?: boolean;
+  is_locked?: boolean;
+  quota_message?: string | null;
+}
+
+export interface IndustryMember {
+  row_id?: number | string | null;
+  salutation?: string | null;
+  first_name?: string | null;
+  last_name?: string | null;
+  designation?: string | null;
+  member_user?: string | null;
+  email?: string | null;
+  user?: string | null;
+  contact_no?: string | null;
+  member_type?: string | null;
+  is_owner?: boolean | number;
+  is_active?: boolean;
+  enabled?: number;
+}
+
+export const getIndustryMembers = async (
+  orgName?: string,
+  userType: OrgUserType = "Industry"
+) => {
+  const safeName = (orgName || "").trim();
+  if (!safeName) {
+    return {
+      status: 200,
+      message: "No organization name provided",
+      data: [],
+      total_members: 0,
+    };
+  }
+
+  try {
+    const response = await baseApi.get(
+      "method/stridenex_app.api_stridenex_app.industry.industry.get_industry_members",
+      {
+        params: {
+          name: safeName,
+          user_type: userType,
+          company_name: safeName,
+          industry: safeName,
+        },
+      }
+    );
+    return response.data;
+  } catch (getError: any) {
+    const status = getError?.status || getError?.response?.status;
+    const msg = String(getError?.message || "");
+    if (
+      status === 403 ||
+      status === 405 ||
+      status === 417 ||
+      msg.includes("Not permitted") ||
+      msg.toLowerCase().includes("method not allowed")
+    ) {
+      const response = await baseApi.post(
+        "method/stridenex_app.api_stridenex_app.industry.industry.get_industry_members",
+        {
+          name: safeName,
+          user_type: userType,
+          company_name: safeName,
+          industry: safeName,
+        }
+      );
+      return response.data;
+    }
+    throw getError;
+  }
+};
+
+export interface StorageQuotaStatus {
+  is_restricted: boolean;
+  org_type: string | null;
+  org_name: string | null;
+  admin_email: string | null;
+  quota_gb: number | null;
+  quota_mb: number | null;
+  used_bytes: number;
+  used_mb: number;
+  remaining_mb: number | null;
+  percent_used: number;
+  can_upload: boolean;
+  can_create_course: boolean;
+}
+
+export const getStorageQuotaStatus = async (): Promise<StorageQuotaStatus | null> => {
+  try {
+    const response = await baseApi.get(
+      "method/stridenex_app.storage_quota.get_storage_quota_status"
+    );
+    const raw = response.data?.message ?? response.data?.data ?? response.data ?? {};
+    if (!raw || typeof raw !== "object") return null;
+    const toNum = (v: any): number | null => {
+      if (v === null || v === undefined || v === "") return null;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    };
+    return {
+      is_restricted: Boolean(raw.is_restricted),
+      org_type: raw.org_type ?? null,
+      org_name: raw.org_name ?? null,
+      admin_email: raw.admin_email ?? null,
+      quota_gb: toNum(raw.quota_gb),
+      quota_mb: toNum(raw.quota_mb),
+      used_bytes: toNum(raw.used_bytes) ?? 0,
+      used_mb: toNum(raw.used_mb) ?? 0,
+      remaining_mb: toNum(raw.remaining_mb),
+      percent_used: toNum(raw.percent_used) ?? 0,
+      can_upload: Boolean(raw.can_upload),
+      can_create_course: Boolean(raw.can_create_course),
+    };
+  } catch (err) {
+    console.warn("Unable to load storage quota status:", err);
+    return null;
+  }
+};
+
+export const addIndustryMember = async (payload: {
+  user_type: OrgUserType;
+  first_name: string;
+  last_name?: string | null;
+  salutation?: string | null;
+  designation?: string;
+  contact_no?: string | null;
+  member_user: string;
+  member_type?: string;
+  name: string;
+  row_id?: number | string | null;
+  password?: string | null;
+  user_password?: string | null;
+  new_password?: string | null;
+}) => {
+  const response = await api.post(
+    "method/stridenex_app.api_stridenex_app.industry.industry.add_industry_member",
+    payload
+  );
+  return response.data;
+};
+
+export const updateIndustryMember = async (payload: {
+  user_type: OrgUserType;
+  first_name: string;
+  last_name?: string | null;
+  salutation?: string | null;
+  designation?: string;
+  contact_no?: string | null;
+  member_user: string;
+  member_type?: string;
+  name: string;
+  row_id?: number | string | null;
+  password?: string | null;
+  user_password?: string | null;
+  new_password?: string | null;
+}) => {
+  const response = await api.post(
+    "method/stridenex_app.api_stridenex_app.industry.industry.update_industry_member",
+    payload
+  );
+  return response.data;
+};
+
+export const removeIndustryMember = async (payload: {
+  user_type: OrgUserType | string;
+  name: string;
+  row_id?: number | string | null;
+  member_user?: string;
+}) => {
+  const body: Record<string, any> = {
+    user_type: payload.user_type,
+    name: payload.name,
+    row_id: payload.row_id,
+  };
+  if (payload.member_user) {
+    body.member_user = payload.member_user;
+  }
+  const response = await api.post(
+    "method/stridenex_app.api_stridenex_app.industry.industry.remove_industry_member",
+    body
+  );
+  return response.data;
+};
+
+export const toggleMemberStatus = async (payload: {
+  user_type: OrgUserType;
+  name: string;
+  member_email: string;
+  row_id?: number | string | null;
+  target_status?: boolean;
+}) => {
+  const response = await api.post(
+    "method/stridenex_app.api_stridenex_app.industry.industry.toggle_member_status",
+    payload
+  );
+  return response.data?.message || response.data?.data || response.data;
+};
+
 

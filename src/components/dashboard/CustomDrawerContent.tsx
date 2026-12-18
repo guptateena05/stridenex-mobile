@@ -390,8 +390,8 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
               { kind: 'route', name: 'Community' },
               { kind: 'tab', name: 'Notice Board', icon: BookOpen },
               { kind: 'lmsStudio', name: 'LMS Studio', icon: BookOpen },
+              { kind: 'route', name: 'Settings' },
               { kind: 'route', name: 'Plans' },
-              { kind: 'route', name: 'VentureLab' },
             ],
             Mentor: [
               { kind: 'tab', name: 'Overview', icon: LayoutDashboard },
@@ -404,7 +404,6 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
               { kind: 'route', name: 'My Profile' },
               { kind: 'lmsStudio', name: 'LMS Studio', icon: BookOpen },
               { kind: 'route', name: 'Plans' },
-              { kind: 'route', name: 'VentureLab' },
             ],
             Industry: [
               { kind: 'tab', name: 'Overview', icon: LayoutDashboard },
@@ -417,7 +416,6 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
               { kind: 'lmsStudio', name: 'LMS Studio', icon: BookOpen },
               { kind: 'route', name: 'Settings' },
               { kind: 'route', name: 'Plans' },
-              { kind: 'route', name: 'VentureLab' },
             ],
           };
 

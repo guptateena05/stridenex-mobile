@@ -33,20 +33,18 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { StatsCard } from '@/components/dashboard/StatsCard';
 import { ReferralCardWidget } from '@/components/dashboard/ReferralCardWidget';
 import { useIndustry } from '@/context/IndustryContext';
-import { getApplicationStatusCount } from '@/api/industry.services';
+import {
+  getApplicationStatusCount,
+  getApplications,
+  getApplicationsCount,
+  getFindTalentList,
+  getInternshipList,
+  getJobProfiles,
+} from '@/api/industry.services';
 import { getUserSubscriptionDashboard } from '@/api/student.services';
 import { useLmsAccess } from '@/utils/lmsAccess';
 import { LmsUpgradeModal } from '@/components/modals/LmsUpgradeModal';
 import IndustryGuidelineTour from '@/components/IndustryGuidelineTour';
-
-const industryStats = [
-  { id: 1, title: "SEARCHABLE STUDENTS", value: "12,840", icon: Users, color: "#3B82F6", bg: "rgba(59, 130, 246, 0.08)" },
-  { id: 2, title: "APPLICATIONS RECEIVED", value: "247", icon: ClipboardList, color: "#64748B", bg: "rgba(100, 116, 139, 0.08)" },
-  { id: 3, title: "AVG SKILL MATCH", value: "89%", icon: Award, color: "#F97316", bg: "rgba(249, 115, 22, 0.08)" },
-  { id: 4, title: "TIME TO SHORTLIST", value: "4.2d", icon: Zap, color: "#10B981", bg: "rgba(16, 185, 129, 0.08)" }
-];
-
-
 
 const initialPipelineStages = [
   { stage: "Applied", count: 0, color: "#1E293B", apiKey: "Applied" },
@@ -55,8 +53,7 @@ const initialPipelineStages = [
   { stage: "Final", count: 0, color: "#10B981", apiKey: "Final" },
   { stage: "HR", count: 0, color: "#F97316", apiKey: "HR" },
   { stage: "Rejected", count: 0, color: "#EF4444", apiKey: "Rejected" },
-  { stage: "Selected", count: 0, color: "#059669", apiKey: "Selected" },
-  { stage: "Accepted", count: 0, color: "#0D9488", apiKey: "Accepted" }
+  { stage: "Selected", count: 0, color: "#059669", apiKey: "Selected" }
 ];
 
 const extractActivePlan = (dash: any) => {
@@ -102,7 +99,15 @@ export const IndustryDashboardScreen = () => {
   const { industryData, refreshIndustryData } = useIndustry();
   const { checkingLms, showUpgradeModal, setShowUpgradeModal, handleOpenLmsStudio } = useLmsAccess();
   const [pipelineData, setPipelineData] = React.useState(initialPipelineStages);
-  const [appliedCount, setAppliedCount] = React.useState(0);
+  const [searchableStudentsCount, setSearchableStudentsCount] = React.useState(0);
+  const [loadingStudents, setLoadingStudents] = React.useState(true);
+  const [applicationsReceivedCount, setApplicationsReceivedCount] = React.useState(0);
+  const [inPipelineCount, setInPipelineCount] = React.useState(0);
+  const [offersExtendedCount, setOffersExtendedCount] = React.useState(0);
+  const [openRolesCount, setOpenRolesCount] = React.useState(0);
+  const [bannerApplicationsCount, setBannerApplicationsCount] = React.useState(0);
+  const [bannerHiredCount, setBannerHiredCount] = React.useState(0);
+  const [loadingBannerMetrics, setLoadingBannerMetrics] = React.useState(false);
   const [loadingPipeline, setLoadingPipeline] = React.useState(false);
   const [refreshing, setRefreshing] = React.useState(false);
   const [activePlan, setActivePlan] = React.useState<any>(null);
@@ -151,28 +156,210 @@ export const IndustryDashboardScreen = () => {
     }, [fetchSubscription])
   );
 
+  const fetchSearchableStudents = React.useCallback(async () => {
+    try {
+      setLoadingStudents(true);
+      const response: any = await getFindTalentList({ page: 1, page_size: 1 });
+      const dataObj =
+        response?.message?.data ||
+        response?.data?.data ||
+        response?.data ||
+        response?.message ||
+        response ||
+        {};
+      const total =
+        dataObj?.pagination?.total_count ??
+        dataObj?.pagination?.total ??
+        response?.data?.pagination?.total_count ??
+        response?.data?.pagination?.total ??
+        response?.message?.pagination?.total_count ??
+        response?.message?.pagination?.total ??
+        response?.pagination?.total_count ??
+        response?.pagination?.total ??
+        0;
+      setSearchableStudentsCount(Number(total) || 0);
+    } catch (err) {
+      console.error("Error fetching searchable students count:", err);
+    } finally {
+      setLoadingStudents(false);
+    }
+  }, []);
+
   const fetchPipelineCounts = React.useCallback(async () => {
     const companyName = industryData?.company_name || industryData?.name;
     if (!companyName) return;
 
     try {
       setLoadingPipeline(true);
-      const response = await getApplicationStatusCount(companyName);
-      const apiData = response?.message?.data || response?.data?.data || response?.data || response?.message || {};
+      setLoadingBannerMetrics(true);
+      const [
+        jobsRes,
+        jobAppsCountRes,
+        internAppsCountRes,
+        projAppsCountRes,
+        generalAppsCountRes,
+        statusCountRes,
+        appsListRes,
+      ] = await Promise.allSettled([
+        getJobProfiles(companyName),
+        getApplicationsCount({ industry: companyName, opportunity_type: 'Job' }),
+        getApplicationsCount({ industry: companyName, opportunity_type: 'Internship' }),
+        getApplicationsCount({ industry: companyName, opportunity_type: 'Project' }),
+        getApplicationsCount({ industry: companyName } as any),
+        getApplicationStatusCount(companyName),
+        getApplications({ industry: companyName } as any),
+      ]);
 
-      // Update total applied count
-      setAppliedCount(Number(apiData["Applied"]) || 0);
+      // 1. Open Roles (Job Profiles + required_roles, fallback to open Internships)
+      let openRoles = 0;
+      if (jobsRes.status === 'fulfilled' && jobsRes.value) {
+        const dataObj = jobsRes.value?.data || jobsRes.value?.message?.data || jobsRes.value?.message || {};
+        let list: any[] = [];
+        if (Array.isArray(dataObj)) {
+          list = dataObj;
+        } else if (Array.isArray(dataObj?.data)) {
+          list = dataObj.data;
+        }
+        const compLower = companyName.trim().toLowerCase();
+        const filteredJobs = list.filter((job: any) =>
+          !job.industry || String(job.industry).trim().toLowerCase() === compLower
+        );
+        const openJobs = filteredJobs.filter((job: any) =>
+          String(job.status || 'open').trim().toLowerCase() === 'open'
+        );
+        openRoles = openJobs.length;
+      }
 
-      // Calculate max count for relative widths (funnel effect)
-      const counts = Object.values(apiData).map(v => Number(v) || 0);
+      const requiredRolesCount = Array.isArray(industryData?.required_roles)
+        ? industryData.required_roles.length
+        : 0;
+      if (requiredRolesCount > 0) {
+        openRoles = openRoles === 0 ? requiredRolesCount : openRoles + requiredRolesCount;
+      }
+
+      if (openRoles === 0) {
+        try {
+          const internRes = await getInternshipList(companyName);
+          const internData = internRes?.data || internRes?.message?.data || internRes?.message || {};
+          let internList: any[] = [];
+          if (Array.isArray(internData)) {
+            internList = internData;
+          } else if (Array.isArray(internData?.internships)) {
+            internList = internData.internships;
+          } else if (Array.isArray(internData?.data)) {
+            internList = internData.data;
+          }
+          const openInterns = internList.filter((i: any) =>
+            String(i.status || 'open').trim().toLowerCase() === 'open'
+          );
+          if (openInterns.length > 0) {
+            openRoles = openInterns.length;
+          }
+        } catch (_) {}
+      }
+
+      // 2. Unified Application & Pipeline Counts across Job + Internship + Project (matching Banner & KPIs)
+      const extractCounts = (settledRes: PromiseSettledResult<any>): Record<string, number> => {
+        if (settledRes.status !== 'fulfilled' || !settledRes.value) return {};
+        const val = settledRes.value;
+        const data = val?.data?.data || val?.message?.data || val?.data || val?.message || val;
+        if (data && typeof data === 'object' && !Array.isArray(data)) {
+          const res: Record<string, number> = {};
+          for (const [k, v] of Object.entries(data)) {
+            const num = Number(v);
+            if (!isNaN(num)) {
+              res[k] = num;
+            }
+          }
+          return res;
+        }
+        return {};
+      };
+
+      const jobCounts = extractCounts(jobAppsCountRes);
+      const internCounts = extractCounts(internAppsCountRes);
+      const projCounts = extractCounts(projAppsCountRes);
+      const generalCounts = extractCounts(generalAppsCountRes);
+      const statusCounts = extractCounts(statusCountRes);
+
+      let rawAppsList: any[] = [];
+      if (appsListRes.status === 'fulfilled' && appsListRes.value) {
+        const val = appsListRes.value;
+        const data = val?.data?.data || val?.message?.data || val?.data || val?.message || val;
+        if (Array.isArray(data)) {
+          rawAppsList = data;
+        } else if (data && typeof data === 'object' && Array.isArray(data.data)) {
+          rawAppsList = data.data;
+        }
+      }
+
+      const aggregatedStatusMap: Record<string, number> = {};
+      const addCountsToMap = (counts: Record<string, number>) => {
+        for (const [status, count] of Object.entries(counts)) {
+          const normKey = status.trim();
+          aggregatedStatusMap[normKey] = (aggregatedStatusMap[normKey] || 0) + count;
+        }
+      };
+
+      const oppTypeTotal =
+        Object.values(jobCounts).reduce((a, b) => a + b, 0) +
+        Object.values(internCounts).reduce((a, b) => a + b, 0) +
+        Object.values(projCounts).reduce((a, b) => a + b, 0);
+
+      if (oppTypeTotal > 0) {
+        addCountsToMap(jobCounts);
+        addCountsToMap(internCounts);
+        addCountsToMap(projCounts);
+      } else if (Object.keys(generalCounts).length > 0) {
+        addCountsToMap(generalCounts);
+      } else if (Object.keys(statusCounts).length > 0) {
+        addCountsToMap(statusCounts);
+      }
+
+      const aggregatedTotal = Object.values(aggregatedStatusMap).reduce((a, b) => a + b, 0);
+      if (rawAppsList.length > aggregatedTotal) {
+        Object.keys(aggregatedStatusMap).forEach((k) => delete aggregatedStatusMap[k]);
+        for (const app of rawAppsList) {
+          const status = String(app?.status || 'Applied').trim();
+          aggregatedStatusMap[status] = (aggregatedStatusMap[status] || 0) + 1;
+        }
+      }
+
+      const getStageCount = (...keys: string[]) => {
+        let sum = 0;
+        const targets = keys.map((k) => k.toLowerCase().trim());
+        for (const [k, v] of Object.entries(aggregatedStatusMap)) {
+          if (targets.includes(k.toLowerCase().trim())) {
+            sum += Number(v) || 0;
+          }
+        }
+        return sum;
+      };
+
+      const totalApplications = Object.values(aggregatedStatusMap).reduce((a, b) => a + (Number(b) || 0), 0);
+      const inPipeline = getStageCount('Shortlisted', 'Tech Interview', 'Final', 'HR');
+      const totalHired = getStageCount('Selected', 'Accepted', 'Hired');
+
+      setApplicationsReceivedCount(totalApplications);
+      setInPipelineCount(inPipeline);
+      setOffersExtendedCount(totalHired);
+      setOpenRolesCount(openRoles);
+      setBannerApplicationsCount(totalApplications);
+      setBannerHiredCount(totalHired);
+
+      const counts = initialPipelineStages.map((stage) =>
+        stage.apiKey === 'Selected'
+          ? getStageCount('Selected', 'Accepted', 'Hired')
+          : getStageCount(stage.apiKey)
+      );
       const maxCount = Math.max(...counts, 1);
 
-      const updatedStages = initialPipelineStages.map(stage => {
-        const count = Number(apiData[stage.apiKey]) || 0;
+      const updatedStages = initialPipelineStages.map((stage, idx) => {
+        const count = counts[idx];
         return {
           ...stage,
           count,
-          width: `${Math.max((count / maxCount) * 100, 5)}%` as any
+          width: `${Math.max((count / maxCount) * 100, 5)}%` as any,
         };
       });
 
@@ -181,8 +368,13 @@ export const IndustryDashboardScreen = () => {
       console.error("Error fetching pipeline counts:", err);
     } finally {
       setLoadingPipeline(false);
+      setLoadingBannerMetrics(false);
     }
   }, [industryData]);
+
+  React.useEffect(() => {
+    fetchSearchableStudents();
+  }, [fetchSearchableStudents]);
 
   React.useEffect(() => {
     fetchPipelineCounts();
@@ -192,18 +384,19 @@ export const IndustryDashboardScreen = () => {
     setRefreshing(true);
     await Promise.allSettled([
       refreshIndustryData(),
+      fetchSearchableStudents(),
       fetchPipelineCounts(),
       fetchSubscription(),
     ]);
     setRefreshing(false);
-  }, [refreshIndustryData, fetchPipelineCounts, fetchSubscription]);
+  }, [refreshIndustryData, fetchSearchableStudents, fetchPipelineCounts, fetchSubscription]);
 
   const dynamicStats = React.useMemo(() => [
-    { id: 1, title: "SEARCHABLE STUDENTS", value: "0", icon: Users, color: "#0A8099", bg: "rgba(10, 128, 153, 0.08)" },
-    { id: 2, title: "APPLICATIONS RECEIVED", value: loadingPipeline ? "..." : appliedCount.toString(), icon: ClipboardList, color: "#64748B", bg: "rgba(100, 116, 139, 0.08)" },
-    { id: 3, title: "AVG SKILL MATCH", value: "0%", icon: Award, color: "#F59E0B", bg: "rgba(245, 158, 11, 0.08)" },
-    { id: 4, title: "TIME TO SHORTLIST", value: "0d", icon: Zap, color: "#16A34A", bg: "rgba(22, 163, 74, 0.08)" }
-  ], [loadingPipeline, appliedCount]);
+    { id: 1, title: "SEARCHABLE STUDENTS", value: loadingStudents ? "..." : searchableStudentsCount.toLocaleString(), icon: Users, color: "#0A8099", bg: "rgba(10, 128, 153, 0.08)" },
+    { id: 2, title: "APPLICATIONS RECEIVED", value: loadingPipeline ? "..." : applicationsReceivedCount.toLocaleString(), icon: ClipboardList, color: "#64748B", bg: "rgba(100, 116, 139, 0.08)" },
+    { id: 3, title: "IN PIPELINE / SHORTLISTED", value: loadingPipeline ? "..." : inPipelineCount.toLocaleString(), icon: Award, color: "#F59E0B", bg: "rgba(245, 158, 11, 0.08)" },
+    { id: 4, title: "OFFERS EXTENDED", value: loadingPipeline ? "..." : offersExtendedCount.toLocaleString(), icon: Zap, color: "#16A34A", bg: "rgba(22, 163, 74, 0.08)" }
+  ], [loadingStudents, searchableStudentsCount, loadingPipeline, applicationsReceivedCount, inPipelineCount, offersExtendedCount]);
   
   return (
     <SafeAreaView style={styles.safeArea} edges={['bottom']}>
@@ -232,6 +425,23 @@ export const IndustryDashboardScreen = () => {
               imageUrl={userImage}
               onEditPress={() => navigation.navigate('Company Profile')}
               progress={100}
+              metrics={[
+                {
+                  label: 'Open Roles',
+                  value: loadingBannerMetrics ? '...' : openRolesCount,
+                  iconName: 'Briefcase',
+                },
+                {
+                  label: 'Applications',
+                  value: loadingBannerMetrics ? '...' : (bannerApplicationsCount || applicationsReceivedCount),
+                  iconName: 'Users',
+                },
+                {
+                  label: 'Hired',
+                  value: loadingBannerMetrics ? '...' : (bannerHiredCount || offersExtendedCount),
+                  iconName: 'Award',
+                },
+              ]}
               theme="purple"
             />
           </Animated.View>

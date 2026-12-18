@@ -24,6 +24,8 @@ import { StatsCard } from '@/components/dashboard/StatsCard';
 import { useIndustry } from '@/context/IndustryContext';
 import {
   getInternshipList,
+  getApplicationsCount,
+  getApplicationStatusCount,
   createInternship,
   updateInternship,
   deleteInternship,
@@ -63,7 +65,11 @@ export const IndustryInternshipsScreen = () => {
 
     try {
       setLoading(true);
-      const response = await getInternshipList(companyName);
+      const [response, countRes, statusCountRes] = await Promise.all([
+        getInternshipList(companyName),
+        getApplicationsCount({ opportunity_type: 'Internship', industry: companyName }).catch(() => null),
+        getApplicationStatusCount(companyName).catch(() => null),
+      ]);
 
       // Parse response based on user provided structure
       // response: { status: 200, message: "...", data: [...] }
@@ -85,12 +91,49 @@ export const IndustryInternshipsScreen = () => {
 
       setInternships(list);
 
-      // Calculate simple stats
+      const sumCountObj = (res: any) => {
+        if (!res) return 0;
+        const cData = res?.data?.data || res?.message?.data || res?.data || res?.message || res;
+        if (cData && typeof cData === 'object' && !Array.isArray(cData)) {
+          return Object.values(cData).reduce((acc: number, val: any) => {
+            const num = Number(val);
+            return acc + (!isNaN(num) ? num : 0);
+          }, 0);
+        }
+        return 0;
+      };
+
+      const totalApplications =
+        sumCountObj(countRes) ||
+        sumCountObj(statusCountRes) ||
+        list.reduce((acc: number, curr: any) => acc + (Number(curr.total_applications) || 0), 0);
+
+      const parseLocalDate = (val?: string): Date | null => {
+        if (!val || typeof val !== 'string') return null;
+        const match = val.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (match) {
+          return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+        }
+        const parsed = new Date(val);
+        if (isNaN(parsed.getTime())) return null;
+        return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+      };
+
+      const now = new Date();
+      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const sevenDaysEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7, 23, 59, 59, 999);
+
+      const closingSoonCount = list.filter((i: any) => {
+        if (i.status !== 'Active') return false;
+        const deadlineDate = parseLocalDate(i.application_deadline);
+        return deadlineDate !== null && deadlineDate >= todayStart && deadlineDate <= sevenDaysEnd;
+      }).length;
+
       setStats({
         active: list.filter((i: any) => i.status === 'Active').length,
-        applications: list.reduce((acc: number, curr: any) => acc + (Number(curr.total_applications) || 0), 0),
+        applications: totalApplications,
         openings: list.reduce((acc: number, curr: any) => acc + (Number(curr.openings) || 0), 0),
-        closingSoon: list.filter((i: any) => i.status === 'Closing').length
+        closingSoon: closingSoonCount,
       });
     } catch (err) {
       console.error("Error fetching internship data:", err);
@@ -125,6 +168,13 @@ export const IndustryInternshipsScreen = () => {
   const handleEdit = (internship: any) => {
     setEditingInternship(internship);
 
+    const rawSkills =
+      Array.isArray(internship.required_skills) && internship.required_skills.length > 0
+        ? internship.required_skills
+        : Array.isArray(internship.skills)
+          ? internship.skills
+          : [];
+
     // Map API fields to Form fields
     setFormValues({
       ...internship,
@@ -132,9 +182,21 @@ export const IndustryInternshipsScreen = () => {
       location_type: internship.work_mode,
       payment_type: internship.payment_mode,
       domain: internship.type,
-      required_skills: Array.isArray(internship.skills)
-        ? internship.skills.map((s: any) => s.skill || s)
-        : [],
+      no_of_openings:
+        internship.openings !== undefined && internship.openings !== null
+          ? String(internship.openings)
+          : '',
+      stipend:
+        internship.stipend !== undefined && internship.stipend !== null
+          ? String(internship.stipend)
+          : '',
+      duration:
+        internship.duration !== undefined && internship.duration !== null
+          ? String(internship.duration)
+          : '',
+      required_skills: rawSkills
+        .map((s: any) => (typeof s === 'string' ? s : s?.skill || s?.skills || ''))
+        .filter(Boolean),
       course: Array.isArray(internship.course) ? internship.course.map((c: any) => c.course || c) : [],
       department: Array.isArray(internship.department) ? internship.department.map((d: any) => d.department || d) : [],
       academic_year: Array.isArray(internship.academic_year) ? internship.academic_year : []
@@ -212,7 +274,7 @@ export const IndustryInternshipsScreen = () => {
         academic_year: formData.academic_year || [],
         industry: companyName,
         description: formData.description,
-        skills: Array.isArray(formData.required_skills)
+        required_skills: Array.isArray(formData.required_skills)
           ? formData.required_skills.map((s: string) => ({ skill: s }))
           : []
       };
@@ -248,6 +310,10 @@ export const IndustryInternshipsScreen = () => {
       throw err;
     }
   };
+
+  const hasCourseSelected = Array.isArray(formValues.course)
+    ? formValues.course.length > 0
+    : Boolean(formValues.course);
 
   const internshipFields: FormField[] = useMemo(() => [
     {
@@ -364,7 +430,11 @@ export const IndustryInternshipsScreen = () => {
       label: 'Department',
       fieldtype: 'Link',
       apiEndpoint: 'method/stridenex_app.stridenex_app.doctype.college_department.college_department.get_departments_by_course',
-      apiParams: { courses: formValues.course ? (Array.isArray(formValues.course) ? formValues.course.join(',') : formValues.course) : '' },
+      apiParams: hasCourseSelected
+        ? { courses: Array.isArray(formValues.course) ? formValues.course.join(',') : formValues.course }
+        : undefined,
+      disabled: !hasCourseSelected,
+      placeholder: hasCourseSelected ? 'Select Department' : 'Please select a Course first',
       multiSelect: true,
       required: true,
       allowCustom: false
@@ -592,6 +662,9 @@ export const IndustryInternshipsScreen = () => {
                 fields={internshipFields}
                 onSubmit={handleFormSubmit}
                 onChange={handleFormChange}
+                onValuesChange={(_vals, changedField) =>
+                  changedField === 'course' ? { department: [] } : {}
+                }
                 onCreateCustomValue={handleCreateCustomValue}
                 loading={modalLoading}
                 initialValues={formValues}

@@ -108,7 +108,7 @@ export const IndustryProjectsScreen = () => {
         });
         const applied = matchingApps.length;
         const shortlisted = matchingApps.filter((a: any) => 
-          ["shortlisted", "selected", "accepted", "tech interview", "hr"].includes((a.status || "").toLowerCase())
+          ["shortlisted", "selected", "accepted", "awarded", "tech interview", "hr"].includes((a.status || "").toLowerCase())
         ).length;
         return {
           ...p,
@@ -120,19 +120,50 @@ export const IndustryProjectsScreen = () => {
       setProjects(mappedProjects);
 
       let totalApps = appsList.length;
+      const statusCountsFromApps: Record<string, number> = {};
+      for (const app of appsList) {
+        const s = String(app?.status || '').trim().toLowerCase();
+        if (s) {
+          statusCountsFromApps[s] = (statusCountsFromApps[s] || 0) + 1;
+        }
+      }
+
+      const statusCountsFromRes: Record<string, number> = {};
       if (countRes) {
-        const cData = countRes?.data || countRes?.message?.data || countRes?.message || countRes;
-        if (typeof cData === 'object' && cData !== null) {
-          const sum = Object.values(cData).reduce((acc: number, val: any) => acc + (typeof val === 'number' ? val : 0), 0);
+        const cData = countRes?.data?.data || countRes?.message?.data || countRes?.data || countRes?.message || countRes;
+        if (typeof cData === 'object' && cData !== null && !Array.isArray(cData)) {
+          for (const [k, val] of Object.entries(cData)) {
+            const num = Number(val);
+            if (!isNaN(num)) {
+              statusCountsFromRes[k.trim().toLowerCase()] = num;
+            }
+          }
+          const sum = Object.values(statusCountsFromRes).reduce((acc, val) => acc + val, 0);
           if (sum > totalApps) totalApps = sum;
         }
       }
 
+      const sumMatchingStatuses = (map: Record<string, number>, targets: string[]) =>
+        targets.reduce((acc, key) => acc + (map[key] || 0), 0);
+
+      const awardedFromApps = Math.max(
+        sumMatchingStatuses(statusCountsFromApps, ['awarded']),
+        appsList.filter((a: any) => Boolean(a?.is_awarded || a?.awarded)).length
+      );
+      const awardedFromRes = sumMatchingStatuses(statusCountsFromRes, ['awarded']);
+
+      const ppoStatuses = ['selected', 'accepted', 'hired', 'ppo', 'converted to ppo'];
+      const ppoFromApps = Math.max(
+        sumMatchingStatuses(statusCountsFromApps, ppoStatuses),
+        appsList.filter((a: any) => Boolean(a?.converted_to_ppo || a?.is_ppo)).length
+      );
+      const ppoFromRes = sumMatchingStatuses(statusCountsFromRes, ppoStatuses);
+
       setStats({
         active: mappedProjects.filter((p: any) => p.status === 'Active').length,
         applications: totalApps,
-        awarded: mappedProjects.reduce((acc: number, p: any) => acc + (p.shortlisted_count || 0), 0),
-        ppo: 0
+        awarded: Math.max(awardedFromApps, awardedFromRes),
+        ppo: Math.max(ppoFromApps, ppoFromRes)
       });
     } catch (err) {
       console.error("Error fetching project data:", err);
@@ -280,6 +311,10 @@ export const IndustryProjectsScreen = () => {
     setFormValues(newData);
   };
 
+  const hasCourseSelected = Array.isArray(formValues.course)
+    ? formValues.course.length > 0
+    : Boolean(formValues.course);
+
   const projectFields: FormField[] = useMemo(() => [
     {
       fieldname: 'project_name',
@@ -355,7 +390,11 @@ export const IndustryProjectsScreen = () => {
       label: 'Department',
       fieldtype: 'Link',
       apiEndpoint: 'method/stridenex_app.stridenex_app.doctype.college_department.college_department.get_departments_by_course',
-      apiParams: { courses: formValues.course ? (Array.isArray(formValues.course) ? formValues.course.join(',') : formValues.course) : '' },
+      apiParams: hasCourseSelected
+        ? { courses: Array.isArray(formValues.course) ? formValues.course.join(',') : formValues.course }
+        : undefined,
+      disabled: !hasCourseSelected,
+      placeholder: hasCourseSelected ? 'Select Department' : 'Please select a Course first',
       multiSelect: true,
       required: true,
       allowCustom: false
@@ -392,8 +431,8 @@ export const IndustryProjectsScreen = () => {
   const statsCards = [
     { label: "ACTIVE PROJECTS", value: String(stats.active), icon: Microscope, color: "#0A8099" },
     { label: "TOTAL APPLICATIONS", value: String(stats.applications), icon: Users, color: "#64748B" },
-    { label: "STUDENTS AWARDED", value: "0", icon: Trophy, color: "#16A34A" },
-    { label: "CONVERTED TO PPO", value: "0", icon: Briefcase, color: "#F59E0B" },
+    { label: "STUDENTS AWARDED", value: String(stats.awarded), icon: Trophy, color: "#16A34A" },
+    { label: "CONVERTED TO PPO", value: String(stats.ppo), icon: Briefcase, color: "#F59E0B" },
   ];
 
   return (
@@ -575,6 +614,9 @@ export const IndustryProjectsScreen = () => {
                 initialValues={initialValues}
                 onSubmit={handleFormSubmit}
                 onChange={handleFormChange}
+                onValuesChange={(_vals, changedField) =>
+                  changedField === 'course' ? { department: [] } : {}
+                }
                 onCreateCustomValue={handleCreateCustomValue}
                 loading={modalLoading}
                 buttonLabel={editingProject ? "Update Project" : "Create Project"}

@@ -54,37 +54,12 @@ import {
   Cloud,
   Activity,
   Award,
-  Briefcase,
-  Clock,
   X,
   GraduationCap,
   Calendar,
   Code,
   BookOpen
 } from 'lucide-react-native';
-
-const actionItems = [
-  { id: 1, title: '47 students with score <50', subtitle: 'Graduation risk — immediate intervention', icon: AlertTriangle, color: colors.error },
-  { id: 2, title: 'NEP Internship: 68% (target 80%)', subtitle: '342 students need placement by April', icon: Target, color: colors.warning },
-  { id: 3, title: '38 new internships posted this week', subtitle: 'TCS, Infosys, Razorpay, Zepto', icon: Briefcase, color: colors.success },
-  { id: 4, title: 'UGC Grievance Response Due', subtitle: '2 cases require 24hr committee meeting', icon: Clock, color: colors.error }
-];
-
-const branchData = [
-  { label: 'Computer Science', value: 420, color: '#10B981', progress: 100 },
-  { label: 'Electronics', value: 380, color: '#10B981', progress: 90 },
-  { label: 'Mechanical', value: 340, color: '#10B981', progress: 80 },
-  { label: 'Civil', value: 290, color: '#F59E0B', progress: 70 },
-  { label: 'MBA', value: 180, color: '#10B981', progress: 45 },
-  { label: 'Chemical', value: 240, color: '#10B981', progress: 60 },
-];
-
-const empDistribution = [
-  { label: 'Excellent (85-100)', value: 620, percent: '22%', color: '#10B981' },
-  { label: 'Good (70-84)', value: 1140, percent: '40%', color: '#10B981' },
-  { label: 'Average (55-69)', value: 740, percent: '26%', color: '#10B981' },
-  { label: 'At-Risk (<55)', value: 347, percent: '12%', color: '#F59E0B' },
-];
 
 export const CollegeOverviewScreen = () => {
   const insets = useSafeAreaInsets();
@@ -415,10 +390,10 @@ export const CollegeOverviewScreen = () => {
   const displayEmployabilityData = useMemo(() => {
     if (!employabilityDistribution) {
       return [
-        { label: 'Excellent (85-100)', value: 620, percent: '22%', color: '#10B981' },
-        { label: 'Good (70-84)', value: 1140, percent: '40%', color: '#10B981' },
-        { label: 'Average (55-69)', value: 740, percent: '26%', color: '#10B981' },
-        { label: 'At-Risk (<55)', value: 347, percent: '12%', color: '#F59E0B' },
+        { label: 'Excellent (85-100)', value: 0, percent: '0%', color: '#10B981' },
+        { label: 'Good (70-84)', value: 0, percent: '0%', color: '#10B981' },
+        { label: 'Average (55-69)', value: 0, percent: '0%', color: '#10B981' },
+        { label: 'At-Risk (<55)', value: 0, percent: '0%', color: '#F59E0B' },
       ];
     }
     const data = employabilityDistribution;
@@ -459,7 +434,13 @@ export const CollegeOverviewScreen = () => {
     }
     return topSkillGaps.skill_gaps.map((item: any) => {
       const name = item.skill_name || item.skill || item.name || "Unknown Skill";
-      const percentage = item.percentage !== undefined ? Number(item.percentage) : (item.gap_percentage !== undefined ? Number(item.gap_percentage) : (item.percent !== undefined ? Number(item.percent) : 0));
+      const rawPct =
+        item.lack_percent ??
+        item.percentage ??
+        item.gap_percentage ??
+        item.percent ??
+        0;
+      const percentage = Number.isFinite(Number(rawPct)) ? Number(rawPct) : 0;
       
       let icon = Code;
       const lowerName = name.toLowerCase();
@@ -508,6 +489,7 @@ export const CollegeOverviewScreen = () => {
       const value = m.value !== undefined ? Number(m.value) : (m.count !== undefined ? Number(m.count) : 0);
       const valPercent = Math.round((value / maxVal) * 100);
       return {
+        value,
         val: valPercent,
         label: (m.month || m.label || "").substring(0, 3)
       };
@@ -515,7 +497,7 @@ export const CollegeOverviewScreen = () => {
   }, [onboardingGrowth]);
 
   const nextDriveInfo = useMemo(() => {
-    if (!upcomingDrivesList || upcomingDrivesList.length === 0) return "Next: TCS - Mar 15";
+    if (!upcomingDrivesList || upcomingDrivesList.length === 0) return "No upcoming drives scheduled";
     
     const futureDrives = upcomingDrivesList
       .map((d: any) => {
@@ -573,7 +555,7 @@ export const CollegeOverviewScreen = () => {
       },
       {
         id: 4,
-        title: 'NEW THIS SEMESTER',
+        title: 'NEW THIS MONTH',
         value: dashboardSummary !== null && dashboardSummary !== undefined ? formatApiValue(dashboardSummary.new_this_semester) : '0',
         icon: GraduationCap,
         color: '#F59E0B'
@@ -799,25 +781,6 @@ export const CollegeOverviewScreen = () => {
           </View>
         </Card>
 
-        {/* Action Required & Skill Gaps Stack */}
-        <Card style={styles.actionCard}>
-           <View style={styles.sectionHeader}>
-             <AlertTriangle size={18} color={colors.error} />
-             <Text style={styles.sectionTitle}>Action Required</Text>
-           </View>
-           {actionItems.map((item, index) => (
-             <View key={item.id} style={[styles.actionRow, index === actionItems.length - 1 && styles.noBorder]}>
-               <View style={[styles.actionIconBox, { backgroundColor: item.color + '10' }]}>
-                 <item.icon color={item.color} size={18} />
-               </View>
-               <View style={styles.actionInfo}>
-                 <Text style={styles.actionTitle}>{item.title}</Text>
-                 <Text style={styles.actionSubtitle}>{item.subtitle}</Text>
-               </View>
-             </View>
-           ))}
-        </Card>
-
         {/* Skill Gaps Card with Critical Notice */}
         <Card style={styles.sectionCard}>
           <View style={styles.sectionHeader}>
@@ -873,10 +836,10 @@ export const CollegeOverviewScreen = () => {
                    <Text style={styles.additionalStatValue}>
                      {placementStats?.placement_rate !== undefined 
                        ? `${Number(placementStats.placement_rate).toFixed(1)}%` 
-                       : "86%"}
+                       : "0%"}
                    </Text>
-                   <Text style={[styles.additionalStatChange, { color: '#059669' }]}>
-                     {placementStats?.placement_rate !== undefined ? "Live database metric" : "▲ 5% vs last year"}
+                   <Text style={[styles.additionalStatChange, { color: placementStats?.placement_rate !== undefined ? '#059669' : '#64748B' }]}>
+                     {placementStats?.placement_rate !== undefined ? 'Live database metric' : 'No placement data'}
                    </Text>
                 </View>
              </View>
@@ -891,7 +854,7 @@ export const CollegeOverviewScreen = () => {
                    <Text style={styles.additionalStatValue}>
                      {driveCounts?.upcoming_drives !== undefined 
                        ? driveCounts.upcoming_drives 
-                       : upcomingDrivesList.filter((d: any) => d.status === "Registrations Open").length || "12"}
+                       : upcomingDrivesList.filter((d: any) => d.status === "Registrations Open").length}
                    </Text>
                    <Text style={styles.additionalStatSubtitle} numberOfLines={1}>
                      {nextDriveInfo}
@@ -934,16 +897,28 @@ export const CollegeOverviewScreen = () => {
               <Text style={styles.emptyStateText}>No onboarding growth data available</Text>
             </View>
           ) : (
-            <View style={styles.chartContainer}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chartScrollContent}
+            >
                {displayMonthlyData.map((d: any, idx: number) => (
                   <View key={idx} style={styles.chartCol}>
+                     <Text
+                       style={styles.chartValue}
+                       numberOfLines={1}
+                       adjustsFontSizeToFit
+                       minimumFontScale={0.75}
+                     >
+                       {d.value}
+                     </Text>
                      <View style={styles.chartTrack}>
-                        <View style={[styles.chartFill, { height: `${Math.max(d.val, 5)}%` }]} />
+                        <View style={[styles.chartFill, { height: d.value > 0 ? `${Math.max(d.val, 8)}%` : '0%' }]} />
                      </View>
                      <Text style={styles.chartLabel} numberOfLines={1}>{d.label}</Text>
                   </View>
                ))}
-            </View>
+            </ScrollView>
           )}
         </Card>
 
@@ -1052,22 +1027,17 @@ const styles = StyleSheet.create({
   listItemValue: { fontSize: 13, fontWeight: '800', color: '#1E293B' },
   progressBarBg: { height: 6, backgroundColor: '#F1F5F9', borderRadius: 3, overflow: 'hidden' },
   progressBarFill: { height: '100%', borderRadius: 3 },
-  actionCard: { backgroundColor: '#FFF', borderRadius: 20, padding: 20, marginBottom: 16, borderWidth: 1, borderColor: '#E2E8F0', borderLeftWidth: 4, borderLeftColor: '#059669' },
-  actionRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#F8FAFC' },
   noBorder: { borderBottomWidth: 0, paddingBottom: 0 },
-  actionIconBox: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
-  actionInfo: { flex: 1 },
-  actionTitle: { fontSize: 14, fontWeight: '800', color: '#1E293B', marginBottom: 2 },
-  actionSubtitle: { fontSize: 11, color: '#64748B', fontWeight: '500' },
   skillRowMain: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   skillLabelGroup: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   skillBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
   skillBadgeText: { fontSize: 10, fontWeight: '800' },
-  chartContainer: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', height: 160, marginTop: 40 },
-  chartCol: { flex: 1, alignItems: 'center', height: '100%', justifyContent: 'flex-end' },
-  chartTrack: { width: 14, height: '100%', backgroundColor: '#EFF6FF', borderRadius: 7, justifyContent: 'flex-end' },
+  chartScrollContent: { flexDirection: 'row', alignItems: 'flex-end', height: 175, marginTop: 18, paddingHorizontal: 2 },
+  chartCol: { width: 46, alignItems: 'center', height: '100%', justifyContent: 'flex-end', paddingHorizontal: 3 },
+  chartValue: { fontSize: 10, fontWeight: '700', color: '#334155', marginBottom: 6, height: 15, textAlign: 'center' },
+  chartTrack: { width: 14, flex: 1, backgroundColor: '#EFF6FF', borderRadius: 7, justifyContent: 'flex-end', overflow: 'hidden' },
   chartFill: { width: '100%', backgroundColor: '#3B82F6', borderRadius: 7 },
-  chartLabel: { fontSize: 10, color: '#64748B', marginTop: 10, fontWeight: '600' },
+  chartLabel: { fontSize: 10, color: '#64748B', marginTop: 8, fontWeight: '600' },
   viewDetailsText: { fontSize: 12, fontWeight: '800', color: '#2563EB' },
   flexRowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.5)', justifyContent: 'flex-end' },

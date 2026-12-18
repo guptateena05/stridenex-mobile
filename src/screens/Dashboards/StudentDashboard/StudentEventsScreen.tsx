@@ -24,22 +24,23 @@ import {
   Trophy,
   Bell,
   Megaphone,
-  Sparkles,
   Eye,
   CheckCircle2,
   AlertCircle,
   Search,
   X,
-  Plus
+  Plus,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react-native';
 import Animated, { FadeInUp, FadeInRight } from 'react-native-reanimated';
 import { useAuth } from '@/context/AuthContext';
 import { SwipeableRow } from '@/components/Shared/SwipeableRow';
 import { 
-  getMasterData, 
   getStudentByEmail, 
   createStudentEventRegistration, 
-  getCollegeEventList 
+  getCollegeEventList,
+  getCollegeNotices
 } from '@/api/student.services';
 
 // Helper style maps
@@ -95,6 +96,9 @@ export const StudentEventsScreen = () => {
   const [studentCollege, setStudentCollege] = useState<string>("");
   const [selectedEvent, setSelectedEvent] = useState<any | null>(null);
   const [searchVal, setSearchVal] = useState("");
+  const [noticesPage, setNoticesPage] = useState(1);
+  const [noticesTotalPages, setNoticesTotalPages] = useState(1);
+  const [noticesLoading, setNoticesLoading] = useState(false);
 
   const fetchInitialData = useCallback(async () => {
     if (!userName) return;
@@ -120,34 +124,44 @@ export const StudentEventsScreen = () => {
     }
   }, [userName]);
 
-  const fetchNotices = async (college: string) => {
+  const fetchNotices = async (college: string, page = 1) => {
     try {
-      const response = await getMasterData("College Notice", {
-        filters: { college: college },
-        fields: ["college", "notice", "notice_type", "date", "description"]
-      });
+      setNoticesLoading(true);
+      const res: any = await getCollegeNotices(college, page, 10);
+      const data = res?.data || res?.message?.data || res?.message || res;
+      const rawList = Array.isArray(data?.notice)
+        ? data.notice
+        : (Array.isArray(data?.notices)
+          ? data.notices
+          : (Array.isArray(data) ? data : []));
 
-      const apiData = response?.data || response?.message || [];
-      if (Array.isArray(apiData)) {
-        const mappedNotices = apiData.map((item: any, index: number) => {
-          const styles = getNoticeStyles(item.notice_type);
-          return {
-            id: index + 1,
-            title: item.notice || "Untitled Notice",
-            category: item.notice_type || "General",
-            date: item.date || "",
-            icon: styles.icon,
-            color: styles.color,
-            description: item.description || ""
-          };
-        });
-        setNotices(mappedNotices);
+      const mappedNotices = rawList.map((item: any, index: number) => {
+        const noticeStyle = getNoticeStyles(item.notice_type);
+        return {
+          id: item.name || index + 1,
+          title: item.notice || "Untitled Notice",
+          category: item.notice_type || "General",
+          date: item.date || "",
+          icon: noticeStyle.icon,
+          color: noticeStyle.color,
+          description: item.description || ""
+        };
+      });
+      setNotices(mappedNotices);
+      if (data?.pagination) {
+        setNoticesPage(data.pagination.page || page);
+        setNoticesTotalPages(data.pagination.total_pages || 1);
       } else {
-        setNotices([]);
+        setNoticesPage(page);
+        setNoticesTotalPages(1);
       }
     } catch (error) {
       console.error("Error fetching notices:", error);
       setNotices([]);
+      setNoticesPage(1);
+      setNoticesTotalPages(1);
+    } finally {
+      setNoticesLoading(false);
     }
   };
 
@@ -488,7 +502,7 @@ export const StudentEventsScreen = () => {
         ) : (
           /* Notice Board View */
           <View>
-            {loading ? (
+            {loading || noticesLoading ? (
               <View style={styles.loaderBox}>
                 <ActivityIndicator size="large" color={colors.accent.DEFAULT} />
                 <Text style={styles.loaderText}>Loading notices...</Text>
@@ -499,62 +513,59 @@ export const StudentEventsScreen = () => {
                 <Text style={styles.emptyText}>No college notices found.</Text>
               </View>
             ) : (
-              <Animated.View entering={FadeInRight.delay(100)} style={styles.noticeContainer}>
-                {notices.map((notice) => {
-                  const IconComponent = getNoticeStyles(notice.category).icon;
-                  return (
-                    <View key={notice.id} style={styles.noticeItem}>
-                      <View style={[styles.noticeIconBox, { backgroundColor: `${notice.color}15` }]}>
-                        {typeof IconComponent === 'string' ? (
-                          <Bell size={16} color={notice.color} />
-                        ) : (
-                          <IconComponent size={16} color={notice.color} />
-                        )}
-                      </View>
-                      <View style={styles.noticeContent}>
-                        <Text style={styles.noticeTitle} numberOfLines={2}>{notice.title}</Text>
-                        {!!notice.description && (
-                          <Text style={styles.noticeDescription} numberOfLines={2}>{notice.description.replace(/<[^>]*>/g, '')}</Text>
-                        )}
-                        <View style={styles.noticeMetaRow}>
-                          <View style={styles.noticeBadge}>
-                            <Text style={styles.noticeBadgeText}>{notice.category}</Text>
+              <>
+                <Animated.View entering={FadeInRight.delay(100)} style={styles.noticeContainer}>
+                  {notices.map((notice) => {
+                    const IconComponent = getNoticeStyles(notice.category).icon;
+                    return (
+                      <View key={notice.id} style={styles.noticeItem}>
+                        <View style={[styles.noticeIconBox, { backgroundColor: `${notice.color}15` }]}>
+                          {typeof IconComponent === 'string' ? (
+                            <Bell size={16} color={notice.color} />
+                          ) : (
+                            <IconComponent size={16} color={notice.color} />
+                          )}
+                        </View>
+                        <View style={styles.noticeContent}>
+                          <Text style={styles.noticeTitle} numberOfLines={2}>{notice.title}</Text>
+                          {!!notice.description && (
+                            <Text style={styles.noticeDescription} numberOfLines={2}>{notice.description.replace(/<[^>]*>/g, '')}</Text>
+                          )}
+                          <View style={styles.noticeMetaRow}>
+                            <View style={styles.noticeBadge}>
+                              <Text style={styles.noticeBadgeText}>{notice.category}</Text>
+                            </View>
+                            <Text style={styles.noticeDate}>{notice.date}</Text>
                           </View>
-                          <Text style={styles.noticeDate}>{notice.date}</Text>
                         </View>
                       </View>
-                    </View>
-                  );
-                })}
-              </Animated.View>
+                    );
+                  })}
+                </Animated.View>
+
+                {noticesTotalPages > 1 && !!studentCollege && (
+                  <View style={styles.paginationRow}>
+                    <TouchableOpacity
+                      disabled={noticesPage <= 1 || noticesLoading}
+                      onPress={() => fetchNotices(studentCollege, Math.max(1, noticesPage - 1))}
+                      style={[styles.pageBtn, noticesPage <= 1 && styles.pageBtnDisabled]}
+                    >
+                      <ChevronLeft size={16} color={noticesPage <= 1 ? "#CBD5E1" : "#0F172A"} />
+                    </TouchableOpacity>
+                    <Text style={styles.pageIndicator}>Page {noticesPage} of {noticesTotalPages}</Text>
+                    <TouchableOpacity
+                      disabled={noticesPage >= noticesTotalPages || noticesLoading}
+                      onPress={() => fetchNotices(studentCollege, noticesPage + 1)}
+                      style={[styles.pageBtn, noticesPage >= noticesTotalPages && styles.pageBtnDisabled]}
+                    >
+                      <ChevronRight size={16} color={noticesPage >= noticesTotalPages ? "#CBD5E1" : "#0F172A"} />
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </>
             )}
           </View>
         )}
-
-        {/* Featured Event Banner */}
-        <Animated.View entering={FadeInUp.delay(500)} style={{ marginTop: 12 }}>
-          <View style={[styles.featuredBanner, { backgroundColor: '#FFF7ED' }]}>
-            <View style={styles.featuredHeader}>
-              <View style={styles.featuredIconContainer}>
-                <Sparkles size={24} color={colors.accent.DEFAULT} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.featuredTitle}>Tech Summit 2025</Text>
-                <Text style={styles.featuredSubtitle} numberOfLines={2}>India's largest student tech conference</Text>
-                <View style={styles.featuredMetaRow}>
-                  <View style={styles.featuredDetail}>
-                    <Calendar size={12} color="#64748B" />
-                    <Text style={styles.featuredDetailText}>Apr 5-7</Text>
-                  </View>
-                  <View style={styles.featuredDetail}>
-                    <Users size={12} color="#64748B" />
-                    <Text style={styles.featuredDetailText}>500+ colleges</Text>
-                  </View>
-                </View>
-              </View>
-            </View>
-          </View>
-        </Animated.View>
 
         {renderEventDetailsModal()}
         <View style={styles.footerSpacer} />
@@ -655,5 +666,9 @@ const styles = StyleSheet.create({
   modalRegisterBtn: { backgroundColor: colors.accent.DEFAULT, shadowColor: colors.accent.DEFAULT, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.15, shadowRadius: 6 },
   modalRegisteredBtn: { backgroundColor: '#10B981', shadowColor: '#10B981', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.15, shadowRadius: 6 },
 
+  paginationRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 12, marginBottom: 16 },
+  pageBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', justifyContent: 'center', alignItems: 'center' },
+  pageBtnDisabled: { opacity: 0.45 },
+  pageIndicator: { fontSize: 13, fontWeight: '700', color: '#64748B' },
   footerSpacer: { height: 40 }
 });

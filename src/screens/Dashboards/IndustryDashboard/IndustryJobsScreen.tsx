@@ -205,6 +205,10 @@ export const IndustryJobsScreen = () => {
     }
   };
 
+  const hasCourseSelected = Array.isArray(formValues.course)
+    ? formValues.course.length > 0
+    : Boolean(formValues.course);
+
   const jobFields: FormField[] = useMemo(() => [
     {
       fieldname: 'job_title',
@@ -318,7 +322,11 @@ export const IndustryJobsScreen = () => {
       label: 'Department',
       fieldtype: 'Link',
       apiEndpoint: 'method/stridenex_app.stridenex_app.doctype.college_department.college_department.get_departments_by_course',
-      apiParams: { courses: formValues.course ? (Array.isArray(formValues.course) ? formValues.course.join(',') : formValues.course) : '' },
+      apiParams: hasCourseSelected
+        ? { courses: Array.isArray(formValues.course) ? formValues.course.join(',') : formValues.course }
+        : undefined,
+      disabled: !hasCourseSelected,
+      placeholder: hasCourseSelected ? 'Select Department' : 'Please select a Course first',
       multiSelect: true,
       required: true,
       allowCustom: false
@@ -534,6 +542,9 @@ export const IndustryJobsScreen = () => {
                 fields={jobFields}
                 onSubmit={handleFormSubmit}
                 onChange={handleFormChange}
+                onValuesChange={(_vals, changedField) =>
+                  changedField === 'course' ? { department: [] } : {}
+                }
                 onCreateCustomValue={handleCreateCustomValue}
                 loading={modalLoading}
                 initialValues={formValues}
