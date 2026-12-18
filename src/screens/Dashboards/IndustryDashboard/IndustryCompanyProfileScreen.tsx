@@ -166,7 +166,7 @@ export const IndustryCompanyProfileScreen = () => {
   }, [fetchSkills, fetchPipelineCounts]);
 
   const companyStats = useMemo(() => [
-    { label: "Industry", value: industryData?.industry_sector || "N/A", icon: Layers, color: "#0A8099", bg: "#E6F5F8" },
+    { label: "Industry", value: industryData?.industry_sector || industryData?.other_industry_sector || "N/A", icon: Layers, color: "#0A8099", bg: "#E6F5F8" },
     { label: "Size", value: industryData?.employee_head_count || "N/A", icon: Users, color: "#F97316", bg: "#FFF7ED" },
     { label: "HQ", value: industryData?.headquarters || "N/A", icon: MapPin, color: "#10B981", bg: "#ECFDF5" },
     { label: "Website", value: industryData?.company_website || "N/A", icon: Globe, color: "#6366F1", bg: "#EEF2FF" },
@@ -347,6 +347,10 @@ export const IndustryCompanyProfileScreen = () => {
 
         setProfileFormValues((prev: any) => ({
           ...prev,
+          city: fetchedCity,
+          state: fetchedState,
+          country: fetchedCountry,
+          pincode: fetchedPincode || pincode || prev.pincode || '',
           location: {
             ...(prev.location || {}),
             latitude: lat,
@@ -372,15 +376,49 @@ export const IndustryCompanyProfileScreen = () => {
     setUpdateLoading(true);
     try {
       const {
-        address_line_1, address_line_2, city, state, district, tahsil, country, pincode, map_link,
+        address_line_1, address_line_2, pincode, map_link,
         specializations, operating_hours, location, ...rest
       } = profileFormValues;
 
-      // Transform data to match backend structure
+      const resolvedCity = location?.city ?? rest.city ?? '';
+      const resolvedState = location?.state ?? rest.state ?? '';
+      const resolvedDistrict = location?.district ?? rest.district ?? '';
+      const resolvedTahsil = location?.tahsil ?? rest.tahsil ?? '';
+      const resolvedCountry = location?.country ?? rest.country ?? '';
+
+      const sectorValue = rest.industry_sector || '';
+      const isKeepingOtherSector =
+        !industryData?.industry_sector &&
+        !!industryData?.other_industry_sector &&
+        sectorValue === industryData.other_industry_sector;
+
+      const businessTypeValue = rest.business_type || '';
+      const isKeepingOtherBusinessType =
+        !industryData?.business_type &&
+        !!industryData?.other_business_type &&
+        businessTypeValue === industryData.other_business_type;
+
+      // Transform data to match backend structure while keeping top-level location fields intact
       const payload = {
         ...rest,
+        industry_sector: isKeepingOtherSector ? '' : sectorValue,
+        other_industry_sector: isKeepingOtherSector ? sectorValue : (sectorValue === industryData?.industry_sector ? (rest.other_industry_sector || '') : ''),
+        business_type: isKeepingOtherBusinessType ? '' : businessTypeValue,
+        other_business_type: isKeepingOtherBusinessType ? businessTypeValue : (businessTypeValue === industryData?.business_type ? (rest.other_business_type || '') : ''),
+        city: resolvedCity,
+        state: resolvedState,
+        district: resolvedDistrict,
+        tahsil: resolvedTahsil,
+        country: resolvedCountry,
         specializations: (specializations || []).map((s: string | any) => ({ specialization: s.specialization || s })),
-        location: profileFormValues.location || {},
+        location: {
+          ...(location || {}),
+          city: resolvedCity,
+          state: resolvedState,
+          district: resolvedDistrict,
+          tahsil: resolvedTahsil,
+          country: resolvedCountry,
+        },
         operating_hours: profileFormValues.operating_hours || []
       };
 
@@ -536,18 +574,35 @@ export const IndustryCompanyProfileScreen = () => {
 
   const initialFormValues = useMemo(() => {
     if (!industryData) return {};
+    const cityVal = industryData.city || industryData.location?.city || '';
+    const stateVal = industryData.state || industryData.location?.state || '';
+    const districtVal = industryData.district || industryData.location?.district || '';
+    const tahsilVal = industryData.tahsil || industryData.location?.tahsil || '';
+    const countryVal = industryData.country || industryData.location?.country || '';
     return {
       ...industryData,
+      industry_sector: industryData.industry_sector || industryData.other_industry_sector || '',
+      business_type: industryData.business_type || industryData.other_business_type || '',
+      other_industry_sector: industryData.other_industry_sector || '',
+      other_business_type: industryData.other_business_type || '',
       specializations: (industryData.specializations || []).map((s: any) => s.specialization || s),
       address_line_1: industryData.location?.address_line_1 || '',
       address_line_2: industryData.location?.address_line_2 || '',
-      city: industryData.location?.city || '',
-      state: industryData.location?.state || '',
-      district: industryData.location?.district || '',
-      tahsil: industryData.location?.tahsil || '',
-      country: industryData.location?.country || '',
+      city: cityVal,
+      state: stateVal,
+      district: districtVal,
+      tahsil: tahsilVal,
+      country: countryVal,
       pincode: industryData.location?.pincode || '',
       map_link: industryData.location?.map_link || '',
+      location: {
+        ...(industryData.location || {}),
+        city: cityVal,
+        state: stateVal,
+        district: districtVal,
+        tahsil: tahsilVal,
+        country: countryVal,
+      },
     };
   }, [industryData]);
 
@@ -609,7 +664,7 @@ export const IndustryCompanyProfileScreen = () => {
                 </View>
               </View>
               <Text style={styles.heroSub} numberOfLines={1}>
-                {industryData?.headquarters || industryData?.location?.city || 'Location not set'} • {industryData?.industry_sector || 'Industry not set'}
+                {industryData?.headquarters || industryData?.location?.city || industryData?.city || 'Location not set'} • {industryData?.industry_sector || industryData?.other_industry_sector || 'Industry not set'}
               </Text>
             </View>
             <TouchableOpacity
@@ -997,7 +1052,9 @@ export const IndustryCompanyProfileScreen = () => {
                     style={styles.locationInput}
                     value={profileFormValues.location?.pincode || ''}
                     onChangeText={(val) => setProfileFormValues((prev: any) => ({
-                      ...prev, location: { ...(prev.location || {}), pincode: val }
+                      ...prev,
+                      pincode: val,
+                      location: { ...(prev.location || {}), pincode: val }
                     }))}
                     onBlur={() => geocodeAddress(profileFormValues.location)}
                     placeholder="e.g. 202025"
@@ -1005,6 +1062,31 @@ export const IndustryCompanyProfileScreen = () => {
                   />
                 </View>
               </View>
+
+              {[
+                { key: 'city', label: 'CITY', placeholder: 'e.g. Jaipur' },
+                { key: 'district', label: 'DISTRICT', placeholder: 'e.g. Jaipur' },
+                { key: 'tahsil', label: 'TAHSIL / TALUKA', placeholder: 'e.g. Sanganer' },
+                { key: 'state', label: 'STATE', placeholder: 'e.g. Rajasthan' },
+                { key: 'country', label: 'COUNTRY', placeholder: 'e.g. India' },
+              ].map((locField) => (
+                <View key={locField.key} style={styles.locationInputGroup}>
+                  <Text style={styles.locationLabel}>{locField.label}</Text>
+                  <View style={styles.locationInputWrapper}>
+                    <MapPin size={16} color="#94A3B8" style={{ marginLeft: 12 }} />
+                    <TextInput
+                      style={styles.locationInput}
+                      value={profileFormValues.location?.[locField.key] ?? profileFormValues[locField.key] ?? ''}
+                      onChangeText={(val) => setProfileFormValues((prev: any) => ({
+                        ...prev,
+                        [locField.key]: val,
+                        location: { ...(prev.location || {}), [locField.key]: val }
+                      }))}
+                      placeholder={locField.placeholder}
+                    />
+                  </View>
+                </View>
+              ))}
 
               <View style={styles.mapPreviewContainer}>
                 <View style={styles.mapPreviewHeader}>
@@ -1093,6 +1175,12 @@ export const IndustryCompanyProfileScreen = () => {
           onLocationSelect={(data: LocationData) => {
             setProfileFormValues((prev: any) => ({
               ...prev,
+              address_line_1: data.address_line_1,
+              address_line_2: data.address_line_2,
+              city: data.city,
+              state: data.state,
+              country: data.country,
+              pincode: data.pincode,
               location: {
                 ...prev.location,
                 address_line_1: data.address_line_1,

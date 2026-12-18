@@ -82,7 +82,7 @@ export const StudentProjectsScreen = () => {
         return app.internship === item.name;
       }
       if (type === "Project") {
-        return app.project === item.name;
+        return app.project === item.name || (item.project_name && app.project === item.project_name);
       }
       if (type === "Job") {
         return app.job_profile === item.name;
@@ -127,7 +127,10 @@ export const StudentProjectsScreen = () => {
 
   const handleRejectOffer = async (item: any, type: string) => {
     const appName = getApplicationName(item, type);
-    if (!appName) return;
+    if (!appName) {
+      Alert.alert("Error", "Application ID not found. Please try refreshing the screen.");
+      return;
+    }
     
     Alert.alert(
       "Reject Offer",
@@ -240,6 +243,17 @@ export const StudentProjectsScreen = () => {
   const fetchProjectsData = useCallback(async (profileData?: any, searchVal?: string) => {
     try {
       const profile = profileData || studentProfile || {};
+      let appsList: any[] = [];
+      if (userName) {
+        try {
+          const resApps = await getStudentApplications({ student: userName, opportunity_type: "Project" });
+          appsList = resApps?.data?.data || resApps?.message?.data || resApps?.data || resApps?.message || [];
+          setStudentApplications(Array.isArray(appsList) ? appsList : []);
+        } catch (err) {
+          console.error("Error fetching student project applications list:", err);
+        }
+      }
+
       const response = await getStudentProjectList(
         userName || undefined,
         profile.course || null,
@@ -248,7 +262,20 @@ export const StudentProjectsScreen = () => {
         searchVal !== undefined ? searchVal : search
       );
       const dataContainer = (response?.data && typeof response.data === 'object' && !Array.isArray(response.data)) ? response : (response?.message && typeof response.message === 'object' ? response.message : response);
-      const mappedProjects = dataContainer?.data?.projects || dataContainer?.projects || [];
+      const rawProjects = dataContainer?.data?.projects || dataContainer?.projects || [];
+      const mappedProjects = (Array.isArray(rawProjects) ? rawProjects : []).map((item: any) => {
+        const match = (Array.isArray(appsList) ? appsList : []).find(
+          (app: any) => app.project === item.name || (item.project_name && app.project === item.project_name)
+        );
+        if (match) {
+          return {
+            ...item,
+            applied_status: item.applied_status || match.status,
+            application: item.application || match.name,
+          };
+        }
+        return item;
+      });
 
       const stats = dataContainer?.data?.statistics || dataContainer?.statistics || {};
       const pag = dataContainer?.data?.pagination || dataContainer?.pagination || null;

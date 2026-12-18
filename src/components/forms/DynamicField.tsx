@@ -296,6 +296,7 @@ export default function DynamicField({ field, value, onChange, onCreateCustomVal
   };
 
   const removeSelectedItem = (itemToRemove: string) => {
+    if (field.read_only || field.disabled) return;
     if (Array.isArray(value)) {
       onChange(field.fieldname, value.filter((v: string) => v !== itemToRemove));
     }

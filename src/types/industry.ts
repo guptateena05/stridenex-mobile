@@ -19,8 +19,15 @@ export interface IndustryData {
   company_name: string;
   about: string | null;
   business_type?: string;
+  other_business_type?: string;
   industry_sector?: string;
+  other_industry_sector?: string;
   headquarters?: string | null;
+  city?: string;
+  district?: string;
+  tahsil?: string;
+  state?: string;
+  country?: string;
   employee_head_count?: string;
   cin?: string | null;
   gst_number?: string | null;
