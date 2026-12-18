@@ -681,11 +681,11 @@ export const getSessionReviewStatus = async (payload: { booking_name: string }) 
 /**
  * Fetch mentor offerings list.
  */
-export const getMentorOfferings = async (mentorEmail: string) => {
+export const getMentorOfferings = async (mentorEmail: string, status?: string) => {
   try {
     const response = await api.get(
       `method/stridenex_app.stridenex_app.doctype.mentor_offering.mentor_offering.get_mentor_offerings`,
-      { params: { mentor: mentorEmail } }
+      { params: status ? { mentor: mentorEmail, status } : { mentor: mentorEmail } }
     );
     return response.data;
   } catch (error) {

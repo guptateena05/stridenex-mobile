@@ -176,6 +176,8 @@ export const StudentCommunityScreen = ({ navigation }: any) => {
           tags: Array.isArray(channelDetails.tags)
             ? channelDetails.tags
             : (Array.isArray(commObj?.tags) ? commObj.tags : []),
+          community_owner: channelDetails.community_owner || channelDetails.owner || commObj?.community_owner || commObj?.owner,
+          owner: channelDetails.owner || channelDetails.community_owner || commObj?.owner || commObj?.community_owner,
           prettyName: formatChannelNameStr(channelDetails.community_name || channelDetails.name),
         });
       } else {
@@ -193,8 +195,34 @@ export const StudentCommunityScreen = ({ navigation }: any) => {
     const commObj = communities.find(c => c.id === joiningChannelId);
     try {
       setIsJoining(true);
-      await joinCommunity({ community: joiningChannelId, student: studentEmail });
-      
+      const res = await joinCommunity({ community: joiningChannelId, student: studentEmail });
+
+      const resMessageObj = res?.message;
+      const resSuccess = resMessageObj?.success ?? res?.success;
+      const responseText =
+        typeof resMessageObj?.message === "string"
+          ? resMessageObj.message
+          : typeof resMessageObj === "string"
+            ? resMessageObj
+            : typeof res?.message === "string"
+              ? res.message
+              : "";
+
+      if (resSuccess === false || responseText.toLowerCase().includes("already pending")) {
+        if (responseText.toLowerCase().includes("already pending")) {
+          setCommunities(prev => prev.map(c => c.id === joiningChannelId ? { ...c, action: 'pending' } : c));
+          setShowTermsModal(false);
+          loadCommunities(false);
+          Alert.alert(
+            "Request Already Pending",
+            responseText || "Your membership request is already pending owner approval."
+          );
+          return;
+        }
+        Alert.alert("Error", responseText || "Failed to join community");
+        return;
+      }
+
       if (commObj?.category === 'Private' || commObj?.community_type === 'Private') {
         setCommunities(prev => prev.map(c => c.id === joiningChannelId ? { ...c, action: 'pending' } : c));
         setShowTermsModal(false);
@@ -235,6 +263,8 @@ export const StudentCommunityScreen = ({ navigation }: any) => {
                     tags: Array.isArray(channelDetails.tags)
                       ? channelDetails.tags
                       : (Array.isArray(commObj?.tags) ? commObj.tags : []),
+                    community_owner: channelDetails.community_owner || channelDetails.owner || commObj?.community_owner || commObj?.owner,
+                    owner: channelDetails.owner || channelDetails.community_owner || commObj?.owner || commObj?.community_owner,
                     prettyName: formatChannelNameStr(channelDetails.community_name || channelDetails.name),
                   });
                 } else {
@@ -250,7 +280,14 @@ export const StudentCommunityScreen = ({ navigation }: any) => {
         }, 300);
       }
     } catch (err: any) {
-      Alert.alert("Error", getErrorMessage(err, "Could not join community"));
+      const errMsg = getErrorMessage(err, "Could not join community");
+      if (errMsg.toLowerCase().includes("already pending")) {
+        setCommunities(prev => prev.map(c => c.id === joiningChannelId ? { ...c, action: 'pending' } : c));
+        setShowTermsModal(false);
+        Alert.alert("Request Already Pending", errMsg);
+      } else {
+        Alert.alert("Error", errMsg);
+      }
     } finally {
       setIsJoining(false);
     }
@@ -361,7 +398,22 @@ export const StudentCommunityScreen = ({ navigation }: any) => {
     }
   };
 
+  const studentEmailLower = (studentEmail || "").trim().toLowerCase();
+  const studentPrefix = studentEmailLower.includes("@") ? studentEmailLower.split("@")[0] : studentEmailLower;
+  const selectedCommOwner = (selectedChannel?.community_owner || selectedChannel?.owner || "").trim().toLowerCase();
+  const selectedCommOwnerPrefix = selectedCommOwner.includes("@") ? selectedCommOwner.split("@")[0] : selectedCommOwner;
+  const isOwner = Boolean(
+    studentEmailLower &&
+    selectedCommOwner &&
+    (studentEmailLower === selectedCommOwner ||
+      (studentPrefix && selectedCommOwnerPrefix && studentPrefix === selectedCommOwnerPrefix))
+  );
+
   const handleCreateCategory = async () => {
+    if (!isOwner) {
+      Alert.alert("Permission Denied", "Only the community creator can add categories.");
+      return;
+    }
     if (!newCatName.trim()) return;
     try {
       const createRes = await createCategory({
@@ -387,6 +439,10 @@ export const StudentCommunityScreen = ({ navigation }: any) => {
   };
 
   const handleCreateTag = async () => {
+    if (!isOwner) {
+      Alert.alert("Permission Denied", "Only the community creator can add tags.");
+      return;
+    }
     if (!newTagTitle.trim()) return;
     try {
       await createTag({ title: newTagTitle.trim() });
@@ -658,7 +714,7 @@ export const StudentCommunityScreen = ({ navigation }: any) => {
         </ScrollView>
 
         {/* Modals */}
-        <Modal visible={showCreateCategoryModal} transparent animationType="fade">
+        <Modal visible={isOwner && showCreateCategoryModal} transparent animationType="fade">
           <View style={styles.modalBg}>
             <View style={styles.modalContent}>
               <Text style={styles.modalTitle}>New Category</Text>
@@ -672,7 +728,7 @@ export const StudentCommunityScreen = ({ navigation }: any) => {
           </View>
         </Modal>
 
-        <Modal visible={showCreateTagModal} transparent animationType="fade">
+        <Modal visible={isOwner && showCreateTagModal} transparent animationType="fade">
           <View style={styles.modalBg}>
             <View style={styles.modalContent}>
               <Text style={styles.modalTitle}>New Tag</Text>
