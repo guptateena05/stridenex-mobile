@@ -555,7 +555,7 @@ export const CollegeOverviewScreen = () => {
       },
       {
         id: 4,
-        title: 'NEW THIS SEMESTER',
+        title: 'NEW THIS MONTH',
         value: dashboardSummary !== null && dashboardSummary !== undefined ? formatApiValue(dashboardSummary.new_this_semester) : '0',
         icon: GraduationCap,
         color: '#F59E0B'
@@ -838,8 +838,8 @@ export const CollegeOverviewScreen = () => {
                        ? `${Number(placementStats.placement_rate).toFixed(1)}%` 
                        : "0%"}
                    </Text>
-                   <Text style={[styles.additionalStatChange, { color: '#059669' }]}>
-                     Live database metric
+                   <Text style={[styles.additionalStatChange, { color: placementStats?.placement_rate !== undefined ? '#059669' : '#64748B' }]}>
+                     {placementStats?.placement_rate !== undefined ? 'Live database metric' : 'No placement data'}
                    </Text>
                 </View>
              </View>

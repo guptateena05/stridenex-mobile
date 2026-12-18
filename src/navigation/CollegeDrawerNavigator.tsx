@@ -23,11 +23,9 @@ import {
   FileText,
   CheckSquare,
   Briefcase,
-  Rocket,
   HelpCircle
 } from 'lucide-react-native';
 import { SupportScreen } from '@/screens/Dashboards/Shared/SupportScreen';
-import { EntrepreneurDrawerNavigator } from './EntrepreneurDrawerNavigator';
 
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
 import { SharedBottomTabs, TabConfig } from './SharedBottomTabs';
@@ -40,8 +38,7 @@ const CollegeTabs = () => {
     { name: "Student Analytics", component: CollegeStudentsScreen, icon: Users },
     { name: "Campus Drives", component: CollegePlacementScreen, icon: Briefcase, initialParams: { tab: 'drives' } },
     { name: "Interventions", component: CollegeInterventionsScreen, icon: Target },
-    { name: "Notice Board", component: CollegeNoticeBoardScreen, icon: BookOpen },
-    { name: "VentureLab", component: CollegeOverviewScreen, icon: Rocket }
+    { name: "Notice Board", component: CollegeNoticeBoardScreen, icon: BookOpen }
   ];
   return <SharedBottomTabs tabs={tabs} activeTintColor="#10b981" />;
 };
@@ -162,22 +159,6 @@ export const CollegeDrawerNavigator = () => {
         name="Community"
         component={CollegeCommunityScreen}
         options={{ drawerIcon: ({ color, size }) => <Users color={color} size={size} /> }}
-      />
-      <Drawer.Screen
-        name="VentureLab"
-        component={EntrepreneurDrawerNavigator}
-        options={{
-          headerShown: false,
-          drawerIcon: ({ color, size }) => <Rocket color={color} size={size} />
-        }}
-      />
-      <Drawer.Screen
-        name="Entrepreneurship"
-        component={EntrepreneurDrawerNavigator}
-        options={{
-          headerShown: false,
-          drawerItemStyle: { display: 'none' }
-        }}
       />
       {/* <Drawer.Screen
         name="Reports"

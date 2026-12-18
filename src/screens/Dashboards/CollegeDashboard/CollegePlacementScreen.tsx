@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl, Modal, FlatList, TextInput, Alert, KeyboardAvoidingView, Platform } from 'react-native';
 import { colors } from '@/theme/colors';
 import { typography } from '@/theme/typography';
@@ -6,7 +6,7 @@ import { spacing } from '@/theme/spacing';
 import { Card } from '@/components/Shared/Card';
 import { StatsCard } from '@/components/dashboard/StatsCard';
 import Animated, { FadeInUp, FadeInRight } from 'react-native-reanimated';
-import { Send, Star, Calendar, BarChart, Building2, TrendingUp, Award, ChevronDown, ChevronRight, Briefcase, Search, X, Sliders, CheckCircle2, AlertCircle, Plus, Download, ArrowLeft, Mail, Bell, Trash2, Edit, Clock, IndianRupee, Users, Trophy, FileText } from 'lucide-react-native';
+import { Send, Star, Calendar, BarChart, Building2, TrendingUp, Award, ChevronDown, ChevronRight, Briefcase, Search, X, Sliders, CheckCircle2, AlertCircle, Plus, ArrowLeft, Mail, Bell, Trash2, Edit, Clock, IndianRupee, Users, Trophy, FileText } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
 import { SwipeableRow } from '@/components/Shared/SwipeableRow';
 import { SkeletonLoader } from '@/components/Shared/SkeletonLoader';
@@ -30,8 +30,6 @@ import {
   updateCollegeDrive,
   deleteCollegeDrive,
   getPlacementFunnel,
-  exportEligibleStudents,
-  exportNotEligibleStudents,
   getMasterData
 } from '@/api/college.services';
 import DynamicForm from '@/components/forms/DynamicForm';
@@ -122,14 +120,41 @@ export const CollegePlacementScreen = ({ route }: any) => {
   const [eligibilityBacklog, setEligibilityBacklog] = useState('');
   const [eligibilityAcademicYear, setEligibilityAcademicYear] = useState("All");
   const [isYearSelectorOpen, setIsYearSelectorOpen] = useState(false);
+  const [isCgpaSelectorOpen, setIsCgpaSelectorOpen] = useState(false);
+  const [isBacklogSelectorOpen, setIsBacklogSelectorOpen] = useState(false);
   const availableYears = ["All", "First Year", "Second Year", "Third Year", "Final Year"];
+  const cgpaOptions = ["", "0.0", "1.0", "2.0", "3.0", "4.0", "5.0", "6.0", "6.5", "7.0", "7.5", "8.0", "8.5", "9.0", "9.5", "10.0"];
+  const backlogOptions = ["", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
   const [tabEligibleStudents, setTabEligibleStudents] = useState<any[]>([]);
   const [tabNonEligibleStudents, setTabNonEligibleStudents] = useState<any[]>([]);
   const [eligibilityLoading, setEligibilityLoading] = useState(false);
+  const ELIGIBILITY_PAGE_SIZE = 200;
+  const [eligiblePage, setEligiblePage] = useState(1);
+  const [ineligiblePage, setIneligiblePage] = useState(1);
+  const [eligiblePagination, setEligiblePagination] = useState<{
+    totalCount?: number;
+    totalPages: number;
+    hasNext: boolean;
+    hasPrev: boolean;
+  }>({ totalPages: 1, hasNext: false, hasPrev: false });
+  const [ineligiblePagination, setIneligiblePagination] = useState<{
+    totalCount?: number;
+    totalPages: number;
+    hasNext: boolean;
+    hasPrev: boolean;
+  }>({ totalPages: 1, hasNext: false, hasPrev: false });
+  const scrollViewRef = useRef<ScrollView>(null);
   const [eligibilityActiveFilter, setEligibilityActiveFilter] = useState<'eligible' | 'ineligible'>('eligible');
   const [statsSectionActiveFilter, setStatsSectionActiveFilter] = useState<'funnel' | 'salary' | 'partners' | 'branches'>('funnel');
   const [isBranchSelectorOpen, setIsBranchSelectorOpen] = useState(false);
   const [availableBranches, setAvailableBranches] = useState<string[]>([]);
+  const [eligibilityBranchSearch, setEligibilityBranchSearch] = useState('');
+  const [eligibilityBranchPage, setEligibilityBranchPage] = useState(1);
+  const [eligibilityBranchTotalPages, setEligibilityBranchTotalPages] = useState(1);
+  const [eligibilityBranchHasNext, setEligibilityBranchHasNext] = useState(false);
+  const [eligibilityBranchHasPrev, setEligibilityBranchHasPrev] = useState(false);
+  const [eligibilityBranchOptions, setEligibilityBranchOptions] = useState<string[]>([]);
+  const [eligibilityBranchLoading, setEligibilityBranchLoading] = useState(false);
 
   const checkStudentEligibility = useCallback((
     student: any,
@@ -218,27 +243,58 @@ export const CollegePlacementScreen = ({ route }: any) => {
     return { eligible: true };
   }, []);
 
-  // Fetch branches dynamically
+  // Fetch branches dynamically for Eligibility Branch Selector modal (with live search + pagination)
+  const fetchEligibilityBranches = useCallback(async (page = 1, search = '') => {
+    setEligibilityBranchLoading(true);
+    try {
+      const res = await getMasterData("College Department", {
+        page,
+        page_size: 50,
+        search,
+        fields: ["name", "department_name"],
+      });
+      const arr = Array.isArray(res?.data) ? res.data : [];
+      const names: string[] = Array.from(
+        new Set(
+          arr
+            .map((item: any) => item?.name || item?.department_name || item?.branch_name || item?.branch || String(item))
+            .filter(Boolean)
+        )
+      );
+      setEligibilityBranchOptions(names);
+      if (page === 1 && !search) {
+        setAvailableBranches(names);
+      }
+      if (res?.pagination) {
+        setEligibilityBranchPage(res.pagination.page || page);
+        setEligibilityBranchTotalPages(res.pagination.total_pages || 1);
+        setEligibilityBranchHasNext(Boolean(res.pagination.has_next));
+        setEligibilityBranchHasPrev(Boolean(res.pagination.has_prev));
+      } else {
+        setEligibilityBranchPage(page);
+        setEligibilityBranchTotalPages(1);
+        setEligibilityBranchHasNext(false);
+        setEligibilityBranchHasPrev(page > 1);
+      }
+    } catch (err) {
+      console.error("Failed to fetch branches from master:", err);
+    } finally {
+      setEligibilityBranchLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!isCurrentFocused) return;
-    const fetchBranches = async () => {
-      try {
-        const res = await getMasterData("College Department", {
-          page_size: 200,
-          fields: ["name", "department_name"],
-        });
-        const raw = res?.data ?? res?.message?.data ?? res?.message ?? res;
-        const arr = Array.isArray(raw) ? raw : (Array.isArray(raw?.data) ? raw.data : []);
-        const names = arr
-          .map((item: any) => item.name || item.department_name || item.branch_name || item.branch || String(item))
-          .filter(Boolean);
-        setAvailableBranches(Array.from(new Set(names)));
-      } catch (err) {
-        console.error("Failed to fetch branches from master:", err);
-      }
-    };
-    fetchBranches();
-  }, [isCurrentFocused]);
+    fetchEligibilityBranches(1, '');
+  }, [isCurrentFocused, fetchEligibilityBranches]);
+
+  useEffect(() => {
+    if (!isBranchSelectorOpen) return;
+    const timer = setTimeout(() => {
+      fetchEligibilityBranches(1, eligibilityBranchSearch);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [isBranchSelectorOpen, eligibilityBranchSearch, fetchEligibilityBranches]);
 
   // Fetch skills dynamically
   useEffect(() => {
@@ -475,7 +531,11 @@ export const CollegePlacementScreen = ({ route }: any) => {
     }
   };
 
-  const fetchEligibilityTab = async (collegeName: string) => {
+  const fetchEligibilityTab = async (
+    collegeName: string,
+    targetEligiblePage = eligiblePage,
+    targetIneligiblePage = ineligiblePage
+  ) => {
     try {
       setEligibilityLoading(true);
       const branchStr = eligibilityBranches.join(",");
@@ -487,8 +547,8 @@ export const CollegePlacementScreen = ({ route }: any) => {
           backlog: eligibilityBacklog,
           college: collegeName,
           academic_year: academicYearParam,
-          page: 1,
-          page_size: 200
+          page: targetEligiblePage,
+          page_size: ELIGIBILITY_PAGE_SIZE
         }),
         getNonEligibleStudents({
           branch: branchStr,
@@ -496,15 +556,45 @@ export const CollegePlacementScreen = ({ route }: any) => {
           backlog: eligibilityBacklog,
           college: collegeName,
           academic_year: academicYearParam,
-          page: 1,
-          page_size: 200
+          page: targetIneligiblePage,
+          page_size: ELIGIBILITY_PAGE_SIZE
         })
       ]);
 
       const getStudentKey = (s: any) =>
         String(s?.student_id || s?.email_id || s?.email || s?.user_email || s?.name || '');
 
+      const parsePaginationMeta = (raw: any, page: number, itemCount: number) => {
+        const meta = raw?.pagination || raw?.eligible?.pagination || raw?.not_eligible?.pagination || raw;
+        const rawTotal = meta?.total ?? meta?.total_count ?? meta?.count ?? raw?.total ?? raw?.total_count ?? raw?.count;
+        const parsedTotal = rawTotal !== undefined && rawTotal !== null && rawTotal !== '' ? Number(rawTotal) : undefined;
+        const totalCount = parsedTotal !== undefined && Number.isFinite(parsedTotal) ? parsedTotal : undefined;
+        const rawTotalPages = meta?.total_pages ?? raw?.total_pages;
+        const totalPages =
+          rawTotalPages !== undefined && rawTotalPages !== null && Number(rawTotalPages) > 0
+            ? Number(rawTotalPages)
+            : totalCount !== undefined
+              ? Math.max(1, Math.ceil(totalCount / ELIGIBILITY_PAGE_SIZE))
+              : itemCount >= ELIGIBILITY_PAGE_SIZE
+                ? page + 1
+                : page;
+        const hasNext =
+          meta?.has_next !== undefined
+            ? Boolean(meta.has_next)
+            : totalCount !== undefined
+              ? page < totalPages
+              : itemCount >= ELIGIBILITY_PAGE_SIZE;
+        const hasPrev = meta?.has_prev !== undefined ? Boolean(meta.has_prev) : page > 1;
+        return { totalCount, totalPages, hasNext, hasPrev };
+      };
+
       let rawEligibleArr: any[] = [];
+      let eligibleMeta = { totalPages: targetEligiblePage, hasNext: false, hasPrev: targetEligiblePage > 1 } as {
+        totalCount?: number;
+        totalPages: number;
+        hasNext: boolean;
+        hasPrev: boolean;
+      };
       if (eligibleRes.status === "fulfilled") {
         const raw = eligibleRes.value?.message ?? eligibleRes.value?.data ?? eligibleRes.value;
         if (raw) {
@@ -521,10 +611,17 @@ export const CollegePlacementScreen = ({ route }: any) => {
           } else if (Array.isArray(raw.students)) {
             rawEligibleArr = raw.students;
           }
+          eligibleMeta = parsePaginationMeta(raw, targetEligiblePage, rawEligibleArr.length);
         }
       }
 
       let rawNonEligibleArr: any[] = [];
+      let ineligibleMeta = { totalPages: targetIneligiblePage, hasNext: false, hasPrev: targetIneligiblePage > 1 } as {
+        totalCount?: number;
+        totalPages: number;
+        hasNext: boolean;
+        hasPrev: boolean;
+      };
       if (nonEligibleRes.status === "fulfilled") {
         const raw = nonEligibleRes.value?.message ?? nonEligibleRes.value?.data ?? nonEligibleRes.value;
         if (raw) {
@@ -545,6 +642,7 @@ export const CollegePlacementScreen = ({ route }: any) => {
           } else if (Array.isArray(raw.students)) {
             rawNonEligibleArr = raw.students;
           }
+          ineligibleMeta = parsePaginationMeta(raw, targetIneligiblePage, rawNonEligibleArr.length);
         }
       }
 
@@ -584,6 +682,8 @@ export const CollegePlacementScreen = ({ route }: any) => {
 
       setTabEligibleStudents(verifiedEligible);
       setTabNonEligibleStudents(combinedNonEligible);
+      setEligiblePagination(eligibleMeta);
+      setIneligiblePagination(ineligibleMeta);
     } catch (err) {
       console.error("Error loading eligibility tab:", err);
     } finally {
@@ -714,9 +814,11 @@ export const CollegePlacementScreen = ({ route }: any) => {
   useEffect(() => {
     if (!isCurrentFocused || !collegeDetails || activeTab !== 'eligibility') return;
     const collegeName = collegeDetails.name || collegeDetails.college_name || userName;
-    
+    setEligiblePage(1);
+    setIneligiblePage(1);
+
     const delayDebounceFn = setTimeout(() => {
-      fetchEligibilityTab(collegeName);
+      fetchEligibilityTab(collegeName, 1, 1);
     }, 500);
 
     return () => clearTimeout(delayDebounceFn);
@@ -750,7 +852,7 @@ export const CollegePlacementScreen = ({ route }: any) => {
         } else if (activeTab === 'tracker') {
           await fetchTrackerTab(collegeName);
         } else if (activeTab === 'eligibility') {
-          await fetchEligibilityTab(collegeName);
+          await fetchEligibilityTab(collegeName, eligiblePage, ineligiblePage);
         } else if (activeTab === 'stats') {
           await fetchStatsTab(collegeName);
         }
@@ -1200,42 +1302,15 @@ export const CollegePlacementScreen = ({ route }: any) => {
     }
   };
 
-  const handleExportEligible = async () => {
-    try {
-      const collegeName = collegeDetails?.name || collegeDetails?.college_name;
-      if (!collegeName) return;
-      Alert.alert("Exporting", "Preparing CSV export...");
-      await exportEligibleStudents({
-        branch: eligibilityBranches.join(","),
-        cgpa: eligibilityCgpa,
-        backlog: eligibilityBacklog,
-        college: collegeName,
-        academic_year: eligibilityAcademicYear === "All" ? undefined : eligibilityAcademicYear
-      });
-      Alert.alert("Export Complete", "Eligible students CSV file prepared and downloaded successfully.");
-    } catch (err: any) {
-      console.error(err);
-      Alert.alert("Error", parseErrorMessage(err) || "Failed to export eligible students.");
-    }
-  };
-
-  const handleExportNotEligible = async () => {
-    try {
-      const collegeName = collegeDetails?.name || collegeDetails?.college_name;
-      if (!collegeName) return;
-      Alert.alert("Exporting", "Preparing CSV export...");
-      await exportNotEligibleStudents({
-        branch: eligibilityBranches.join(","),
-        cgpa: eligibilityCgpa,
-        backlog: eligibilityBacklog,
-        college: collegeName,
-        academic_year: eligibilityAcademicYear === "All" ? undefined : eligibilityAcademicYear
-      });
-      Alert.alert("Export Complete", "Non-eligible students CSV file prepared and downloaded successfully.");
-    } catch (err: any) {
-      console.error(err);
-      Alert.alert("Error", parseErrorMessage(err) || "Failed to export non-eligible students.");
-    }
+  const handleChangeEligibilityPage = (type: 'eligible' | 'ineligible', nextPage: number) => {
+    const collegeName = collegeDetails?.name || collegeDetails?.college_name || userName;
+    if (!collegeName || nextPage < 1 || eligibilityLoading) return;
+    const nextEligPage = type === 'eligible' ? nextPage : eligiblePage;
+    const nextIneligPage = type === 'ineligible' ? nextPage : ineligiblePage;
+    if (type === 'eligible') setEligiblePage(nextPage);
+    if (type === 'ineligible') setIneligiblePage(nextPage);
+    fetchEligibilityTab(collegeName, nextEligPage, nextIneligPage);
+    scrollViewRef.current?.scrollTo({ y: 0, animated: true });
   };
 
   // Computations for filter items
@@ -1703,6 +1778,10 @@ export const CollegePlacementScreen = ({ route }: any) => {
       }
     };
 
+    const branchListData = eligibilityBranchOptions.length > 0 || eligibilityBranchSearch
+      ? eligibilityBranchOptions
+      : availableBranches;
+
     return (
       <Modal
         visible={isBranchSelectorOpen}
@@ -1711,38 +1790,90 @@ export const CollegePlacementScreen = ({ route }: any) => {
         onRequestClose={() => setIsBranchSelectorOpen(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { maxHeight: '80%' }]}>
+          <View style={[styles.modalContent, { maxHeight: '85%' }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Select Branches</Text>
               <TouchableOpacity onPress={() => setIsBranchSelectorOpen(false)}>
                 <X size={20} color="#64748B" />
               </TouchableOpacity>
             </View>
-            <FlatList
-              data={availableBranches}
-              keyExtractor={(item) => item}
-              renderItem={({ item }) => {
-                const isSelected = eligibilityBranches.includes(item);
-                return (
-                  <TouchableOpacity
-                    style={[styles.optionItem, isSelected && styles.selectedOption]}
-                    onPress={() => toggleBranch(item)}
-                  >
-                    <Text style={[styles.optionText, isSelected && styles.selectedOptionText]}>
-                      {item}
-                    </Text>
-                    {isSelected && <Text style={styles.checkMark}>✓</Text>}
-                  </TouchableOpacity>
-                );
-              }}
-            />
+            <View style={styles.branchSearchRow}>
+              <Search size={16} color="#94A3B8" />
+              <TextInput
+                style={styles.branchSearchInput}
+                value={eligibilityBranchSearch}
+                onChangeText={setEligibilityBranchSearch}
+                placeholder="Search branch / department..."
+                placeholderTextColor="#94A3B8"
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              {eligibilityBranchSearch.length > 0 && (
+                <TouchableOpacity onPress={() => setEligibilityBranchSearch('')}>
+                  <X size={16} color="#94A3B8" />
+                </TouchableOpacity>
+              )}
+            </View>
+            {eligibilityBranchLoading ? (
+              <View style={styles.loaderContainer}>
+                <ActivityIndicator size="small" color="#10B981" />
+                <Text style={styles.loaderText}>Loading branches...</Text>
+              </View>
+            ) : (
+              <FlatList
+                data={branchListData}
+                keyExtractor={(item) => item}
+                ListEmptyComponent={
+                  <View style={styles.emptyContainer}>
+                    <Text style={styles.emptyText}>No branches found</Text>
+                  </View>
+                }
+                renderItem={({ item }) => {
+                  const isSelected = eligibilityBranches.includes(item);
+                  return (
+                    <TouchableOpacity
+                      style={[styles.optionItem, isSelected && styles.selectedOption]}
+                      onPress={() => toggleBranch(item)}
+                    >
+                      <Text style={[styles.optionText, isSelected && styles.selectedOptionText]}>
+                        {item}
+                      </Text>
+                      {isSelected && <Text style={styles.checkMark}>✓</Text>}
+                    </TouchableOpacity>
+                  );
+                }}
+              />
+            )}
+            {(eligibilityBranchTotalPages > 1 || eligibilityBranchHasPrev || eligibilityBranchHasNext) && (
+              <View style={styles.branchPaginationBar}>
+                <TouchableOpacity
+                  style={[styles.branchPageBtn, !eligibilityBranchHasPrev && styles.branchPageBtnDisabled]}
+                  disabled={!eligibilityBranchHasPrev || eligibilityBranchLoading}
+                  onPress={() => fetchEligibilityBranches(Math.max(1, eligibilityBranchPage - 1), eligibilityBranchSearch)}
+                >
+                  <Text style={styles.branchPageBtnText}>Previous</Text>
+                </TouchableOpacity>
+                <Text style={styles.branchPageInfo}>
+                  Page {eligibilityBranchPage} of {eligibilityBranchTotalPages}
+                </Text>
+                <TouchableOpacity
+                  style={[styles.branchPageBtn, !eligibilityBranchHasNext && styles.branchPageBtnDisabled]}
+                  disabled={!eligibilityBranchHasNext || eligibilityBranchLoading}
+                  onPress={() => fetchEligibilityBranches(eligibilityBranchPage + 1, eligibilityBranchSearch)}
+                >
+                  <Text style={styles.branchPageBtnText}>Next</Text>
+                </TouchableOpacity>
+              </View>
+            )}
             <TouchableOpacity
               style={styles.modalDoneBtn}
               onPress={() => {
                 setIsBranchSelectorOpen(false);
+                setEligiblePage(1);
+                setIneligiblePage(1);
                 const collegeName = collegeDetails?.name || collegeDetails?.college_name || userName;
                 if (collegeName) {
-                  fetchEligibilityTab(collegeName);
+                  fetchEligibilityTab(collegeName, 1, 1);
                 }
               }}
             >
@@ -1754,52 +1885,99 @@ export const CollegePlacementScreen = ({ route }: any) => {
     );
   };
 
-  const renderYearSelectorModal = () => {
-    return (
-      <Modal
-        visible={isYearSelectorOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setIsYearSelectorOpen(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { maxHeight: '80%' }]}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Select Academic Year</Text>
-              <TouchableOpacity onPress={() => setIsYearSelectorOpen(false)}>
-                <X size={20} color="#64748B" />
-              </TouchableOpacity>
-            </View>
-            <FlatList
-              data={availableYears}
-              keyExtractor={(item) => item}
-              renderItem={({ item }) => {
-                const isSelected = eligibilityAcademicYear === item;
-                return (
-                  <TouchableOpacity
-                    style={[styles.optionItem, isSelected && styles.selectedOption]}
-                    onPress={() => {
-                      setEligibilityAcademicYear(item);
-                      setIsYearSelectorOpen(false);
-                    }}
-                  >
-                    <Text style={[styles.optionText, isSelected && styles.selectedOptionText]}>
-                      {item}
-                    </Text>
-                    {isSelected && <Text style={styles.checkMark}>✓</Text>}
-                  </TouchableOpacity>
-                );
-              }}
-            />
+  const renderSingleSelectModal = ({
+    visible,
+    title,
+    options,
+    selectedValue,
+    formatLabel,
+    onSelect,
+    onClose,
+  }: {
+    visible: boolean;
+    title: string;
+    options: string[];
+    selectedValue: string;
+    formatLabel?: (value: string) => string;
+    onSelect: (value: string) => void;
+    onClose: () => void;
+  }) => (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
+      <View style={styles.modalOverlay}>
+        <View style={[styles.modalContent, { maxHeight: '80%' }]}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>{title}</Text>
+            <TouchableOpacity onPress={onClose}>
+              <X size={20} color="#64748B" />
+            </TouchableOpacity>
           </View>
+          <FlatList
+            data={options}
+            keyExtractor={(item) => (item === '' ? '__all__' : item)}
+            renderItem={({ item }) => {
+              const isSelected = selectedValue === item;
+              const displayLabel = formatLabel ? formatLabel(item) : item;
+              return (
+                <TouchableOpacity
+                  style={[styles.optionItem, isSelected && styles.selectedOption]}
+                  onPress={() => {
+                    onSelect(item);
+                    onClose();
+                  }}
+                >
+                  <Text style={[styles.optionText, isSelected && styles.selectedOptionText]}>
+                    {displayLabel}
+                  </Text>
+                  {isSelected && <Text style={styles.checkMark}>✓</Text>}
+                </TouchableOpacity>
+              );
+            }}
+          />
         </View>
-      </Modal>
+      </View>
+    </Modal>
+  );
+
+  const renderEligibilityPagination = (
+    type: 'eligible' | 'ineligible',
+    page: number,
+    pagination: { totalCount?: number; totalPages: number; hasNext: boolean; hasPrev: boolean }
+  ) => {
+    if (page <= 1 && !pagination.hasNext && pagination.totalPages <= 1) return null;
+    return (
+      <View style={[styles.branchPaginationBar, { paddingHorizontal: 0, marginTop: 14, paddingTop: 12 }]}>
+        <TouchableOpacity
+          style={[styles.branchPageBtn, !pagination.hasPrev && styles.branchPageBtnDisabled]}
+          disabled={!pagination.hasPrev || eligibilityLoading}
+          onPress={() => handleChangeEligibilityPage(type, Math.max(1, page - 1))}
+        >
+          <Text style={styles.branchPageBtnText}>Previous</Text>
+        </TouchableOpacity>
+        <Text style={styles.branchPageInfo}>
+          {pagination.totalCount !== undefined
+            ? `Page ${page} of ${pagination.totalPages} (${pagination.totalCount} total)`
+            : `Page ${page}`}
+        </Text>
+        <TouchableOpacity
+          style={[styles.branchPageBtn, !pagination.hasNext && styles.branchPageBtnDisabled]}
+          disabled={!pagination.hasNext || eligibilityLoading}
+          onPress={() => handleChangeEligibilityPage(type, page + 1)}
+        >
+          <Text style={styles.branchPageBtnText}>Next</Text>
+        </TouchableOpacity>
+      </View>
     );
   };
 
   return (
     <View style={styles.container}>
-      <ScrollView 
+      <ScrollView
+        ref={scrollViewRef}
         contentContainerStyle={styles.content} 
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -1822,14 +2000,6 @@ export const CollegePlacementScreen = ({ route }: any) => {
               
               {activeTab === 'drives' && (
                 <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
-                  <TouchableOpacity 
-                    style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#FFF', borderWidth: 1, borderColor: '#E2E8F0', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12 }}
-                    onPress={() => Alert.alert("Import Pipeline", "Redirecting to Company import pipeline...")}
-                  >
-                    <Download size={14} color="#64748B" />
-                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#475569' }}>Import</Text>
-                  </TouchableOpacity>
-
                   <TouchableOpacity 
                     style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#10B981', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12 }}
                     onPress={openAddDrive}
@@ -2098,28 +2268,14 @@ export const CollegePlacementScreen = ({ route }: any) => {
                           <Text style={styles.sectionTitle}>Eligibility Criteria Filters</Text>
                         </View>
                         
-                        <View style={{ flexDirection: 'row', gap: 10 }}>
-                          <TouchableOpacity 
-                            style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#2563EB', paddingVertical: 10, borderRadius: 12 }}
-                            onPress={handleExportEligible}
-                          >
-                            <Download size={14} color="#FFF" />
-                            <Text style={{ color: '#FFF', fontSize: 12, fontWeight: '700' }}>Export Eligible</Text>
-                          </TouchableOpacity>
-                          <TouchableOpacity 
-                            style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#DC2626', paddingVertical: 10, borderRadius: 12 }}
-                            onPress={handleExportNotEligible}
-                          >
-                            <Download size={14} color="#FFF" />
-                            <Text style={{ color: '#FFF', fontSize: 12, fontWeight: '700' }}>Export Ineligible</Text>
-                          </TouchableOpacity>
-                        </View>
                         <TouchableOpacity 
-                          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#EA580C', paddingVertical: 10, borderRadius: 12, marginTop: 10 }}
+                          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#EA580C', paddingVertical: 10, borderRadius: 12 }}
                           onPress={() => triggerNotification('eligible')}
                         >
                           <Bell size={14} color="#FFF" />
-                          <Text style={{ color: '#FFF', fontSize: 12, fontWeight: '800' }}>Notify All Eligible ({tabEligibleStudents.length})</Text>
+                          <Text style={{ color: '#FFF', fontSize: 12, fontWeight: '800' }}>
+                            Notify All Eligible ({eligiblePagination.totalCount ?? tabEligibleStudents.length})
+                          </Text>
                         </TouchableOpacity>
                       </View>
 
@@ -2175,23 +2331,27 @@ export const CollegePlacementScreen = ({ route }: any) => {
                         <View style={styles.filterRow}>
                           <View style={[styles.filterInputGroup, { flex: 1 }]}>
                             <Text style={styles.filterLabel}>Min CGPA Required</Text>
-                            <TextInput
-                              style={styles.filterTextInput}
-                              value={eligibilityCgpa}
-                              onChangeText={setEligibilityCgpa}
-                              keyboardType="numeric"
-                              placeholder="e.g. 6.0"
-                            />
+                            <TouchableOpacity
+                              style={styles.dropdownTriggerBtn}
+                              onPress={() => setIsCgpaSelectorOpen(true)}
+                            >
+                              <Text style={styles.dropdownTriggerText} numberOfLines={1}>
+                                {eligibilityCgpa || "All CGPA"}
+                              </Text>
+                              <ChevronDown size={14} color="#64748B" />
+                            </TouchableOpacity>
                           </View>
                           <View style={[styles.filterInputGroup, { flex: 1 }]}>
                             <Text style={styles.filterLabel}>Max Backlogs Allowed</Text>
-                            <TextInput
-                              style={styles.filterTextInput}
-                              value={eligibilityBacklog}
-                              onChangeText={setEligibilityBacklog}
-                              keyboardType="numeric"
-                              placeholder="e.g. 0"
-                            />
+                            <TouchableOpacity
+                              style={styles.dropdownTriggerBtn}
+                              onPress={() => setIsBacklogSelectorOpen(true)}
+                            >
+                              <Text style={styles.dropdownTriggerText} numberOfLines={1}>
+                                {eligibilityBacklog !== '' ? eligibilityBacklog : "All Backlogs"}
+                              </Text>
+                              <ChevronDown size={14} color="#64748B" />
+                            </TouchableOpacity>
                           </View>
                         </View>
                       </View>
@@ -2204,7 +2364,7 @@ export const CollegePlacementScreen = ({ route }: any) => {
                         onPress={() => setEligibilityActiveFilter('eligible')}
                       >
                         <Text style={[styles.tabBtnText, eligibilityActiveFilter === 'eligible' && styles.activeTabBtnText]}>
-                          Eligible ({tabEligibleStudents.length})
+                          Eligible ({eligiblePagination.totalCount ?? tabEligibleStudents.length})
                         </Text>
                       </TouchableOpacity>
                       <TouchableOpacity 
@@ -2212,7 +2372,7 @@ export const CollegePlacementScreen = ({ route }: any) => {
                         onPress={() => setEligibilityActiveFilter('ineligible')}
                       >
                         <Text style={[styles.tabBtnText, eligibilityActiveFilter === 'ineligible' && styles.activeTabBtnText]}>
-                          Ineligible ({tabNonEligibleStudents.length})
+                          Ineligible ({ineligiblePagination.totalCount ?? tabNonEligibleStudents.length})
                         </Text>
                       </TouchableOpacity>
                     </View>
@@ -2231,7 +2391,7 @@ export const CollegePlacementScreen = ({ route }: any) => {
                             <Card style={styles.sectionCard}>
                               <View style={styles.sectionHeader}>
                                 <CheckCircle2 color="#059669" size={18} />
-                                <Text style={styles.sectionTitle}>Eligible Candidates ({tabEligibleStudents.length})</Text>
+                                <Text style={styles.sectionTitle}>Eligible Candidates ({eligiblePagination.totalCount ?? tabEligibleStudents.length})</Text>
                               </View>
                               <View style={styles.listContainer}>
                                 {tabEligibleStudents.length === 0 ? (
@@ -2272,13 +2432,14 @@ export const CollegePlacementScreen = ({ route }: any) => {
                                   })
                                 )}
                               </View>
+                              {renderEligibilityPagination('eligible', eligiblePage, eligiblePagination)}
                             </Card>
                           ) : (
                             /* Ineligible Candidates Card */
                             <Card style={styles.sectionCard}>
                               <View style={styles.sectionHeader}>
                                 <AlertCircle color="#EF4444" size={18} />
-                                <Text style={styles.sectionTitle}>Ineligible Candidates ({tabNonEligibleStudents.length})</Text>
+                                <Text style={styles.sectionTitle}>Ineligible Candidates ({ineligiblePagination.totalCount ?? tabNonEligibleStudents.length})</Text>
                               </View>
                               <View style={styles.listContainer}>
                                 {tabNonEligibleStudents.length === 0 ? (
@@ -2319,6 +2480,7 @@ export const CollegePlacementScreen = ({ route }: any) => {
                                   })
                                 )}
                               </View>
+                              {renderEligibilityPagination('ineligible', ineligiblePage, ineligiblePagination)}
                             </Card>
                           )}
                         </>
@@ -2559,7 +2721,33 @@ export const CollegePlacementScreen = ({ route }: any) => {
       </ScrollView>
       {renderAddEditDriveModal()}
       {renderBranchSelectorModal()}
-      {renderYearSelectorModal()}
+      {renderSingleSelectModal({
+        visible: isYearSelectorOpen,
+        title: 'Select Academic Year',
+        options: availableYears,
+        selectedValue: eligibilityAcademicYear,
+        formatLabel: (val) => (val === 'All' ? 'All Years' : val),
+        onSelect: setEligibilityAcademicYear,
+        onClose: () => setIsYearSelectorOpen(false),
+      })}
+      {renderSingleSelectModal({
+        visible: isCgpaSelectorOpen,
+        title: 'Select Min CGPA',
+        options: cgpaOptions,
+        selectedValue: eligibilityCgpa,
+        formatLabel: (val) => (val === '' ? 'All CGPA' : val),
+        onSelect: setEligibilityCgpa,
+        onClose: () => setIsCgpaSelectorOpen(false),
+      })}
+      {renderSingleSelectModal({
+        visible: isBacklogSelectorOpen,
+        title: 'Select Max Backlog',
+        options: backlogOptions,
+        selectedValue: eligibilityBacklog,
+        formatLabel: (val) => (val === '' ? 'All Backlogs' : val),
+        onSelect: setEligibilityBacklog,
+        onClose: () => setIsBacklogSelectorOpen(false),
+      })}
     </View>
   );
 };
@@ -2636,7 +2824,6 @@ const styles = StyleSheet.create({
   dropdownTriggerBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, minHeight: 40 },
   dropdownTriggerText: { fontSize: 13, color: '#0F172A', fontWeight: '500', flex: 1 },
   filterRow: { flexDirection: 'row', gap: 12 },
-  filterTextInput: { backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 8, fontSize: 13, color: '#0F172A', fontWeight: '500', height: 40 },
   studentSimpleRow: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
   studentSimpleName: { fontSize: 13, fontWeight: '700', color: '#1E293B' },
   studentSimpleSub: { fontSize: 11, color: '#64748B', fontWeight: '500', marginTop: 1 },
@@ -2716,5 +2903,12 @@ const styles = StyleSheet.create({
   selectedOptionText: { color: '#0F172A', fontWeight: '800' },
   checkMark: { color: '#10B981', fontWeight: 'bold', fontSize: 14 },
   modalDoneBtn: { backgroundColor: '#10B981', paddingVertical: 12, margin: 16, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  modalDoneText: { color: '#FFF', fontSize: 14, fontWeight: '800' }
+  modalDoneText: { color: '#FFF', fontSize: 14, fontWeight: '800' },
+  branchSearchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, marginVertical: 10, paddingHorizontal: 12, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 10, minHeight: 42 },
+  branchSearchInput: { flex: 1, fontSize: 13, color: '#0F172A', paddingVertical: 0 },
+  branchPaginationBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#F1F5F9' },
+  branchPageBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: '#F1F5F9' },
+  branchPageBtnDisabled: { opacity: 0.45 },
+  branchPageBtnText: { fontSize: 12, fontWeight: '700', color: '#334155' },
+  branchPageInfo: { fontSize: 12, fontWeight: '600', color: '#64748B' }
 });
