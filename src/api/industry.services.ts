@@ -1274,4 +1274,29 @@ export const toggleMemberStatus = async (payload: {
   return response.data?.message || response.data?.data || response.data;
 };
 
+export const getStudentSkillLedger = async (studentEmail: string) => {
+  const response = await api.post(
+    "method/nexedu.skill_ledger.doctype.student_skill.student_skill.get_skill_ledger",
+    { student: studentEmail }
+  );
+  return response.data;
+};
+
+export const addSkillEndorsement = async (payload: {
+  student_skill: string;
+  endorsed_level: "Beginner" | "Intermediate" | "Advanced";
+  endorser_role?: string;
+  endorser_company?: string;
+  comment?: string;
+}) => {
+  const response = await api.post(
+    "method/nexedu.skill_ledger.doctype.skill_endorsement.skill_endorsement.add_endorsement",
+    {
+      ...payload,
+      endorser_role: payload.endorser_role || "Industry",
+    }
+  );
+  return response.data;
+};
+
 

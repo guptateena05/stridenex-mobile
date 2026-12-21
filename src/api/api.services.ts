@@ -489,3 +489,11 @@ export const getReferenceCard = async (payload: { reference_code: string; module
   );
   return response.data;
 };
+
+export const getReferralModuleCount = async (payload: { referral_code: string }) => {
+  const response = await api.post(
+    "method/stridenex_app.stridenex_app.doctype.referal_details.referal_details.get_referral_module_count",
+    payload
+  );
+  return response.data;
+};

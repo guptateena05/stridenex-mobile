@@ -9,6 +9,7 @@ import { SkeletonLoader } from '@/components/Shared/SkeletonLoader';
 import { useIndustry } from '@/context/IndustryContext';
 import { getFindTalentList, getMasterData } from '@/api/industry.services';
 import { Pagination } from '@/components/Shared/Pagination';
+import { StudentSkillLedgerModal } from '@/components/industry/StudentSkillEndorseSection';
 
 const suggestedSkills = ["Python", "Machine Learning", "SQL", "Data Viz", "Statistics", "TensorFlow"];
 
@@ -58,6 +59,7 @@ export const IndustryFindTalentScreen = () => {
   const [skillHasNext, setSkillHasNext] = useState(false);
   const [skillHasPrev, setSkillHasPrev] = useState(false);
   const lastSkillSearchRef = useRef("");
+  const [ledgerStudent, setLedgerStudent] = useState<{ name: string; email: string; college?: string } | null>(null);
 
   const loadColleges = async (pageNum = 1, searchTxt = "") => {
     try {
@@ -257,6 +259,7 @@ export const IndustryFindTalentScreen = () => {
 
     return {
       id: student.name || student.student_name || student.email_id || rawName,
+      email: student.email_id || student.name || "",
       initials,
       bgColor,
       name: fullName,
@@ -454,8 +457,17 @@ export const IndustryFindTalentScreen = () => {
                           <Sparkles size={13} color="#FFF" />
                           <Text style={styles.inviteBtnText}>Invite Candidate</Text>
                         </TouchableOpacity>
-                        <TouchableOpacity style={styles.ledgerBtn}>
-                          <Text style={styles.ledgerBtnText}>View Profile</Text>
+                        <TouchableOpacity
+                          style={styles.ledgerBtn}
+                          onPress={() =>
+                            setLedgerStudent({
+                              name: candidate.name,
+                              email: candidate.email,
+                              college: candidate.college,
+                            })
+                          }
+                        >
+                          <Text style={styles.ledgerBtnText}>View Ledger</Text>
                         </TouchableOpacity>
                         <TouchableOpacity style={styles.bookmarkBtn}>
                           <Bookmark size={18} color="#64748B" />
@@ -823,6 +835,15 @@ export const IndustryFindTalentScreen = () => {
           </View>
         </View>
       </Modal>
+
+      <StudentSkillLedgerModal
+        visible={Boolean(ledgerStudent)}
+        onClose={() => setLedgerStudent(null)}
+        studentName={ledgerStudent?.name || ""}
+        studentEmail={ledgerStudent?.email || ""}
+        studentCollege={ledgerStudent?.college}
+        companyName={industryData?.company_name || ""}
+      />
     </SafeAreaView>
   );
 };
