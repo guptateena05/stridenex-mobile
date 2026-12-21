@@ -276,9 +276,22 @@ export const toggleCommentLike = async (data: { comment: string }) => {
   }
 };
 
-export const getCommunities = async (data: { user: string, user_type?: string }) => {
+export const getCommunities = async (data: {
+  user: string;
+  user_type?: string;
+  page?: number;
+  page_size?: number;
+  search?: string;
+}) => {
   try {
-    const response = await api.post("method/stridenex_app.stridenex_app.doctype.community.community.get_communities", data);
+    const payload: Record<string, any> = {
+      user: data.user,
+      ...(data.user_type ? { user_type: data.user_type } : {}),
+      ...(data.page !== undefined ? { page: data.page } : {}),
+      ...(data.page_size !== undefined ? { page_size: data.page_size } : {}),
+      ...(data.search && data.search.trim() ? { search: data.search.trim() } : {}),
+    };
+    const response = await api.post("method/stridenex_app.stridenex_app.doctype.community.community.get_communities", payload);
     return response.data;
   } catch (error) {
     console.error("Error fetching communities:", error);

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, RefreshControl, Modal, BackHandler, Alert, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Users, MessageSquare, Heart, Search, ArrowLeft, Folder, Tag, Plus, Send, X, ChevronRight, Check, Clock, Lock, Shield, CheckCircle } from 'lucide-react-native';
@@ -31,6 +31,14 @@ export const StudentCommunityScreen = ({ navigation }: any) => {
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [joinedChannels, setJoinedChannels] = useState<string[]>([]);
   const [search, setSearch] = useState<string>('');
+  const [debouncedSearch, setDebouncedSearch] = useState<string>('');
+  const [page, setPage] = useState<number>(1);
+  const [totalPages, setTotalPages] = useState<number>(0);
+  const [totalCount, setTotalCount] = useState<number>(0);
+  const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+  const debouncedSearchRef = useRef<string>('');
+  const requestIdRef = useRef<number>(0);
+  const PAGE_SIZE = 20;
   const [selectedChannel, setSelectedChannel] = useState<any | null>(null);
 
   // Tabs
@@ -91,32 +99,95 @@ export const StudentCommunityScreen = ({ navigation }: any) => {
     fetchEmail();
   }, []);
 
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search.trim()), 350);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const mapStudentCommunity = (c: any) => ({
+    ...c,
+    id: c.name,
+    prettyName: formatChannelNameStr(c.community_name || c.name),
+    icon: getFallbackIcon(c.community_name || c.name, c.community_type),
+    category: c.community_type || "Public",
+  });
+
+  const unwrapCommunitiesResponse = (res: any) => {
+    const payload = res?.message && typeof res.message === 'object' && !Array.isArray(res.message) ? res.message : res;
+    if (payload?.success === false) {
+      throw new Error(typeof payload?.message === 'string' ? payload.message : 'Failed to load communities');
+    }
+    const list = payload?.data || payload?.communities || (Array.isArray(payload) ? payload : []) || [];
+    const p = payload?.pagination || res?.pagination || {};
+    return {
+      list: Array.isArray(list) ? list : [],
+      totalPages: Number(p.total_pages ?? 1) || 0,
+      totalCount: Number(p.total_count ?? (Array.isArray(list) ? list.length : 0)) || 0,
+    };
+  };
+
   const loadCommunities = async (showIndicator = true) => {
+    const requestId = ++requestIdRef.current;
     if (showIndicator) setLoading(true);
     try {
       const email = await AsyncStorage.getItem("userEmail") || await AsyncStorage.getItem("currentUser") || await AsyncStorage.getItem("userName") || "";
-      const res = await getCommunities({ user: email });
-      const list = res?.message?.data || res?.data?.data || res?.data || res?.message || [];
-      if (Array.isArray(list)) {
-        const mapped = list.map((c: any) => ({
-          ...c,
-          id: c.name,
-          prettyName: formatChannelNameStr(c.community_name || c.name),
-          icon: getFallbackIcon(c.community_name || c.name, c.community_type),
-          category: c.community_type || "Public",
-        }));
-        setCommunities(mapped);
-      }
+      const res = await getCommunities({
+        user: email,
+        page: 1,
+        page_size: PAGE_SIZE,
+        search: debouncedSearchRef.current || undefined,
+      });
+      if (requestId !== requestIdRef.current) return;
+
+      const parsed = unwrapCommunitiesResponse(res);
+      setCommunities(parsed.list.map(mapStudentCommunity));
+      setPage(1);
+      setTotalPages(parsed.totalPages);
+      setTotalCount(parsed.totalCount);
     } catch (err) {
       console.error(err);
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+      }
+    }
+  };
+
+  const loadMoreCommunities = async () => {
+    if (isLoadingMore || loading || page >= totalPages) return;
+    const requestId = requestIdRef.current;
+    const nextPage = page + 1;
+    setIsLoadingMore(true);
+    try {
+      const email = await AsyncStorage.getItem("userEmail") || await AsyncStorage.getItem("currentUser") || await AsyncStorage.getItem("userName") || "";
+      const res = await getCommunities({
+        user: email,
+        page: nextPage,
+        page_size: PAGE_SIZE,
+        search: debouncedSearchRef.current || undefined,
+      });
+      if (requestId !== requestIdRef.current) return;
+
+      const parsed = unwrapCommunitiesResponse(res);
+      const mapped = parsed.list.map(mapStudentCommunity);
+      setCommunities(prev => {
+        const seen = new Set(prev.map(c => c.id || c.name));
+        return [...prev, ...mapped.filter((c: any) => !seen.has(c.id || c.name))];
+      });
+      setPage(nextPage);
+      setTotalPages(parsed.totalPages);
+      setTotalCount(parsed.totalCount);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setIsLoadingMore(false);
     }
   };
 
   useEffect(() => {
+    debouncedSearchRef.current = debouncedSearch;
     loadCommunities();
-  }, []);
+  }, [debouncedSearch]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -459,7 +530,9 @@ export const StudentCommunityScreen = ({ navigation }: any) => {
     }
   };
 
-  const filteredCommunities = communities.filter(c => c.prettyName?.toLowerCase().includes(search.toLowerCase()) || c.category?.toLowerCase().includes(search.toLowerCase()));
+  const displayedCommunities = communities;
+  const isSearchPending = search.trim() !== debouncedSearch;
+  const hasMoreCommunities = page < totalPages && communities.length > 0;
 
   // ============================================
   // VIEWS
@@ -769,21 +842,30 @@ export const StudentCommunityScreen = ({ navigation }: any) => {
             value={search}
             onChangeText={setSearch}
           />
+          {(isSearchPending || (loading && communities.length > 0)) && (
+            <ActivityIndicator size="small" color="#FF6B00" style={{ marginRight: 12 }} />
+          )}
         </View>
+        {!loading && totalCount > 0 && (
+          <Text style={{ fontSize: 12, color: '#64748B', marginTop: 8, fontWeight: '500' }}>
+            Showing {displayedCommunities.length} of {totalCount} {totalCount === 1 ? 'community' : 'communities'}
+            {debouncedSearch ? ` matching "${debouncedSearch}"` : ''}
+          </Text>
+        )}
       </View>
       <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#FF6B00']} />} contentContainerStyle={{ padding: 16 }}>
-        {loading ? <ActivityIndicator size="large" color="#FF6B00" style={{ marginTop: 40 }} /> : filteredCommunities.length === 0 ? (
+        {loading && displayedCommunities.length === 0 ? <ActivityIndicator size="large" color="#FF6B00" style={{ marginTop: 40 }} /> : displayedCommunities.length === 0 ? (
           <View style={[styles.emptyCategoryBox, { paddingVertical: 28, marginTop: 12 }]}>
             <Users size={28} color="#94A3B8" />
             <Text style={[styles.emptyCategoryTitle, { fontSize: 16, marginTop: 12 }]}>
-              {search.trim() ? 'No communities match your search' : 'No communities yet'}
+              {debouncedSearch ? 'No communities match your search' : 'No communities yet'}
             </Text>
             <Text style={[styles.emptyCategorySub, { fontSize: 13, marginTop: 6 }]}>
-              {search.trim()
+              {debouncedSearch
                 ? 'Try adjusting your search keywords or clear the filter.'
                 : 'No communities are available right now. Check back soon!'}
             </Text>
-            {search.trim().length > 0 && (
+            {debouncedSearch.length > 0 && (
               <TouchableOpacity
                 style={{ marginTop: 14, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 12, backgroundColor: '#F1F5F9', borderWidth: 1, borderColor: '#E2E8F0' }}
                 onPress={() => setSearch('')}
@@ -793,7 +875,8 @@ export const StudentCommunityScreen = ({ navigation }: any) => {
             )}
           </View>
         ) : (
-          filteredCommunities.map((community, idx) => {
+          <>
+          {displayedCommunities.map((community, idx) => {
             const isJoined = joinedChannels.includes(community.id) || Number(community.is_member) === 1 || community.is_member === true || community.action === 'leave';
             const isPending = community.action === "pending" || community.action === "Pending" || community.status === "Pending";
             
@@ -825,7 +908,21 @@ export const StudentCommunityScreen = ({ navigation }: any) => {
                 )}
               </TouchableOpacity>
             )
-          })
+          })}
+          {hasMoreCommunities && (
+            <TouchableOpacity
+              style={{ marginTop: 4, marginBottom: 16, paddingVertical: 12, paddingHorizontal: 20, borderRadius: 12, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', alignItems: 'center', justifyContent: 'center' }}
+              onPress={loadMoreCommunities}
+              disabled={isLoadingMore || loading}
+            >
+              {isLoadingMore ? (
+                <ActivityIndicator size="small" color="#FF6B00" />
+              ) : (
+                <Text style={{ fontSize: 14, fontWeight: '700', color: '#334155' }}>Load More</Text>
+              )}
+            </TouchableOpacity>
+          )}
+          </>
         )}
       </ScrollView>
 

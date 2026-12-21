@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, RefreshControl, Modal, BackHandler, Alert, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Users, MessageSquare, Heart, Search, ArrowLeft, Folder, Tag, Plus, Send, X, ChevronRight, Check, Clock, Trash2, ShieldCheck } from 'lucide-react-native';
+import { Users, MessageSquare, Heart, Search, ArrowLeft, Folder, Tag, Plus, Send, X, ChevronRight, Check, Clock, Trash2, ShieldCheck, AlertCircle } from 'lucide-react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getCommunities, joinCommunity, leaveCommunity, getPosts, getPostDetail, postComment, createPost, createCategory, createTag, getCommunityDetail, deleteCommunity, api, toggleCommentLike, updateCommunityMemberStatus, removeCommunityMember } from '@/api/api.services';
@@ -34,6 +34,14 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [joinedChannels, setJoinedChannels] = useState<string[]>([]);
   const [search, setSearch] = useState<string>('');
+  const [debouncedSearch, setDebouncedSearch] = useState<string>('');
+  const [page, setPage] = useState<number>(1);
+  const [totalPages, setTotalPages] = useState<number>(0);
+  const [totalCount, setTotalCount] = useState<number>(0);
+  const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+  const debouncedSearchRef = useRef<string>('');
+  const requestIdRef = useRef<number>(0);
+  const PAGE_SIZE = 20;
   const [selectedChannel, setSelectedChannel] = useState<any | null>(null);
 
   // Tabs
@@ -57,6 +65,8 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
   const [newCommName, setNewCommName] = useState("");
   const [newCommDesc, setNewCommDesc] = useState("");
   const [newCommType, setNewCommType] = useState("Public");
+  const [isCreatingCommunity, setIsCreatingCommunity] = useState(false);
+  const [createCommunityError, setCreateCommunityError] = useState<string | null>(null);
   
   const [newCatName, setNewCatName] = useState("");
   const [newCatDesc, setNewCatDesc] = useState("");
@@ -90,38 +100,101 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
     fetchEmail();
   }, []);
 
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search.trim()), 350);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const mapCommunityItem = (c: any) => ({
+    ...c,
+    id: c.name,
+    prettyName: formatChannelNameStr(c.community_name || c.name),
+    icon: getFallbackIcon(c.community_name || c.name, c.community_type),
+    category: c.community_type || "Public",
+  });
+
+  const unwrapCommunitiesResponse = (res: any) => {
+    const payload = res?.message && typeof res.message === 'object' && !Array.isArray(res.message) ? res.message : res;
+    if (payload?.success === false) {
+      throw new Error(typeof payload?.message === 'string' ? payload.message : 'Failed to load communities');
+    }
+    const list = payload?.data || payload?.communities || (Array.isArray(payload) ? payload : []) || [];
+    const p = payload?.pagination || res?.pagination || {};
+    return {
+      list: Array.isArray(list) ? list : [],
+      totalPages: Number(p.total_pages ?? 1) || 0,
+      totalCount: Number(p.total_count ?? (Array.isArray(list) ? list.length : 0)) || 0,
+    };
+  };
+
   const loadCommunities = async (showIndicator = true) => {
+    const requestId = ++requestIdRef.current;
     if (showIndicator) setLoading(true);
     try {
       const email = await AsyncStorage.getItem("userEmail") || await AsyncStorage.getItem("currentUser") || await AsyncStorage.getItem("userName") || "";
       const capitalizedUserType = userType.charAt(0).toUpperCase() + userType.slice(1);
-      
-      const res = await api.post('method/stridenex_app.stridenex_app.doctype.community.community.get_communities', {
+
+      const res = await getCommunities({
         user: email,
-        user_type: capitalizedUserType
+        user_type: capitalizedUserType,
+        page: 1,
+        page_size: PAGE_SIZE,
+        search: debouncedSearchRef.current || undefined,
       });
-      
-      const list = res?.data?.message?.data || res?.data?.data?.data || res?.data?.data || res?.data?.message || [];
-      if (Array.isArray(list)) {
-        const mapped = list.map((c: any) => ({
-          ...c,
-          id: c.name,
-          prettyName: formatChannelNameStr(c.community_name || c.name),
-          icon: getFallbackIcon(c.community_name || c.name, c.community_type),
-          category: c.community_type || "Public",
-        }));
-        setCommunities(mapped);
-      }
+      if (requestId !== requestIdRef.current) return;
+
+      const parsed = unwrapCommunitiesResponse(res);
+      setCommunities(parsed.list.map(mapCommunityItem));
+      setPage(1);
+      setTotalPages(parsed.totalPages);
+      setTotalCount(parsed.totalCount);
     } catch (err) {
       console.error(err);
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+      }
+    }
+  };
+
+  const loadMoreCommunities = async () => {
+    if (isLoadingMore || loading || page >= totalPages) return;
+    const requestId = requestIdRef.current;
+    const nextPage = page + 1;
+    setIsLoadingMore(true);
+    try {
+      const email = await AsyncStorage.getItem("userEmail") || await AsyncStorage.getItem("currentUser") || await AsyncStorage.getItem("userName") || "";
+      const capitalizedUserType = userType.charAt(0).toUpperCase() + userType.slice(1);
+
+      const res = await getCommunities({
+        user: email,
+        user_type: capitalizedUserType,
+        page: nextPage,
+        page_size: PAGE_SIZE,
+        search: debouncedSearchRef.current || undefined,
+      });
+      if (requestId !== requestIdRef.current) return;
+
+      const parsed = unwrapCommunitiesResponse(res);
+      const mapped = parsed.list.map(mapCommunityItem);
+      setCommunities(prev => {
+        const seen = new Set(prev.map(c => c.id || c.name));
+        return [...prev, ...mapped.filter((c: any) => !seen.has(c.id || c.name))];
+      });
+      setPage(nextPage);
+      setTotalPages(parsed.totalPages);
+      setTotalCount(parsed.totalCount);
+    } catch (err: any) {
+      Alert.alert("Error", extractCommunityErrorMessage(err, "Failed to load more communities"));
+    } finally {
+      setIsLoadingMore(false);
     }
   };
 
   useEffect(() => {
+    debouncedSearchRef.current = debouncedSearch;
     loadCommunities();
-  }, [userType]);
+  }, [userType, debouncedSearch]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -487,25 +560,48 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
   };
 
   const handleCreateCommunity = async () => {
+    if (isCreatingCommunity) return;
     if (!newCommName.trim() || !newCommDesc.trim()) {
-      Alert.alert("Error", "Please fill all fields");
+      const validationMsg = "Please fill all fields";
+      setCreateCommunityError(validationMsg);
+      Alert.alert("Error", validationMsg);
       return;
     }
     try {
+      setIsCreatingCommunity(true);
+      setCreateCommunityError(null);
       const capitalizedUserType = userType.charAt(0).toUpperCase() + userType.slice(1);
-      await api.post('method/stridenex_app.stridenex_app.doctype.community.community.create_community', {
-        community_name: newCommName,
-        description: newCommDesc,
+      const res = await api.post('method/stridenex_app.stridenex_app.doctype.community.community.create_community', {
+        community_name: newCommName.trim(),
+        description: newCommDesc.trim(),
         community_type: newCommType,
         user_type: capitalizedUserType,
         community_owner: userEmail
       });
+      const resData = res?.data;
+      const innerMsg = resData?.message;
+      if (resData?.success === false || innerMsg?.success === false) {
+        const backendMsg =
+          (typeof innerMsg?.message === 'string' && innerMsg.message) ||
+          (typeof resData?.message === 'string' && resData.message) ||
+          "Failed to create community";
+        throw new Error(backendMsg);
+      }
       setShowCreateCommunityModal(false);
       setNewCommName("");
       setNewCommDesc("");
+      setCreateCommunityError(null);
+      Alert.alert("Success", "Community created successfully!");
       loadCommunities(false);
-    } catch (err) {
-      Alert.alert("Error", "Failed to create community");
+    } catch (err: any) {
+      const raw = extractCommunityErrorMessage(err, "Failed to create community");
+      const msg = /already exists/i.test(raw) || err?.response?.status === 409
+        ? "A community with this name already exists. Please choose a different name."
+        : raw;
+      setCreateCommunityError(msg);
+      Alert.alert("Error", msg);
+    } finally {
+      setIsCreatingCommunity(false);
     }
   };
 
@@ -631,13 +727,9 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
     }
   };
 
-  const filteredCommunities = communities.filter(c => {
-    return (
-      c.prettyName?.toLowerCase().includes(search.toLowerCase()) || 
-      c.category?.toLowerCase().includes(search.toLowerCase()) ||
-      c.description?.toLowerCase().includes(search.toLowerCase())
-    );
-  });
+  const displayedCommunities = communities;
+  const isSearchPending = search.trim() !== debouncedSearch;
+  const hasMoreCommunities = page < totalPages && communities.length > 0;
 
   // ============================================
   // VIEWS
@@ -1168,7 +1260,13 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
             <Text style={styles.listTitle}>Communities</Text>
             <Text style={styles.listSubtitle}>Join peer groups, share knowledge, and grow together</Text>
           </View>
-          <TouchableOpacity style={styles.createCommBtn} onPress={() => setShowCreateCommunityModal(true)}>
+          <TouchableOpacity
+            style={styles.createCommBtn}
+            onPress={() => {
+              setCreateCommunityError(null);
+              setShowCreateCommunityModal(true);
+            }}
+          >
             <Plus size={16} color="#FFFFFF" />
           </TouchableOpacity>
         </View>
@@ -1183,35 +1281,51 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
             value={search}
             onChangeText={setSearch}
           />
+          {(isSearchPending || (loading && communities.length > 0)) && (
+            <ActivityIndicator size="small" color="#FF6B00" style={{ marginRight: 12 }} />
+          )}
         </View>
+        {!loading && totalCount > 0 && (
+          <Text style={styles.countSummaryText}>
+            Showing {displayedCommunities.length} of {totalCount} {totalCount === 1 ? 'community' : 'communities'}
+            {debouncedSearch ? ` matching "${debouncedSearch}"` : ''}
+          </Text>
+        )}
       </View>
       <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#FF6B00']} />} contentContainerStyle={{ padding: 16 }}>
-        {loading ? <ActivityIndicator size="large" color="#FF6B00" style={{ marginTop: 40 }} /> : filteredCommunities.length === 0 ? (
+        {loading && displayedCommunities.length === 0 ? <ActivityIndicator size="large" color="#FF6B00" style={{ marginTop: 40 }} /> : displayedCommunities.length === 0 ? (
           <View style={styles.emptyStateCard}>
             <View style={styles.emptyStateIconWrap}>
               <Users size={28} color="#94A3B8" />
             </View>
             <Text style={styles.emptyStateTitle}>
-              {search.trim() ? 'No communities match your search' : 'No communities yet'}
+              {debouncedSearch ? 'No communities match your search' : 'No communities yet'}
             </Text>
             <Text style={styles.emptyStateSub}>
-              {search.trim()
+              {debouncedSearch
                 ? 'Try adjusting your search keywords or clear the filter.'
                 : 'There are no communities yet. Create a new community to connect and collaborate.'}
             </Text>
-            {search.trim() ? (
+            {debouncedSearch ? (
               <TouchableOpacity style={styles.emptyStateSecondaryBtn} onPress={() => setSearch('')}>
                 <Text style={styles.emptyStateSecondaryTxt}>Clear Search</Text>
               </TouchableOpacity>
             ) : (
-              <TouchableOpacity style={styles.emptyStateBtn} onPress={() => setShowCreateCommunityModal(true)}>
+              <TouchableOpacity
+                style={styles.emptyStateBtn}
+                onPress={() => {
+                  setCreateCommunityError(null);
+                  setShowCreateCommunityModal(true);
+                }}
+              >
                 <Plus size={16} color="#FFFFFF" />
                 <Text style={styles.emptyStateBtnTxt}>Create Community</Text>
               </TouchableOpacity>
             )}
           </View>
         ) : (
-          filteredCommunities.map((community, idx) => {
+          <>
+          {displayedCommunities.map((community, idx) => {
             const isJoined = joinedChannels.includes(community.id) || Number(community.is_member) === 1 || community.is_member === true || community.action === 'leave';
             const isPending = community.action === "pending" || community.action === "Pending" || community.status === "Pending";
             return (
@@ -1295,7 +1409,21 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
                 )}
               </TouchableOpacity>
             )
-          })
+          })}
+          {hasMoreCommunities && (
+            <TouchableOpacity
+              style={styles.loadMoreBtn}
+              onPress={loadMoreCommunities}
+              disabled={isLoadingMore || loading}
+            >
+              {isLoadingMore ? (
+                <ActivityIndicator size="small" color="#FF6B00" />
+              ) : (
+                <Text style={styles.loadMoreBtnTxt}>Load More</Text>
+              )}
+            </TouchableOpacity>
+          )}
+          </>
         )}
       </ScrollView>
 
@@ -1305,14 +1433,40 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
           <View style={styles.modalContent}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
               <Text style={styles.modalTitle}>Create Community</Text>
-              <TouchableOpacity onPress={() => setShowCreateCommunityModal(false)}>
+              <TouchableOpacity
+                onPress={() => {
+                  if (!isCreatingCommunity) {
+                    setCreateCommunityError(null);
+                    setShowCreateCommunityModal(false);
+                  }
+                }}
+              >
                 <X size={20} color="#94A3B8" />
               </TouchableOpacity>
             </View>
-            <TextInput style={styles.modalInput} placeholder="Community Name" placeholderTextColor="#94A3B8" value={newCommName} onChangeText={setNewCommName} />
-            <TextInput style={[styles.modalInput, { height: 80 }]} placeholder="Description" placeholderTextColor="#94A3B8" value={newCommDesc} onChangeText={setNewCommDesc} multiline />
+            <TextInput
+              style={styles.modalInput}
+              placeholder="Community Name"
+              placeholderTextColor="#94A3B8"
+              value={newCommName}
+              onChangeText={(text) => {
+                setNewCommName(text);
+                if (createCommunityError) setCreateCommunityError(null);
+              }}
+            />
+            <TextInput
+              style={[styles.modalInput, { height: 80 }]}
+              placeholder="Description"
+              placeholderTextColor="#94A3B8"
+              value={newCommDesc}
+              onChangeText={(text) => {
+                setNewCommDesc(text);
+                if (createCommunityError) setCreateCommunityError(null);
+              }}
+              multiline
+            />
             
-            <View style={{ flexDirection: 'row', gap: 12, marginBottom: 20 }}>
+            <View style={{ flexDirection: 'row', gap: 12, marginBottom: 16 }}>
               <TouchableOpacity 
                 style={[styles.typeBtn, newCommType === 'Public' && styles.typeBtnActive]} 
                 onPress={() => setNewCommType('Public')}
@@ -1327,9 +1481,34 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
               </TouchableOpacity>
             </View>
 
+            {createCommunityError && (
+              <View style={styles.createErrorBox}>
+                <AlertCircle size={16} color="#DC2626" style={{ marginTop: 1 }} />
+                <Text style={styles.createErrorTxt}>{createCommunityError}</Text>
+              </View>
+            )}
+
             <View style={styles.modalActions}>
-              <TouchableOpacity onPress={() => setShowCreateCommunityModal(false)}><Text style={styles.modalCancel}>Cancel</Text></TouchableOpacity>
-              <TouchableOpacity onPress={handleCreateCommunity} style={styles.modalSubmit}><Text style={styles.modalSubmitText}>Create</Text></TouchableOpacity>
+              <TouchableOpacity
+                disabled={isCreatingCommunity}
+                onPress={() => {
+                  setCreateCommunityError(null);
+                  setShowCreateCommunityModal(false);
+                }}
+              >
+                <Text style={styles.modalCancel}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleCreateCommunity}
+                disabled={isCreatingCommunity}
+                style={[styles.modalSubmit, isCreatingCommunity && { opacity: 0.7 }]}
+              >
+                {isCreatingCommunity ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.modalSubmitText}>Create</Text>
+                )}
+              </TouchableOpacity>
             </View>
           </View>
         </View>
@@ -1524,4 +1703,9 @@ const styles = StyleSheet.create({
   emptyStateBtnTxt: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
   emptyStateSecondaryBtn: { paddingHorizontal: 18, paddingVertical: 10, borderRadius: 12, backgroundColor: '#F1F5F9', borderWidth: 1, borderColor: '#E2E8F0' },
   emptyStateSecondaryTxt: { fontSize: 13, fontWeight: '700', color: '#475569' },
+  countSummaryText: { fontSize: 12, color: '#64748B', marginTop: 8, fontWeight: '500' },
+  loadMoreBtn: { marginTop: 4, marginBottom: 16, paddingVertical: 12, paddingHorizontal: 20, borderRadius: 12, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', alignItems: 'center', justifyContent: 'center' },
+  loadMoreBtnTxt: { fontSize: 14, fontWeight: '700', color: '#334155' },
+  createErrorBox: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 12 },
+  createErrorTxt: { flex: 1, fontSize: 13, color: '#DC2626', fontWeight: '600', lineHeight: 18 },
 });
