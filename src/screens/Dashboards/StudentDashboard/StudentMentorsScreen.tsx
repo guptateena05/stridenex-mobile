@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { 
   View, 
   Text, 
@@ -287,23 +288,40 @@ export const StudentMentorsScreen = () => {
       return d;
     };
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
-    if (offering.end_date) {
-      const endDate = parseLocalYmd(offering.end_date);
-      if (endDate && endDate < today) return true;
-    } else if (offering.start_date) {
-      const startDate = parseLocalYmd(offering.start_date);
-      if (startDate && startDate < today) return true;
+    const targetDateStr = offering.end_date || offering.start_date;
+    const targetDate = targetDateStr ? parseLocalYmd(targetDateStr) : null;
+    if (!targetDate) return false;
+
+    if (targetDate < today) return true;
+    if (targetDate.getTime() === today.getTime()) {
+      const timeStr = offering.end_time || offering.start_time;
+      if (timeStr) {
+        const parts = String(timeStr).trim().split(':').map(Number);
+        if (!isNaN(parts[0])) {
+          const endDt = new Date(
+            today.getFullYear(),
+            today.getMonth(),
+            today.getDate(),
+            parts[0],
+            parts[1] || 0,
+            parts[2] || 0
+          );
+          if (endDt < now) return true;
+        }
+      }
     }
     return false;
   }, []);
 
   const isOfferingLiveAndActive = useCallback((offering: any) => {
     if (!offering) return false;
-    if (offering.status && String(offering.status).trim().toLowerCase() !== 'live') {
-      return false;
+    if (offering.status !== undefined && offering.status !== null && String(offering.status).trim() !== '') {
+      if (String(offering.status).trim().toLowerCase() !== 'live') {
+        return false;
+      }
     }
     return !isOfferingExpired(offering);
   }, [isOfferingExpired]);
@@ -312,10 +330,48 @@ export const StudentMentorsScreen = () => {
   const fetchGroupOfferings = useCallback(async (type: string, search?: string) => {
     try {
       setLoadingGroupOfferings(true);
-      const res = await getNewGroupWorkshopOfferings({ offering_type: type, search });
+      const res = await getNewGroupWorkshopOfferings({ offering_type: type, search, status: 'Live' });
       const data = res?.message?.data || res?.data || res?.message || (Array.isArray(res) ? res : []);
+      const list: any[] = Array.isArray(data) ? data : [];
+
+      // If the group/workshop endpoint omits `status`, verify against each mentor's Live offerings
+      const mentorsMissingStatus = Array.from(
+        new Set(
+          list
+            .filter((o: any) => o && !o.status && o.mentor)
+            .map((o: any) => String(o.mentor).trim())
+        )
+      );
+
+      let liveIdsByMentor: Record<string, Set<string>> = {};
+      if (mentorsMissingStatus.length > 0) {
+        const results = await Promise.allSettled(
+          mentorsMissingStatus.map(async (mentorEmail) => {
+            const mRes = await getMentorOfferings(mentorEmail, 'Live');
+            const mList = mRes?.message?.data || mRes?.message || mRes?.data || [];
+            const liveSet = new Set<string>(
+              (Array.isArray(mList) ? mList : [])
+                .filter((mo: any) => !mo?.status || String(mo.status).trim().toLowerCase() === 'live')
+                .map((mo: any) => String(mo.name || mo.title))
+            );
+            return { mentorEmail, liveSet };
+          })
+        );
+        results.forEach((r) => {
+          if (r.status === 'fulfilled') {
+            liveIdsByMentor[r.value.mentorEmail] = r.value.liveSet;
+          }
+        });
+      }
+
       setGroupOfferings(
-        Array.isArray(data) ? data.filter((o: any) => Boolean(o) && isOfferingLiveAndActive(o)) : []
+        list.filter((o: any) => {
+          if (!isOfferingLiveAndActive(o)) return false;
+          if (!o.status && o.mentor && liveIdsByMentor[String(o.mentor).trim()]) {
+            return liveIdsByMentor[String(o.mentor).trim()].has(String(o.name || o.title));
+          }
+          return true;
+        })
       );
     } catch (err) {
       console.error('Error fetching group offerings:', err);
@@ -332,6 +388,16 @@ export const StudentMentorsScreen = () => {
       fetchGroupOfferings('Workshop', groupOfferingSearch || undefined);
     }
   }, [activeTab, groupOfferingSearch, fetchGroupOfferings]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (activeTab === 'group_sessions') {
+        fetchGroupOfferings('Group Session', groupOfferingSearch || undefined);
+      } else if (activeTab === 'workshops') {
+        fetchGroupOfferings('Workshop', groupOfferingSearch || undefined);
+      }
+    }, [activeTab, groupOfferingSearch, fetchGroupOfferings])
+  );
 
   // Next slots prefetch
   useEffect(() => {
@@ -415,10 +481,16 @@ export const StudentMentorsScreen = () => {
   const handleRefresh = async () => {
     setRefreshing(true);
     setCurrentPage(1);
-    await Promise.all([
+    const tasks: Promise<any>[] = [
       fetchMentorsList(1, searchQuery),
       fetchBookedSessions()
-    ]);
+    ];
+    if (activeTab === 'group_sessions') {
+      tasks.push(fetchGroupOfferings('Group Session', groupOfferingSearch || undefined));
+    } else if (activeTab === 'workshops') {
+      tasks.push(fetchGroupOfferings('Workshop', groupOfferingSearch || undefined));
+    }
+    await Promise.all(tasks);
     setRefreshing(false);
   };
 

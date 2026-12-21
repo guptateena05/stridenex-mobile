@@ -40,8 +40,7 @@ import {
   declineRequest, 
   verifyAndEndorseSkill, 
   rejectSkillEvidence,
-  getMentorDashboardStats,
-  getMonthlyBookedSessions
+  getMentorDashboardStats
 } from '@/api/mentor.services';
 import { StatsCard } from '@/components/dashboard/StatsCard';
 import { Tabs } from '@/components/Shared/Tabs';
@@ -69,6 +68,7 @@ export const MentorRequestsScreen = () => {
 
   // Booking Requests States
   const [requests, setRequests] = useState<any[]>([]);
+  const [totalBookingRequestsCount, setTotalBookingRequestsCount] = useState<number>(0);
   const [requestsPage, setRequestsPage] = useState<number>(1);
   const [loadingRequests, setLoadingRequests] = useState(true);
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
@@ -169,7 +169,13 @@ export const MentorRequestsScreen = () => {
         || response?.data?.records 
         || response?.data 
         || [];
-      setRequests(Array.isArray(records) ? records : []);
+      const list = Array.isArray(records) ? records : [];
+      setRequests(list);
+      setTotalBookingRequestsCount(
+        response?.message?.total_pending_count ??
+        response?.data?.total_pending_count ??
+        list.length
+      );
     } catch (err) {
       console.error("Failed to fetch booking requests:", err);
     } finally {
@@ -200,47 +206,14 @@ export const MentorRequestsScreen = () => {
   const fetchApprovedStats = useCallback(async () => {
     if (!userName) return;
     try {
-      const [statsRes, monthlyRes] = await Promise.all([
-        getMentorDashboardStats(userName).catch(() => null),
-        getMonthlyBookedSessions(userName).catch(() => null)
-      ]);
-
-      let count = 0;
-      let hasStatsCount = false;
-      if (statsRes?.message) {
-        const s = statsRes.message;
-        if (typeof s.approved_sessions_this_month === 'number') {
-          count = s.approved_sessions_this_month;
-          hasStatsCount = true;
-        } else if (typeof s.approved_this_month === 'number') {
-          count = s.approved_this_month;
-          hasStatsCount = true;
-        } else if (typeof s.sessions_this_month === 'number') {
-          count = s.sessions_this_month;
-          hasStatsCount = true;
-        }
-      }
-
-      if (!hasStatsCount && monthlyRes) {
-        const monthlyList = monthlyRes?.message?.records 
-          || monthlyRes?.message?.data 
-          || (Array.isArray(monthlyRes?.message) ? monthlyRes.message : []) 
-          || monthlyRes?.data?.records 
-          || monthlyRes?.data 
-          || [];
-        if (Array.isArray(monthlyList)) {
-          const currentYearMonth = new Date().toISOString().slice(0, 7);
-          const approvedSessions = monthlyList.filter((item: any) => {
-            const st = (item.status || "").toLowerCase();
-            const isApproved = st === "approved" || st === "confirmed" || st === "booked" || st === "completed" || st === "scheduled";
-            const sessionDate = item.session_date || item.date || "";
-            const isCurrentMonth = sessionDate ? sessionDate.startsWith(currentYearMonth) : true;
-            return isApproved && isCurrentMonth;
-          });
-          count = approvedSessions.length;
-        }
-      }
-
+      const statsRes = await getMentorDashboardStats(userName).catch(() => null);
+      const s = statsRes?.message || {};
+      const count =
+        typeof s.approved_this_month === 'number'
+          ? s.approved_this_month
+          : typeof s.approved_sessions_this_month === 'number'
+            ? s.approved_sessions_this_month
+            : 0;
       setApprovedThisMonth(count);
     } catch (err) {
       console.error("Failed to fetch approved stats:", err);
@@ -394,13 +367,13 @@ export const MentorRequestsScreen = () => {
   }, [verifyQueue, verifyQueuePage]);
 
   const summaryStats = useMemo(() => [
-    { label: "Pending Requests", value: requests.length, icon: UserPlus, color: "#EF4444" },
+    { label: "Pending Requests", value: totalBookingRequestsCount, icon: UserPlus, color: "#EF4444" },
     { label: "Pending Skills", value: totalPendingCount, icon: ShieldCheck, color: "#F59E0B" },
     { label: "Approved (Month)", value: approvedThisMonth, icon: CheckCircle, color: "#10B981" }
-  ], [requests.length, totalPendingCount, approvedThisMonth]);
+  ], [totalBookingRequestsCount, totalPendingCount, approvedThisMonth]);
 
   const tabOptions = [
-    { label: `Requests (${requests.length})`, value: 'bookings' },
+    { label: `Requests (${totalBookingRequestsCount})`, value: 'bookings' },
     { label: `Verifications (${totalPendingCount})`, value: 'verifications' }
   ];
 

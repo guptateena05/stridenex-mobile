@@ -101,7 +101,7 @@ export const EditProfileTab = () => {
       }
 
       const payload = {
-        ...studentData,
+        name: userName,
         first_name: formData.first_name || studentData?.first_name || "",
         last_name: formData.last_name || studentData?.last_name || "",
         email_id: formData.email_id || studentData?.email_id || userName || "",

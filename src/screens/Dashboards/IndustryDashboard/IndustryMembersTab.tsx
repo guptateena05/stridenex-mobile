@@ -47,7 +47,7 @@ import {
 } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '@/context/AuthContext';
-import { useIndustry } from '@/context/IndustryContext';
+import { useOptionalIndustry } from '@/context/IndustryContext';
 import { getMasterData } from '@/api/college.services';
 import {
   createDesignation,
@@ -60,6 +60,7 @@ import {
   IndustryMember,
   MemberQuotaInfo,
   StorageQuotaStatus,
+  OrgUserType,
 } from '@/api/industry.services';
 import { Alert } from '@/utils/alert';
 
@@ -153,16 +154,17 @@ const parseMembersPayload = (res: any) => {
   };
 };
 
-export const IndustryMembersTab = () => {
+export const IndustryMembersTab = ({ userType = 'Industry' }: { userType?: OrgUserType } = {}) => {
   const { userName } = useAuth();
-  const { industryData } = useIndustry();
+  const industryCtx = useOptionalIndustry();
+  const industryData = userType === 'Industry' ? industryCtx?.industryData : null;
   const navigation = useNavigation<any>();
 
   const [orgIdentifier, setOrgIdentifier] = useState<string>('');
   const [members, setMembers] = useState<IndustryMember[]>([]);
   const [quota, setQuota] = useState<MemberQuotaInfo | null>(null);
   const [storageQuota, setStorageQuota] = useState<StorageQuotaStatus | null>(null);
-  const [loggedInMemberType, setLoggedInMemberType] = useState<string>('Member');
+  const [loggedInMemberType, setLoggedInMemberType] = useState<string>(userType === 'Mentor' ? 'Owner' : 'Member');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [togglingEmail, setTogglingEmail] = useState<string | null>(null);
@@ -184,8 +186,8 @@ export const IndustryMembersTab = () => {
   const [designationSearch, setDesignationSearch] = useState('');
   const [loadingDesignations, setLoadingDesignations] = useState(false);
 
-  const companyName = industryData?.company_name || '';
-  const industryId = industryData?.name || '';
+  const companyName = userType === 'Industry' ? (industryData?.company_name || '') : '';
+  const industryId = userType === 'Industry' ? (industryData?.name || '') : '';
 
   const fetchMembersAndQuota = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -194,15 +196,18 @@ export const IndustryMembersTab = () => {
     try {
       const storedEmail = await AsyncStorage.getItem('userEmail');
       const lookupKey = storedEmail || userName || '';
-      const primaryOrg = companyName || orgIdentifier || industryId || lookupKey;
-      const secondaryOrg = industryId && industryId !== primaryOrg ? industryId : '';
+      const primaryOrg =
+        userType === 'Mentor'
+          ? (lookupKey || orgIdentifier)
+          : (companyName || orgIdentifier || industryId || lookupKey);
+      const secondaryOrg = userType === 'Industry' && industryId && industryId !== primaryOrg ? industryId : '';
 
       if (primaryOrg) {
         setOrgIdentifier(primaryOrg);
       }
 
       const [membersRes, storageRes] = await Promise.all([
-        primaryOrg ? getIndustryMembers(primaryOrg, 'Industry') : Promise.resolve(null),
+        primaryOrg ? getIndustryMembers(primaryOrg, userType) : Promise.resolve(null),
         getStorageQuotaStatus(),
       ]);
 
@@ -215,7 +220,7 @@ export const IndustryMembersTab = () => {
 
       let parsed = parseMembersPayload(membersRes);
       if (parsed.rawMembers.length === 0 && secondaryOrg) {
-        const retryRes = await getIndustryMembers(secondaryOrg, 'Industry');
+        const retryRes = await getIndustryMembers(secondaryOrg, userType);
         const retryParsed = parseMembersPayload(retryRes);
         if (retryParsed.rawMembers.length > 0 || retryParsed.quota) {
           parsed = retryParsed;
@@ -224,12 +229,13 @@ export const IndustryMembersTab = () => {
       }
 
       if (
+        userType === 'Industry' &&
         parsed.rawMembers.length === 0 &&
         storageRes?.org_name &&
         storageRes.org_name !== primaryOrg &&
         storageRes.org_name !== secondaryOrg
       ) {
-        const storageRetryRes = await getIndustryMembers(storageRes.org_name, 'Industry');
+        const storageRetryRes = await getIndustryMembers(storageRes.org_name, userType);
         const storageRetryParsed = parseMembersPayload(storageRetryRes);
         if (storageRetryParsed.rawMembers.length > 0 || storageRetryParsed.quota) {
           parsed = storageRetryParsed;
@@ -261,7 +267,7 @@ export const IndustryMembersTab = () => {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [companyName, industryId, orgIdentifier, userName]);
+  }, [companyName, industryId, orgIdentifier, userName, userType]);
 
   const loadDesignations = useCallback(async () => {
     try {
@@ -411,7 +417,7 @@ export const IndustryMembersTab = () => {
       }
 
       const payload: any = {
-        user_type: 'Industry' as const,
+        user_type: userType,
         member_user: emailTrimmed,
         first_name: firstNameTrimmed,
         last_name: formData.last_name.trim() || null,
@@ -465,7 +471,7 @@ export const IndustryMembersTab = () => {
     try {
       setTogglingEmail(email);
       const res = await toggleMemberStatus({
-        user_type: 'Industry',
+        user_type: userType,
         name: resolvedOrgName,
         member_email: email,
         row_id: member.row_id,
@@ -517,7 +523,7 @@ export const IndustryMembersTab = () => {
           onPress: async () => {
             try {
               await removeIndustryMember({
-                user_type: 'Industry',
+                user_type: userType,
                 name: resolvedOrgName,
                 row_id: member.row_id,
                 member_user: email,
@@ -648,9 +654,13 @@ export const IndustryMembersTab = () => {
 
         <View style={styles.membersTitleRow}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.title}>Organization Team</Text>
+            <Text style={styles.title}>
+              {userType === 'Mentor' ? 'Mentor Team' : 'Organization Team'}
+            </Text>
             <Text style={styles.subtitle}>
-              Invite recruiters, hiring managers, and LMS instructors.
+              {userType === 'Mentor'
+                ? 'Invite team members, co-mentors, and LMS instructors.'
+                : 'Invite recruiters, hiring managers, and LMS instructors.'}
             </Text>
           </View>
           <View style={styles.headerActions}>

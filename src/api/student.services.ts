@@ -1584,11 +1584,13 @@ export const applyCampusDrive = async (data: { student: string, drive: string, r
 export const getNewGroupWorkshopOfferings = async (params: {
   offering_type?: string;
   search?: string;
+  status?: string;
 }) => {
   try {
     const queryParams = new URLSearchParams();
     if (params.offering_type) queryParams.append('offering_type', params.offering_type);
     if (params.search) queryParams.append('search', params.search);
+    if (params.status) queryParams.append('status', params.status);
     const url = `method/stridenex_app.stridenex_app.doctype.mentor_offering.mentor_offering.get_new_group_workshop_offerings${queryParams.toString() ? '?' + queryParams.toString() : ''}`;
     const response = await api.get(url);
     return response.data;
