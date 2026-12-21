@@ -772,7 +772,27 @@ export const StudentCommunityScreen = ({ navigation }: any) => {
         </View>
       </View>
       <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#FF6B00']} />} contentContainerStyle={{ padding: 16 }}>
-        {loading ? <ActivityIndicator size="large" color="#FF6B00" style={{ marginTop: 40 }} /> : (
+        {loading ? <ActivityIndicator size="large" color="#FF6B00" style={{ marginTop: 40 }} /> : filteredCommunities.length === 0 ? (
+          <View style={[styles.emptyCategoryBox, { paddingVertical: 28, marginTop: 12 }]}>
+            <Users size={28} color="#94A3B8" />
+            <Text style={[styles.emptyCategoryTitle, { fontSize: 16, marginTop: 12 }]}>
+              {search.trim() ? 'No communities match your search' : 'No communities yet'}
+            </Text>
+            <Text style={[styles.emptyCategorySub, { fontSize: 13, marginTop: 6 }]}>
+              {search.trim()
+                ? 'Try adjusting your search keywords or clear the filter.'
+                : 'No communities are available right now. Check back soon!'}
+            </Text>
+            {search.trim().length > 0 && (
+              <TouchableOpacity
+                style={{ marginTop: 14, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 12, backgroundColor: '#F1F5F9', borderWidth: 1, borderColor: '#E2E8F0' }}
+                onPress={() => setSearch('')}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '700', color: '#475569' }}>Clear Search</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        ) : (
           filteredCommunities.map((community, idx) => {
             const isJoined = joinedChannels.includes(community.id) || Number(community.is_member) === 1 || community.is_member === true || community.action === 'leave';
             const isPending = community.action === "pending" || community.action === "Pending" || community.status === "Pending";

@@ -8,7 +8,8 @@ import {
   RefreshControl,
   ActivityIndicator,
   Modal,
-  TextInput
+  TextInput,
+  Linking
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -41,6 +42,7 @@ import { StatsCard } from '@/components/dashboard/StatsCard';
 import MentorGuidelineTour from '@/components/MentorGuidelineTour';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useLmsAccess } from '@/utils/lmsAccess';
+import { parseBackendError } from '@/utils/error.utils';
 import { LmsUpgradeModal } from '@/components/modals/LmsUpgradeModal';
 import {
   getMentorByEmail,
@@ -284,13 +286,7 @@ export const MentorDashboardScreen = () => {
       fetchData(true);
     } catch (error: any) {
       console.error("Failed to reschedule session:", error);
-      let errorMessage = "Failed to reschedule session. Please try again.";
-      if (error?.response?.data?.message) {
-        errorMessage = error.response.data.message;
-      } else if (error?.message) {
-        errorMessage = error.message;
-      }
-      setRescheduleError(errorMessage);
+      setRescheduleError(parseBackendError(error, "Failed to reschedule session. Please try again."));
     } finally {
       setSubmittingReschedule(false);
     }
@@ -335,7 +331,7 @@ export const MentorDashboardScreen = () => {
       topic: s.topic || "Session",
       date: `${dateStr} ${timeStr}`,
       duration: `${s.duration}m`,
-      type: s.session_type || "Mentorship",
+      type: s.offering_type || "Mentorship",
       color,
       meeting_link: s.meeting_link
     };
@@ -380,13 +376,15 @@ export const MentorDashboardScreen = () => {
     },
     {
       label: "AVERAGE RATING",
-      value: mentorData?.avg_rating > 0 ? `${Number(mentorData.avg_rating).toFixed(1)}/5` : "0/5",
+      value: Number(dashboardStats?.avg_rating ?? mentorData?.avg_rating ?? 0) > 0
+        ? `${Number(dashboardStats?.avg_rating ?? mentorData?.avg_rating).toFixed(1)}/5`
+        : "0/5",
       icon: Star,
       color: "#EAB308"
     },
     {
       label: "PENDING PAYOUT",
-      value: dashboardStats?.pending_payout || "₹0.00",
+      value: payoutData?.summary?.pending_payout || "₹0.00",
       icon: IndianRupee,
       color: "#10B981"
     }
@@ -476,7 +474,9 @@ export const MentorDashboardScreen = () => {
                 },
                 {
                   label: 'AVG RATING',
-                  value: mentorData?.avg_rating > 0 ? Number(mentorData.avg_rating).toFixed(1) : "New",
+                  value: Number(dashboardStats?.avg_rating ?? mentorData?.avg_rating ?? 0) > 0
+                    ? Number(dashboardStats?.avg_rating ?? mentorData?.avg_rating).toFixed(1)
+                    : "New",
                   iconName: 'Award'
                 }
               ]}
@@ -538,11 +538,22 @@ export const MentorDashboardScreen = () => {
                     </View>
 
                     <View style={styles.sessionActions}>
+                      {session.meeting_link ? (
+                        <TouchableOpacity
+                          style={styles.joinBtn}
+                          onPress={() => Linking.openURL(session.meeting_link)}
+                        >
+                          <Video size={14} color="#FFF" />
+                          <Text style={styles.joinBtnText}>Join</Text>
+                        </TouchableOpacity>
+                      ) : null}
                       <TouchableOpacity
                         style={[styles.rescheduleBtn, { flex: 1, backgroundColor: '#FFF', borderColor: '#4c1d95', borderWidth: 1.5 }]}
                         onPress={() => handleRescheduleClick(session.id, session.mentor, session.student)}
                       >
-                        <Text style={[styles.rescheduleBtnText, { color: '#4c1d95' }]}>Reschedule Session</Text>
+                        <Text style={[styles.rescheduleBtnText, { color: '#4c1d95' }]}>
+                          {session.meeting_link ? "Reschedule" : "Reschedule Session"}
+                        </Text>
                       </TouchableOpacity>
                     </View>
                   </View>
@@ -901,6 +912,8 @@ const styles = StyleSheet.create({
   tag: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#F8FAFC', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, borderWidth: 1, borderColor: '#F1F5F9' },
   tagText: { fontSize: 10, fontWeight: '600', color: '#64748B' },
   sessionActions: { flexDirection: 'row', gap: 8 },
+  joinBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#2563EB', paddingVertical: 10, borderRadius: 8 },
+  joinBtnText: { color: '#FFF', fontSize: 13, fontWeight: '700' },
   rescheduleBtn: { flex: 1, backgroundColor: '#FFF', borderWidth: 1, borderColor: '#E2E8F0', paddingVertical: 10, borderRadius: 8, alignItems: 'center' },
   rescheduleBtnText: { color: '#475569', fontSize: 13, fontWeight: '700' },
 

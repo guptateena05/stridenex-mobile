@@ -737,7 +737,7 @@ export const getOfferTemplates = async (industry?: string) => {
   try {
     let url = `method/stridenex_app.stridenex_app.doctype.offer_template.offer_template.get_offer_templates`;
     if (industry) {
-      url += `?link_ewqm=${encodeURIComponent(industry)}`;
+      url += `?industry=${encodeURIComponent(industry)}`;
     }
     const response = await api.get(url);
     return response.data;

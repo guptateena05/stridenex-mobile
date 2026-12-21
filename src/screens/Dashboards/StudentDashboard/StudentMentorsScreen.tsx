@@ -699,24 +699,6 @@ export const StudentMentorsScreen = () => {
     }
   };
 
-  const handleCancelSession = (session: any) => {
-    Alert.alert(
-      "Cancel Session",
-      `Are you sure you want to cancel the session with ${session.mentor}?`,
-      [
-        { text: "No", style: "cancel" },
-        { 
-          text: "Yes, Cancel", 
-          style: "destructive", 
-          onPress: () => {
-            setBookedSessions(prev => prev.filter(s => s.name !== session.name));
-            Alert.alert("Success", "Session cancelled successfully!");
-          } 
-        }
-      ]
-    );
-  };
-
   const renderBookingModal = () => {
     if (!selectedMentor) return null;
     return (
@@ -1399,11 +1381,7 @@ export const StudentMentorsScreen = () => {
                   const isMedium = session.priority === 'Medium';
                   
                   return (
-                    <SwipeableRow
-                      key={session.id || idx}
-                      onDelete={() => handleCancelSession(session)}
-                    >
-                      <View style={[styles.sessionCard, { marginBottom: 0 }]}>
+                    <View key={session.id || idx} style={[styles.sessionCard, { marginBottom: 0 }]}>
                         <View style={styles.sessionHeaderRow}>
                           <Text style={styles.sessionName} numberOfLines={1}>{session.name}</Text>
                           <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
@@ -1495,7 +1473,6 @@ export const StudentMentorsScreen = () => {
                           </TouchableOpacity>
                         </View>
                       </View>
-                    </SwipeableRow>
                   );
                 })}
               </View>

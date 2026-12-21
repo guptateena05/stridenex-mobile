@@ -1186,7 +1186,31 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
         </View>
       </View>
       <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#FF6B00']} />} contentContainerStyle={{ padding: 16 }}>
-        {loading ? <ActivityIndicator size="large" color="#FF6B00" style={{ marginTop: 40 }} /> : (
+        {loading ? <ActivityIndicator size="large" color="#FF6B00" style={{ marginTop: 40 }} /> : filteredCommunities.length === 0 ? (
+          <View style={styles.emptyStateCard}>
+            <View style={styles.emptyStateIconWrap}>
+              <Users size={28} color="#94A3B8" />
+            </View>
+            <Text style={styles.emptyStateTitle}>
+              {search.trim() ? 'No communities match your search' : 'No communities yet'}
+            </Text>
+            <Text style={styles.emptyStateSub}>
+              {search.trim()
+                ? 'Try adjusting your search keywords or clear the filter.'
+                : 'There are no communities yet. Create a new community to connect and collaborate.'}
+            </Text>
+            {search.trim() ? (
+              <TouchableOpacity style={styles.emptyStateSecondaryBtn} onPress={() => setSearch('')}>
+                <Text style={styles.emptyStateSecondaryTxt}>Clear Search</Text>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity style={styles.emptyStateBtn} onPress={() => setShowCreateCommunityModal(true)}>
+                <Plus size={16} color="#FFFFFF" />
+                <Text style={styles.emptyStateBtnTxt}>Create Community</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        ) : (
           filteredCommunities.map((community, idx) => {
             const isJoined = joinedChannels.includes(community.id) || Number(community.is_member) === 1 || community.is_member === true || community.action === 'leave';
             const isPending = community.action === "pending" || community.action === "Pending" || community.status === "Pending";
@@ -1492,4 +1516,12 @@ const styles = StyleSheet.create({
   deleteCancelTxt: { fontSize: 14, fontWeight: '600', color: '#475569' },
   deleteConfirmBtn: { flex: 1, paddingVertical: 12, borderRadius: 12, backgroundColor: '#DC2626', alignItems: 'center', justifyContent: 'center' },
   deleteConfirmTxt: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
+  emptyStateCard: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 28, alignItems: 'center', borderWidth: 1, borderColor: '#E2E8F0', borderStyle: 'dashed', marginTop: 12 },
+  emptyStateIconWrap: { width: 56, height: 56, borderRadius: 28, backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
+  emptyStateTitle: { fontSize: 16, fontWeight: '700', color: '#0F172A', textAlign: 'center', marginBottom: 6 },
+  emptyStateSub: { fontSize: 13, color: '#64748B', textAlign: 'center', lineHeight: 19, marginBottom: 18 },
+  emptyStateBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#FF6B00', paddingHorizontal: 18, paddingVertical: 11, borderRadius: 12 },
+  emptyStateBtnTxt: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
+  emptyStateSecondaryBtn: { paddingHorizontal: 18, paddingVertical: 10, borderRadius: 12, backgroundColor: '#F1F5F9', borderWidth: 1, borderColor: '#E2E8F0' },
+  emptyStateSecondaryTxt: { fontSize: 13, fontWeight: '700', color: '#475569' },
 });

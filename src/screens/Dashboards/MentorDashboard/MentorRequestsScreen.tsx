@@ -48,6 +48,7 @@ import { Tabs } from '@/components/Shared/Tabs';
 import { Pagination } from '@/components/Shared/Pagination';
 import DateTimePickerModal from 'react-native-modal-datetime-picker';
 import { API_DOMAIN as BASE_DOMAIN } from '@/config/env';
+import { parseBackendError } from '@/utils/error.utils';
 
 export const MentorRequestsScreen = () => {
   const { userName } = useAuth();
@@ -205,18 +206,22 @@ export const MentorRequestsScreen = () => {
       ]);
 
       let count = 0;
+      let hasStatsCount = false;
       if (statsRes?.message) {
         const s = statsRes.message;
         if (typeof s.approved_sessions_this_month === 'number') {
           count = s.approved_sessions_this_month;
+          hasStatsCount = true;
         } else if (typeof s.approved_this_month === 'number') {
           count = s.approved_this_month;
-        } else if (s.this_month && typeof s.this_month.sessions_completed === 'number') {
-          count = s.this_month.sessions_completed;
+          hasStatsCount = true;
+        } else if (typeof s.sessions_this_month === 'number') {
+          count = s.sessions_this_month;
+          hasStatsCount = true;
         }
       }
 
-      if (count === 0 && monthlyRes) {
+      if (!hasStatsCount && monthlyRes) {
         const monthlyList = monthlyRes?.message?.records 
           || monthlyRes?.message?.data 
           || (Array.isArray(monthlyRes?.message) ? monthlyRes.message : []) 
@@ -274,7 +279,7 @@ export const MentorRequestsScreen = () => {
       fetchApprovedStats();
     } catch (err: any) {
       console.error("Failed to accept request:", err);
-      Alert.alert("Error", err?.message || "Failed to accept request.");
+      Alert.alert("Error", parseBackendError(err, "Failed to accept request."));
     } finally {
       setAcceptingId(null);
     }
@@ -290,7 +295,7 @@ export const MentorRequestsScreen = () => {
       fetchRequests(true);
     } catch (err: any) {
       console.error("Failed to decline request:", err);
-      Alert.alert("Error", err?.message || "Failed to decline request.");
+      Alert.alert("Error", parseBackendError(err, "Failed to decline request."));
     } finally {
       setDecliningId(null);
     }
@@ -305,7 +310,7 @@ export const MentorRequestsScreen = () => {
       fetchVerifyQueue(true);
     } catch (err: any) {
       console.error("Failed to verify skill:", err);
-      Alert.alert("Error", err?.message || "Failed to verify and endorse skill.");
+      Alert.alert("Error", parseBackendError(err, "Failed to verify and endorse skill."));
     } finally {
       setProcessingEvidenceName(null);
       setActionType(null);
@@ -321,7 +326,7 @@ export const MentorRequestsScreen = () => {
       fetchVerifyQueue(true);
     } catch (err: any) {
       console.error("Failed to reject skill evidence:", err);
-      Alert.alert("Error", err?.message || "Failed to reject skill evidence.");
+      Alert.alert("Error", parseBackendError(err, "Failed to reject skill evidence."));
     } finally {
       setProcessingEvidenceName(null);
       setActionType(null);
@@ -354,7 +359,7 @@ export const MentorRequestsScreen = () => {
       fetchRequests(true);
     } catch (err: any) {
       console.error("Failed to suggest alternate time:", err);
-      Alert.alert("Error", err?.message || "Failed to suggest alternate time.");
+      Alert.alert("Error", parseBackendError(err, "Failed to suggest alternate time."));
     } finally {
       setSubmittingAlt(false);
     }
