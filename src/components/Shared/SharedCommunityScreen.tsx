@@ -637,16 +637,7 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
         setSelectedChannel((prev: any) => ({ ...prev, ...channelDetails }));
       }
     } catch (err: any) {
-      const errMsg = extractCommunityErrorMessage(err, "Failed to create category");
-      const errLower = errMsg.toLowerCase();
-      if (errLower.includes("duplicate") || errLower.includes("exist") || errLower.includes("present") || errLower.includes("unique")) {
-        Alert.alert(
-          "Category Unavailable",
-          `The category "${targetName}" already exists globally on the server (used by another community). Please use a unique category name or update the backend to allow per-community category names.`
-        );
-      } else {
-        Alert.alert("Error", errMsg);
-      }
+      Alert.alert("Error", extractCommunityErrorMessage(err, "Failed to create category"));
     }
   };
 
@@ -681,16 +672,7 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
         setSelectedChannel((prev: any) => ({ ...prev, ...channelDetails }));
       }
     } catch (err: any) {
-      const errMsg = extractCommunityErrorMessage(err, "Failed to create category");
-      const errLower = errMsg.toLowerCase();
-      if (errLower.includes("duplicate") || errLower.includes("exist") || errLower.includes("present") || errLower.includes("unique")) {
-        Alert.alert(
-          "Suggested Category Unavailable",
-          `The category "${selectedSuggestedCategory.name}" already exists in another community on the server and cannot be reused across communities yet. Please use a custom category name instead.`
-        );
-      } else {
-        Alert.alert("Error", errMsg);
-      }
+      Alert.alert("Error", extractCommunityErrorMessage(err, "Failed to create category"));
     }
   };
 

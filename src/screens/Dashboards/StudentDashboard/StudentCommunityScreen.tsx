@@ -485,10 +485,20 @@ export const StudentCommunityScreen = ({ navigation }: any) => {
       Alert.alert("Permission Denied", "Only the community creator can add categories.");
       return;
     }
-    if (!newCatName.trim()) return;
+    const targetName = newCatName.trim();
+    if (!targetName) return;
+
+    const exists = selectedChannel?.categories?.some(
+      (c: any) => (c.category_name || c.name)?.toLowerCase() === targetName.toLowerCase()
+    );
+    if (exists) {
+      Alert.alert("Already Present", "This category is already present in your community.");
+      return;
+    }
+
     try {
       const createRes = await createCategory({
-        category_name: newCatName.trim(),
+        category_name: targetName,
         description: newCatDesc.trim(),
         parent_category: selectedChannel?.id
       });
