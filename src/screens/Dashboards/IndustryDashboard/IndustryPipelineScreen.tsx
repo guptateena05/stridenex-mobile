@@ -48,6 +48,7 @@ import {
   getStudentByEmail, 
   updateApplicationStatus 
 } from '@/api/industry.services';
+import { StudentSkillEndorseSection } from '@/components/industry/StudentSkillEndorseSection';
 
 const resolveOwner = (
   app: any,
@@ -797,6 +798,11 @@ export const IndustryPipelineScreen = ({ route, navigation }: any) => {
                       </View>
                     </View>
                   ) : null}
+
+                  <StudentSkillEndorseSection
+                    studentEmail={studentDetails?.name || studentDetails?.email_id || selectedCandidate?.studentEmail}
+                    companyName={companyName || ""}
+                  />
 
                   <View style={styles.updateStatusSection}>
                     <View style={styles.sectionHeader}>

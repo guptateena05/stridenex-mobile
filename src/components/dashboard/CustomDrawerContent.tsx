@@ -402,6 +402,7 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
               { kind: 'tab', name: 'Session History', icon: BookOpen },
               { kind: 'route', name: 'Payouts & Commission' },
               { kind: 'route', name: 'My Profile' },
+              { kind: 'route', name: 'Team Members' },
               { kind: 'lmsStudio', name: 'LMS Studio', icon: BookOpen },
               { kind: 'route', name: 'Plans' },
             ],

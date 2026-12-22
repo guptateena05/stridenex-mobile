@@ -109,9 +109,15 @@ export const ticketService = {
   },
 
   // 2. Get My Raised Tickets (List View)
-  getMyTickets: async () => {
+  getMyTickets: async (params?: { page?: number; page_size?: number }) => {
     const response = await api.get(
-      "method/stridenex_app.api_stridenex_app.ticket.get_my_tickets"
+      "method/stridenex_app.api_stridenex_app.ticket.get_my_tickets",
+      {
+        params: {
+          page: params?.page ?? 1,
+          page_size: params?.page_size ?? 20,
+        },
+      }
     );
     return response.data;
   },

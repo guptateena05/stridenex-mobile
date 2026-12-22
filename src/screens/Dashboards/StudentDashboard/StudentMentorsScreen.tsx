@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { 
   View, 
   Text, 
@@ -274,20 +275,111 @@ export const StudentMentorsScreen = () => {
     fetchBookedSessions();
   }, [fetchBookedSessions]);
 
+  const isOfferingExpired = useCallback((offering: any) => {
+    if (!offering?.start_date && !offering?.end_date) return false;
+    const parseLocalYmd = (val: string): Date | null => {
+      const match = String(val).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (match) {
+        return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+      }
+      const d = new Date(val);
+      if (isNaN(d.getTime())) return null;
+      d.setHours(0, 0, 0, 0);
+      return d;
+    };
+
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+    const targetDateStr = offering.end_date || offering.start_date;
+    const targetDate = targetDateStr ? parseLocalYmd(targetDateStr) : null;
+    if (!targetDate) return false;
+
+    if (targetDate < today) return true;
+    if (targetDate.getTime() === today.getTime()) {
+      const timeStr = offering.end_time || offering.start_time;
+      if (timeStr) {
+        const parts = String(timeStr).trim().split(':').map(Number);
+        if (!isNaN(parts[0])) {
+          const endDt = new Date(
+            today.getFullYear(),
+            today.getMonth(),
+            today.getDate(),
+            parts[0],
+            parts[1] || 0,
+            parts[2] || 0
+          );
+          if (endDt < now) return true;
+        }
+      }
+    }
+    return false;
+  }, []);
+
+  const isOfferingLiveAndActive = useCallback((offering: any) => {
+    if (!offering) return false;
+    if (offering.status !== undefined && offering.status !== null && String(offering.status).trim() !== '') {
+      if (String(offering.status).trim().toLowerCase() !== 'live') {
+        return false;
+      }
+    }
+    return !isOfferingExpired(offering);
+  }, [isOfferingExpired]);
+
   // Fetch group/workshop offerings
   const fetchGroupOfferings = useCallback(async (type: string, search?: string) => {
     try {
       setLoadingGroupOfferings(true);
-      const res = await getNewGroupWorkshopOfferings({ offering_type: type, search });
+      const res = await getNewGroupWorkshopOfferings({ offering_type: type, search, status: 'Live' });
       const data = res?.message?.data || res?.data || res?.message || (Array.isArray(res) ? res : []);
-      setGroupOfferings(Array.isArray(data) ? data.filter(Boolean) : []);
+      const list: any[] = Array.isArray(data) ? data : [];
+
+      // If the group/workshop endpoint omits `status`, verify against each mentor's Live offerings
+      const mentorsMissingStatus = Array.from(
+        new Set(
+          list
+            .filter((o: any) => o && !o.status && o.mentor)
+            .map((o: any) => String(o.mentor).trim())
+        )
+      );
+
+      let liveIdsByMentor: Record<string, Set<string>> = {};
+      if (mentorsMissingStatus.length > 0) {
+        const results = await Promise.allSettled(
+          mentorsMissingStatus.map(async (mentorEmail) => {
+            const mRes = await getMentorOfferings(mentorEmail, 'Live');
+            const mList = mRes?.message?.data || mRes?.message || mRes?.data || [];
+            const liveSet = new Set<string>(
+              (Array.isArray(mList) ? mList : [])
+                .filter((mo: any) => !mo?.status || String(mo.status).trim().toLowerCase() === 'live')
+                .map((mo: any) => String(mo.name || mo.title))
+            );
+            return { mentorEmail, liveSet };
+          })
+        );
+        results.forEach((r) => {
+          if (r.status === 'fulfilled') {
+            liveIdsByMentor[r.value.mentorEmail] = r.value.liveSet;
+          }
+        });
+      }
+
+      setGroupOfferings(
+        list.filter((o: any) => {
+          if (!isOfferingLiveAndActive(o)) return false;
+          if (!o.status && o.mentor && liveIdsByMentor[String(o.mentor).trim()]) {
+            return liveIdsByMentor[String(o.mentor).trim()].has(String(o.name || o.title));
+          }
+          return true;
+        })
+      );
     } catch (err) {
       console.error('Error fetching group offerings:', err);
       setGroupOfferings([]);
     } finally {
       setLoadingGroupOfferings(false);
     }
-  }, []);
+  }, [isOfferingLiveAndActive]);
 
   useEffect(() => {
     if (activeTab === 'group_sessions') {
@@ -296,6 +388,16 @@ export const StudentMentorsScreen = () => {
       fetchGroupOfferings('Workshop', groupOfferingSearch || undefined);
     }
   }, [activeTab, groupOfferingSearch, fetchGroupOfferings]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (activeTab === 'group_sessions') {
+        fetchGroupOfferings('Group Session', groupOfferingSearch || undefined);
+      } else if (activeTab === 'workshops') {
+        fetchGroupOfferings('Workshop', groupOfferingSearch || undefined);
+      }
+    }, [activeTab, groupOfferingSearch, fetchGroupOfferings])
+  );
 
   // Next slots prefetch
   useEffect(() => {
@@ -379,10 +481,16 @@ export const StudentMentorsScreen = () => {
   const handleRefresh = async () => {
     setRefreshing(true);
     setCurrentPage(1);
-    await Promise.all([
+    const tasks: Promise<any>[] = [
       fetchMentorsList(1, searchQuery),
       fetchBookedSessions()
-    ]);
+    ];
+    if (activeTab === 'group_sessions') {
+      tasks.push(fetchGroupOfferings('Group Session', groupOfferingSearch || undefined));
+    } else if (activeTab === 'workshops') {
+      tasks.push(fetchGroupOfferings('Workshop', groupOfferingSearch || undefined));
+    }
+    await Promise.all(tasks);
     setRefreshing(false);
   };
 
@@ -407,9 +515,10 @@ export const StudentMentorsScreen = () => {
     setLoadingOfferings(true);
 
     try {
-      const response = await getMentorOfferings(mentor.email);
+      const response = await getMentorOfferings(mentor.email, "Live");
       const data = response?.message?.data || response?.message || response?.data || [];
-      setOfferings(Array.isArray(data) ? data : []);
+      const list = Array.isArray(data) ? data : [];
+      setOfferings(list.filter((o: any) => isOfferingLiveAndActive(o)));
     } catch (err) {
       console.error("Error loading offerings:", err);
       setOfferings([]);
@@ -662,24 +771,6 @@ export const StudentMentorsScreen = () => {
     }
   };
 
-  const handleCancelSession = (session: any) => {
-    Alert.alert(
-      "Cancel Session",
-      `Are you sure you want to cancel the session with ${session.mentor}?`,
-      [
-        { text: "No", style: "cancel" },
-        { 
-          text: "Yes, Cancel", 
-          style: "destructive", 
-          onPress: () => {
-            setBookedSessions(prev => prev.filter(s => s.name !== session.name));
-            Alert.alert("Success", "Session cancelled successfully!");
-          } 
-        }
-      ]
-    );
-  };
-
   const renderBookingModal = () => {
     if (!selectedMentor) return null;
     return (
@@ -716,15 +807,20 @@ export const StudentMentorsScreen = () => {
                     <ActivityIndicator size="large" color={colors.accent.DEFAULT} />
                     <Text style={styles.modalLoaderText}>Loading mentor offerings...</Text>
                   </View>
-                ) : offerings.length === 0 ? (
-                  <View style={styles.emptyBox}>
-                    <AlertCircle size={32} color="#94A3B8" />
-                    <Text style={styles.emptyText}>No offerings available for this mentor.</Text>
-                  </View>
-                ) : (
-                  <View>
-                    <Text style={styles.sectionLabel}>Select an Offering</Text>
-                    {offerings.map((offering) => (
+                ) : (() => {
+                  const activeMentorOfferings = offerings.filter((o: any) => isOfferingLiveAndActive(o));
+                  if (activeMentorOfferings.length === 0) {
+                    return (
+                      <View style={styles.emptyBox}>
+                        <AlertCircle size={32} color="#94A3B8" />
+                        <Text style={styles.emptyText}>No offerings available for this mentor.</Text>
+                      </View>
+                    );
+                  }
+                  return (
+                    <View>
+                      <Text style={styles.sectionLabel}>Select an Offering</Text>
+                      {activeMentorOfferings.map((offering) => (
                       <TouchableOpacity
                         key={offering.name}
                         onPress={() => handleSelectOffering(offering)}
@@ -753,8 +849,9 @@ export const StudentMentorsScreen = () => {
                         </View>
                       </TouchableOpacity>
                     ))}
-                  </View>
-                )
+                    </View>
+                  );
+                })()
               ) : (
                 // Step 2: Slot/Booking details
                 <View>
@@ -1066,15 +1163,20 @@ export const StudentMentorsScreen = () => {
                     Loading {activeTab === 'group_sessions' ? 'group sessions' : 'workshops'}...
                   </Text>
                 </View>
-              ) : groupOfferings.length === 0 ? (
-                <View style={styles.offeringEmpty}>
-                  <Text style={styles.offeringEmptyText}>
-                    No {activeTab === 'group_sessions' ? 'group sessions' : 'workshops'} available right now.
-                  </Text>
-                </View>
-              ) : (
-                <View style={styles.offeringList}>
-                  {groupOfferings.map((offering, idx) => {
+              ) : (() => {
+                const activeGroupOfferings = groupOfferings.filter((o: any) => isOfferingLiveAndActive(o));
+                if (activeGroupOfferings.length === 0) {
+                  return (
+                    <View style={styles.offeringEmpty}>
+                      <Text style={styles.offeringEmptyText}>
+                        No {activeTab === 'group_sessions' ? 'group sessions' : 'workshops'} available right now.
+                      </Text>
+                    </View>
+                  );
+                }
+                return (
+                  <View style={styles.offeringList}>
+                    {activeGroupOfferings.map((offering, idx) => {
                     const isBooked = bookedSessions.some(session => session.offering === offering.name);
                     return (
                     <View key={offering.name || idx} style={styles.groupOfferingCard}>
@@ -1156,8 +1258,9 @@ export const StudentMentorsScreen = () => {
                       </View>
                     </View>
                   )})}
-                </View>
-              )}
+                  </View>
+                );
+              })()}
             </Animated.View>
           </View>
         ) : activeTab === 'mentors' ? (
@@ -1350,11 +1453,7 @@ export const StudentMentorsScreen = () => {
                   const isMedium = session.priority === 'Medium';
                   
                   return (
-                    <SwipeableRow
-                      key={session.id || idx}
-                      onDelete={() => handleCancelSession(session)}
-                    >
-                      <View style={[styles.sessionCard, { marginBottom: 0 }]}>
+                    <View key={session.id || idx} style={[styles.sessionCard, { marginBottom: 0 }]}>
                         <View style={styles.sessionHeaderRow}>
                           <Text style={styles.sessionName} numberOfLines={1}>{session.name}</Text>
                           <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
@@ -1446,7 +1545,6 @@ export const StudentMentorsScreen = () => {
                           </TouchableOpacity>
                         </View>
                       </View>
-                    </SwipeableRow>
                   );
                 })}
               </View>

@@ -86,3 +86,5 @@ export const useIndustry = () => {
   }
   return context;
 };
+
+export const useOptionalIndustry = () => useContext(IndustryContext);

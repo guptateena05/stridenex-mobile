@@ -493,8 +493,12 @@ export const SupportScreen: React.FC = () => {
   const [expandedFaqId, setExpandedFaqId] = useState<string | null>(null);
 
   // Tickets List State
+  const TICKET_PAGE_SIZE = 20;
   const [tickets, setTickets] = useState<TicketSummary[]>([]);
   const [loadingTickets, setLoadingTickets] = useState(false);
+  const [loadingMoreTickets, setLoadingMoreTickets] = useState(false);
+  const [ticketPage, setTicketPage] = useState(1);
+  const [ticketTotalCount, setTicketTotalCount] = useState(0);
 
   // Selected Ticket Detail State
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
@@ -530,16 +534,42 @@ export const SupportScreen: React.FC = () => {
   }, [normalizedRole]);
 
   // Fetch Tickets List
-  const fetchMyTickets = useCallback(async () => {
-    setLoadingTickets(true);
+  const fetchMyTickets = useCallback(async (pageNum = 1, append = false) => {
+    if (append) {
+      setLoadingMoreTickets(true);
+    } else {
+      setLoadingTickets(true);
+    }
     try {
-      const res: any = await ticketService.getMyTickets();
-      const list = res?.data?.tickets || res?.message?.data?.tickets || res?.message?.tickets || res?.tickets || [];
-      setTickets(Array.isArray(list) ? list : []);
+      const res: any = await ticketService.getMyTickets({
+        page: pageNum,
+        page_size: TICKET_PAGE_SIZE,
+      });
+      const payload = res?.data || res?.message?.data || res?.message || res || {};
+      const list = payload?.tickets || res?.tickets || [];
+      const parsedList: TicketSummary[] = Array.isArray(list) ? list : [];
+      const rawTotal =
+        payload?.total_count ??
+        payload?.pagination?.total_count ??
+        res?.total_count;
+      const resolvedTotal = typeof rawTotal === 'number' ? rawTotal : Number(rawTotal);
+
+      setTickets((prev) => {
+        if (!append) return parsedList;
+        const seen = new Set(prev.map((t) => t.ticket_id));
+        return [...prev, ...parsedList.filter((t) => !seen.has(t.ticket_id))];
+      });
+      setTicketPage(pageNum);
+      setTicketTotalCount(
+        Number.isFinite(resolvedTotal) && resolvedTotal >= 0
+          ? resolvedTotal
+          : parsedList.length
+      );
     } catch (err: any) {
       console.error('Error fetching tickets:', err);
     } finally {
       setLoadingTickets(false);
+      setLoadingMoreTickets(false);
     }
   }, []);
 
@@ -564,7 +594,7 @@ export const SupportScreen: React.FC = () => {
 
   useEffect(() => {
     if (activeTab === 'my-tickets') {
-      fetchMyTickets();
+      fetchMyTickets(1, false);
     }
   }, [activeTab, fetchMyTickets]);
 
@@ -1111,9 +1141,9 @@ export const SupportScreen: React.FC = () => {
               <Text style={[styles.subtabText, activeTab === 'my-tickets' && styles.subtabTextActive]}>
                 My Tickets
               </Text>
-              {tickets.length > 0 && (
+              {(ticketTotalCount > 0 || tickets.length > 0) && (
                 <View style={styles.ticketCountBadge}>
-                  <Text style={styles.ticketCountText}>{tickets.length}</Text>
+                  <Text style={styles.ticketCountText}>{ticketTotalCount || tickets.length}</Text>
                 </View>
               )}
             </TouchableOpacity>
@@ -1336,10 +1366,17 @@ export const SupportScreen: React.FC = () => {
           {activeTab === 'my-tickets' && (
             <View style={styles.tabContentArea}>
               <View style={styles.listHeaderRow}>
-                <Text style={styles.listSectionTitle}>Your Support Tickets</Text>
+                <View>
+                  <Text style={styles.listSectionTitle}>Your Support Tickets</Text>
+                  {ticketTotalCount > 0 && (
+                    <Text style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                      Showing {tickets.length} of {ticketTotalCount} tickets
+                    </Text>
+                  )}
+                </View>
                 <TouchableOpacity
                   style={styles.refreshListBtn}
-                  onPress={fetchMyTickets}
+                  onPress={() => fetchMyTickets(1, false)}
                   disabled={loadingTickets}
                 >
                   {loadingTickets ? (
@@ -1433,6 +1470,21 @@ export const SupportScreen: React.FC = () => {
                       </View>
                     </TouchableOpacity>
                   ))}
+                  {tickets.length < ticketTotalCount && (
+                    <TouchableOpacity
+                      style={styles.loadMoreTicketsBtn}
+                      onPress={() => fetchMyTickets(ticketPage + 1, true)}
+                      disabled={loadingMoreTickets || loadingTickets}
+                    >
+                      {loadingMoreTickets ? (
+                        <ActivityIndicator size="small" color={roleAccentColor} />
+                      ) : (
+                        <Text style={styles.loadMoreTicketsText}>
+                          Load More ({ticketTotalCount - tickets.length} remaining)
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+                  )}
                 </View>
               )}
             </View>
@@ -1830,6 +1882,22 @@ const styles = StyleSheet.create({
   },
   ticketsList: {
     gap: 8,
+  },
+  loadMoreTicketsBtn: {
+    marginTop: 6,
+    paddingVertical: 11,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadMoreTicketsText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#334155',
   },
   ticketItemCard: {
     backgroundColor: '#ffffff',

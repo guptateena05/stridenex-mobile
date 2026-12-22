@@ -19,11 +19,13 @@ import {
   ChevronUp,
   Edit2,
   Trash2,
-  List as ListIcon
+  List as ListIcon,
+  Users
 } from 'lucide-react-native';
 import Animated, { FadeInUp, FadeInDown, Layout } from 'react-native-reanimated';
 import { useIndustry } from '@/context/IndustryContext';
 import DateTimePickerModal from 'react-native-modal-datetime-picker';
+import { IndustryMembersTab } from './IndustryMembersTab';
 import { 
   generateEmailTemplate, 
   getInvitationTemplate,
@@ -103,7 +105,8 @@ const CustomSelect = ({ label, value, options, onChange }: { label: string, valu
 
 export const IndustrySettingsScreen = () => {
   const { industryData } = useIndustry();
-  const [activeTab, setActiveTab] = useState<'outreach' | 'offer'>('outreach');
+  const [activeTab, setActiveTab] = useState<'members' | 'outreach' | 'offer'>('members');
+  const industryId = industryData?.name || industryData?.company_name || "";
 
   // --- Outreach State ---
   const [activeTemplate, setActiveTemplate] = useState<'email' | 'invite' | null>(null);
@@ -116,7 +119,7 @@ export const IndustrySettingsScreen = () => {
   const EMPTY_FORM: OfferTemplatePayload = {
     template_name: "",
     template_code: "",
-    link_ewqm: industryData?.company_name || "",
+    link_ewqm: industryId,
     select_egwf: "Internship",
     status: "Active",
     subject: "",
@@ -138,19 +141,19 @@ export const IndustrySettingsScreen = () => {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [datePickerType, setDatePickerType] = useState<'from' | 'to' | null>(null);
 
-  // Fetch templates on mount or company change
+  // Fetch templates on mount or industry ID change
   useEffect(() => {
-    if (industryData?.company_name) {
-      setForm(prev => ({ ...prev, link_ewqm: industryData.company_name }));
+    if (industryId) {
+      setForm(prev => ({ ...prev, link_ewqm: industryId }));
       fetchTemplates();
     }
-  }, [industryData?.company_name]);
+  }, [industryId]);
 
   const fetchTemplates = async () => {
-    if (!industryData?.company_name) return;
+    if (!industryId) return;
     try {
       setTemplatesLoading(true);
-      const res = await getOfferTemplates(industryData.company_name);
+      const res = await getOfferTemplates(industryId);
       const data = res?.message?.data?.offer_templates ??
         res?.data?.data?.offer_templates ??
         res?.data?.offer_templates ??
@@ -246,7 +249,7 @@ export const IndustrySettingsScreen = () => {
         Alert.alert("Success", "Template created successfully");
       }
       setShowForm(false);
-      setForm({ ...EMPTY_FORM, link_ewqm: industryData?.company_name || "" });
+      setForm({ ...EMPTY_FORM, link_ewqm: industryId });
       fetchTemplates();
     } catch (error: any) {
       Alert.alert("Error", error?.message || "Failed to save template");
@@ -401,7 +404,7 @@ export const IndustrySettingsScreen = () => {
         <Animated.View entering={FadeInUp.duration(300)} style={styles.formContainer}>
           <View style={styles.formHeaderRow}>
             <Text style={styles.formHeaderTitle}>{form.name ? 'Edit Template' : 'New Template'}</Text>
-            <TouchableOpacity onPress={() => { setShowForm(false); setForm({ ...EMPTY_FORM, link_ewqm: industryData?.company_name || "" }); }}>
+            <TouchableOpacity onPress={() => { setShowForm(false); setForm({ ...EMPTY_FORM, link_ewqm: industryId }); }}>
               <X size={24} color="#64748B" />
             </TouchableOpacity>
           </View>
@@ -581,30 +584,41 @@ export const IndustrySettingsScreen = () => {
         
         {/* Header */}
         <Animated.View entering={FadeInUp.delay(100)} style={styles.header}>
-          <Text style={styles.title}>Recruitment Settings</Text>
-          <Text style={styles.subtitle}>Manage your Outreach templates and Offer letters.</Text>
+          <Text style={styles.title}>Industry Settings</Text>
+          <Text style={styles.subtitle}>Manage your team members, outreach templates, and offer letters.</Text>
         </Animated.View>
 
         {/* Custom Tabs */}
         <View style={styles.tabsContainer}>
           <TouchableOpacity 
+            style={[styles.tabBtn, activeTab === 'members' && styles.tabBtnActive]} 
+            onPress={() => setActiveTab('members')}
+          >
+            <Users size={15} color={activeTab === 'members' ? '#0F172A' : '#64748B'} />
+            <Text style={[styles.tabBtnText, activeTab === 'members' && styles.tabBtnTextActive]} numberOfLines={1}>Team Members</Text>
+          </TouchableOpacity>
+          <TouchableOpacity 
             style={[styles.tabBtn, activeTab === 'outreach' && styles.tabBtnActive]} 
             onPress={() => setActiveTab('outreach')}
           >
-            <Mail size={16} color={activeTab === 'outreach' ? '#0F172A' : '#64748B'} />
-            <Text style={[styles.tabBtnText, activeTab === 'outreach' && styles.tabBtnTextActive]}>Outreach</Text>
+            <Mail size={15} color={activeTab === 'outreach' ? '#0F172A' : '#64748B'} />
+            <Text style={[styles.tabBtnText, activeTab === 'outreach' && styles.tabBtnTextActive]} numberOfLines={1}>Outreach</Text>
           </TouchableOpacity>
           <TouchableOpacity 
             style={[styles.tabBtn, activeTab === 'offer' && styles.tabBtnActive]} 
             onPress={() => setActiveTab('offer')}
           >
-            <FileText size={16} color={activeTab === 'offer' ? '#0F172A' : '#64748B'} />
-            <Text style={[styles.tabBtnText, activeTab === 'offer' && styles.tabBtnTextActive]}>Offer Letters</Text>
+            <FileText size={15} color={activeTab === 'offer' ? '#0F172A' : '#64748B'} />
+            <Text style={[styles.tabBtnText, activeTab === 'offer' && styles.tabBtnTextActive]} numberOfLines={1}>Offer Letters</Text>
           </TouchableOpacity>
         </View>
 
         {/* Tab Content */}
-        {activeTab === 'outreach' ? renderOutreachTab() : renderOfferLettersTab()}
+        {activeTab === 'members'
+          ? <IndustryMembersTab />
+          : activeTab === 'outreach'
+            ? renderOutreachTab()
+            : renderOfferLettersTab()}
 
         <View style={{ height: 40 }} />
       </ScrollView>
@@ -622,10 +636,10 @@ const styles = StyleSheet.create({
   title: { fontSize: 24, fontWeight: '900', color: '#0F172A', fontFamily: typography.fontFamily.display, letterSpacing: -0.5 },
   subtitle: { fontSize: 13, color: '#64748B', fontWeight: '500', marginTop: 4 },
 
-  tabsContainer: { flexDirection: 'row', backgroundColor: '#F1F5F9', borderRadius: 12, padding: 4, marginBottom: 24 },
-  tabBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 10, borderRadius: 8, gap: 8 },
+  tabsContainer: { flexDirection: 'row', backgroundColor: '#F1F5F9', borderRadius: 12, padding: 4, marginBottom: 24, gap: 4 },
+  tabBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 10, paddingHorizontal: 6, borderRadius: 8, gap: 5 },
   tabBtnActive: { backgroundColor: '#FFF', shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 2, elevation: 2 },
-  tabBtnText: { fontSize: 13, fontWeight: '600', color: '#64748B' },
+  tabBtnText: { fontSize: 12, fontWeight: '600', color: '#64748B' },
   tabBtnTextActive: { color: '#0F172A', fontWeight: '700' },
 
   cardsRow: { gap: 16, marginBottom: 24 },

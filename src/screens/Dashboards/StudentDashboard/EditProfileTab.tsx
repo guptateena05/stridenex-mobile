@@ -6,6 +6,7 @@ import { uploadFileApi } from '@/api/api.services';
 import DynamicForm from '@/components/forms/DynamicForm';
 import { FormField } from '@/components/forms/DynamicField';
 import ProfileImageUploader from '@/components/profile/ProfileImageUploader';
+import { ReferralCardWidget } from '@/components/dashboard/ReferralCardWidget';
 import { colors } from '@/theme/colors';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -100,7 +101,7 @@ export const EditProfileTab = () => {
       }
 
       const payload = {
-        ...studentData,
+        name: userName,
         first_name: formData.first_name || studentData?.first_name || "",
         last_name: formData.last_name || studentData?.last_name || "",
         email_id: formData.email_id || studentData?.email_id || userName || "",
@@ -397,6 +398,16 @@ export const EditProfileTab = () => {
           accentColor={colors.accent.DEFAULT}
           onValuesChange={handleValuesChange}
         />
+
+        {(studentData?.referal_code || studentData?.referral_code || studentData?.user_details?.referal_code || studentData?.user_details?.referral_code) && (
+          <View style={{ marginTop: 20 }}>
+            <ReferralCardWidget
+              referalCode={studentData?.referal_code || studentData?.referral_code || studentData?.user_details?.referal_code || studentData?.user_details?.referral_code}
+              role="student"
+              showPerformance={true}
+            />
+          </View>
+        )}
       </ScrollView>
     </KeyboardAvoidingView>
   );

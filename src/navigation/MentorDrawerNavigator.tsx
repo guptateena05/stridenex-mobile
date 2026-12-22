@@ -9,6 +9,7 @@ import { MentorPayoutsScreen } from '@/screens/Dashboards/MentorDashboard/Mentor
 import { MentorProfileScreen } from '@/screens/Dashboards/MentorDashboard/MentorProfileScreen';
 import { MentorPlansScreen } from '@/screens/Dashboards/MentorDashboard/MentorPlansScreen';
 import { MentorCommunityScreen } from '@/screens/Dashboards/MentorDashboard/MentorCommunityScreen';
+import { MentorTeamMembersScreen } from '@/screens/Dashboards/MentorDashboard/MentorTeamMembersScreen';
 import { CustomDrawerContent } from '@/components/dashboard/CustomDrawerContent';
 import { colors } from '@/theme/colors';
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
@@ -84,6 +85,13 @@ export const MentorDrawerNavigator = () => {
         component={MentorProfileScreen}
         options={{
           drawerIcon: ({ color, size }) => <TrendingUp color={color} size={size} />
+        }}
+      />
+      <Drawer.Screen
+        name="Team Members"
+        component={MentorTeamMembersScreen}
+        options={{
+          drawerIcon: ({ color, size }) => <Users color={color} size={size} />
         }}
       />
       <Drawer.Screen

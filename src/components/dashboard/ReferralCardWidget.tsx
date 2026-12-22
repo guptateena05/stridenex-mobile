@@ -9,8 +9,8 @@ import {
   Text,
 } from 'react-native';
 import { SvgUri } from 'react-native-svg';
-import { Copy, Check } from 'lucide-react-native';
-import { getReferenceCard } from '@/api/api.services';
+import { Copy, Check, TrendingUp } from 'lucide-react-native';
+import { getReferenceCard, getReferralModuleCount } from '@/api/api.services';
 import { API_DOMAIN } from '@/config/env';
 
 function resolveAssetUrl(rawUrl: string): string {
@@ -23,14 +23,18 @@ function resolveAssetUrl(rawUrl: string): string {
 export const ReferralCardWidget = ({
   referalCode,
   role = 'student',
+  showPerformance = true,
 }: {
   referalCode?: string;
   role?: string;
+  showPerformance?: boolean;
 }) => {
   const [refCardUrl, setRefCardUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
   const [imageError, setImageError] = useState(false);
+  const [perfData, setPerfData] = useState<any>(null);
+  const [perfLoading, setPerfLoading] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -63,6 +67,35 @@ export const ReferralCardWidget = ({
     };
   }, [referalCode, role]);
 
+  useEffect(() => {
+    let active = true;
+    if (referalCode && showPerformance) {
+      setPerfLoading(true);
+      getReferralModuleCount({ referral_code: referalCode })
+        .then((resData: any) => {
+          if (!active) return;
+          const payload =
+            resData?.message?.data ||
+            resData?.data?.data ||
+            resData?.data ||
+            resData?.message ||
+            resData;
+          if (payload && typeof payload === 'object') {
+            setPerfData(payload);
+          }
+        })
+        .catch((err: any) => console.error('Failed to load referral stats', err))
+        .finally(() => {
+          if (active) setPerfLoading(false);
+        });
+    } else {
+      setPerfData(null);
+    }
+    return () => {
+      active = false;
+    };
+  }, [referalCode, showPerformance]);
+
   const handleCopyCode = () => {
     try {
       Clipboard.setString(referalCode || '');
@@ -76,6 +109,29 @@ export const ReferralCardWidget = ({
   if (!referalCode) return null;
 
   const isSvg = Boolean(refCardUrl && /\.svg(\?.*)?$/i.test(refCardUrl));
+  const counts = perfData?.counts || { Student: 0, College: 0, Mentor: 0, Industry: 0 };
+  const totalSignups =
+    perfData?.total !== undefined
+      ? Number(perfData.total) || 0
+      : (Number(counts.Student) || 0) +
+        (Number(counts.College) || 0) +
+        (Number(counts.Mentor) || 0) +
+        (Number(counts.Industry) || 0) +
+        (Number(counts.Partner) || 0);
+
+  const breakdownItems = [
+    { label: 'Students', value: Number(counts.Student) || 0, color: '#3B82F6' },
+    { label: 'Colleges', value: Number(counts.College) || 0, color: '#8B5CF6' },
+    { label: 'Mentors', value: Number(counts.Mentor) || 0, color: '#F59E0B' },
+    { label: 'Industries', value: Number(counts.Industry) || 0, color: '#10B981' },
+    ...(counts.Partner !== undefined
+      ? [{ label: 'Partners', value: Number(counts.Partner) || 0, color: '#EF4444' }]
+      : []),
+  ];
+  const visibleBreakdown =
+    role === 'student'
+      ? breakdownItems.filter((item) => item.label === 'Students')
+      : breakdownItems;
 
   return (
     <View style={styles.container}>
@@ -114,33 +170,58 @@ export const ReferralCardWidget = ({
             </Text>
           </TouchableOpacity>
         </View>
-      ) : (
-        <View style={styles.fallbackRow}>
-          <View style={styles.codeInfo}>
-            <Text style={styles.codeLabel}>REFERRAL CODE</Text>
-            <Text style={styles.codeValue} selectable>
-              {referalCode}
-            </Text>
-          </View>
-          <TouchableOpacity
-            style={[styles.fallbackCopyBtn, copied && styles.fallbackCopiedBtn]}
-            onPress={handleCopyCode}
-            activeOpacity={0.75}
+      ) : null}
+
+      <View style={[styles.fallbackRow, refCardUrl && !imageError ? styles.codeRowDivider : null]}>
+        <View style={styles.codeInfo}>
+          <Text style={styles.codeLabel}>YOUR REFERRAL CODE</Text>
+          <Text style={styles.codeValue} selectable>
+            {referalCode}
+          </Text>
+        </View>
+        <TouchableOpacity
+          style={[styles.fallbackCopyBtn, copied && styles.fallbackCopiedBtn]}
+          onPress={handleCopyCode}
+          activeOpacity={0.75}
+        >
+          {copied ? (
+            <Check size={14} color="#FFFFFF" />
+          ) : (
+            <Copy size={14} color="#059669" />
+          )}
+          <Text
+            style={[
+              styles.fallbackCopyText,
+              copied && styles.fallbackCopiedText,
+            ]}
           >
-            {copied ? (
-              <Check size={14} color="#FFFFFF" />
+            {copied ? 'Copied!' : 'Copy Code'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {showPerformance && (
+        <View style={styles.perfBox}>
+          <View style={styles.perfHeader}>
+            <View style={styles.perfTitleRow}>
+              <TrendingUp size={14} color="#059669" />
+              <Text style={styles.perfTitle}>Referral Performance</Text>
+            </View>
+            {perfLoading ? (
+              <ActivityIndicator size="small" color="#059669" />
             ) : (
-              <Copy size={14} color="#059669" />
+              <Text style={styles.perfTotalBadge}>{totalSignups} Total Signups</Text>
             )}
-            <Text
-              style={[
-                styles.fallbackCopyText,
-                copied && styles.fallbackCopiedText,
-              ]}
-            >
-              {copied ? 'Copied!' : 'Copy Code'}
-            </Text>
-          </TouchableOpacity>
+          </View>
+          <View style={styles.perfGrid}>
+            {visibleBreakdown.map((item) => (
+              <View key={item.label} style={styles.perfStatPill}>
+                <View style={[styles.perfDot, { backgroundColor: item.color }]} />
+                <Text style={styles.perfStatLabel}>{item.label}</Text>
+                <Text style={styles.perfStatValue}>{item.value}</Text>
+              </View>
+            ))}
+          </View>
         </View>
       )}
     </View>
@@ -246,5 +327,74 @@ const styles = StyleSheet.create({
   },
   fallbackCopiedText: {
     color: '#FFFFFF',
+  },
+  codeRowDivider: {
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+  },
+  perfBox: {
+    width: '100%',
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    gap: 10,
+  },
+  perfHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  perfTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  perfTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  perfTotalBadge: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#059669',
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  perfGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  perfStatPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  perfDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  perfStatLabel: {
+    fontSize: 12,
+    color: '#475569',
+    fontWeight: '600',
+  },
+  perfStatValue: {
+    fontSize: 12,
+    color: '#0F172A',
+    fontWeight: '800',
   },
 });

@@ -423,6 +423,7 @@ export const getNonEligibleStudents = async (params: {
   branch?: string;
   cgpa?: number | string;
   backlog?: number | string;
+  drive?: string;
   college?: string;
   academic_year?: string;
   page?: number;
@@ -433,6 +434,7 @@ export const getNonEligibleStudents = async (params: {
     if (params.branch) queryParams.branch = params.branch;
     if (params.cgpa !== undefined && params.cgpa !== "") queryParams.cgpa = params.cgpa;
     if (params.backlog !== undefined && params.backlog !== "") queryParams.backlog = params.backlog;
+    if (params.drive) queryParams.drive = params.drive;
     if (params.college) queryParams.college = params.college;
     if (params.academic_year) queryParams.academic_year = params.academic_year;
     if (params.page !== undefined) queryParams.page = params.page;
@@ -547,6 +549,7 @@ export const exportEligibleStudents = async (params: {
   branch?: string;
   cgpa?: number | string;
   backlog?: number | string;
+  drive?: string;
   college?: string;
   academic_year?: string;
 }) => {
@@ -566,6 +569,7 @@ export const exportNotEligibleStudents = async (params: {
   branch?: string;
   cgpa?: number | string;
   backlog?: number | string;
+  drive?: string;
   college?: string;
   academic_year?: string;
 }) => {

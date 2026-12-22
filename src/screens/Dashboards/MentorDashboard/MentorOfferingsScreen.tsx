@@ -38,6 +38,7 @@ import {
 } from '@/api/mentor.services';
 import DynamicForm from '@/components/forms/DynamicForm';
 import { FormField } from '@/components/forms/DynamicField';
+import { parseBackendError } from '@/utils/error.utils';
 
 export const MentorOfferingsScreen = () => {
   const { userName } = useAuth();
@@ -103,7 +104,7 @@ export const MentorOfferingsScreen = () => {
     } catch (err: any) {
       // Revert if update fails
       setOfferings(prev => prev.map(o => o.name === offering.name ? { ...o, status: currentStatus } : o));
-      Alert.alert("Error", err?.message || "Failed to update status");
+      Alert.alert("Error", parseBackendError(err, "Failed to update status"));
     }
   };
 
@@ -283,7 +284,7 @@ export const MentorOfferingsScreen = () => {
                     }
                   } catch (err: any) {
                     console.error("Error creating LMS batch:", err);
-                    Alert.alert("Error", err?.message || "Failed to create LMS Batch");
+                    Alert.alert("Error", parseBackendError(err, "Failed to create LMS Batch"));
                   } finally {
                     setLoading(false);
                   }
@@ -298,7 +299,7 @@ export const MentorOfferingsScreen = () => {
       }
     } catch (err: any) {
       console.error("Failed to submit offering:", err);
-      Alert.alert("Error", err?.message || "Failed to save offering. Please check your inputs.");
+      Alert.alert("Error", parseBackendError(err, "Failed to save offering. Please check your inputs."));
     } finally {
       setModalLoading(false);
     }

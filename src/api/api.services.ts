@@ -276,9 +276,22 @@ export const toggleCommentLike = async (data: { comment: string }) => {
   }
 };
 
-export const getCommunities = async (data: { user: string, user_type?: string }) => {
+export const getCommunities = async (data: {
+  user: string;
+  user_type?: string;
+  page?: number;
+  page_size?: number;
+  search?: string;
+}) => {
   try {
-    const response = await api.post("method/stridenex_app.stridenex_app.doctype.community.community.get_communities", data);
+    const payload: Record<string, any> = {
+      user: data.user,
+      ...(data.user_type ? { user_type: data.user_type } : {}),
+      ...(data.page !== undefined ? { page: data.page } : {}),
+      ...(data.page_size !== undefined ? { page_size: data.page_size } : {}),
+      ...(data.search && data.search.trim() ? { search: data.search.trim() } : {}),
+    };
+    const response = await api.post("method/stridenex_app.stridenex_app.doctype.community.community.get_communities", payload);
     return response.data;
   } catch (error) {
     console.error("Error fetching communities:", error);
@@ -322,6 +335,28 @@ export const getCommunityDetail = async (data: { community: string }) => {
     return response.data;
   } catch (error) {
     console.error("Error fetching community details:", error);
+    throw error;
+  }
+};
+
+export const deleteCommunity = async (communityId: string) => {
+  try {
+    const response = await api.post(
+      "method/stridenex_app.stridenex_app.doctype.community.community.delete_community",
+      { community: communityId }
+    );
+    const payload =
+      response?.data?.message && typeof response.data.message === "object"
+        ? response.data.message
+        : response?.data;
+    if (payload?.success === false) {
+      throw new Error(
+        typeof payload?.message === "string" ? payload.message : "Failed to delete community"
+      );
+    }
+    return payload;
+  } catch (error) {
+    console.error("Error deleting community:", error);
     throw error;
   }
 };
@@ -450,6 +485,14 @@ export const removeCommunityMember = async (params: { name: string }) => {
 export const getReferenceCard = async (payload: { reference_code: string; module: string }) => {
   const response = await api.post(
     "method/stridenex_app.stridenex_app.doctype.stridenex_partner.stridenex_partner.get_reference_card",
+    payload
+  );
+  return response.data;
+};
+
+export const getReferralModuleCount = async (payload: { referral_code: string }) => {
+  const response = await api.post(
+    "method/stridenex_app.stridenex_app.doctype.referal_details.referal_details.get_referral_module_count",
     payload
   );
   return response.data;

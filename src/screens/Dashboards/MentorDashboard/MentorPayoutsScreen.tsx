@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator } from 'react-native';
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, Text, StyleSheet, ScrollView, ActivityIndicator, RefreshControl, TouchableOpacity, Linking, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '@/theme/colors';
 import { typography } from '@/theme/typography';
@@ -15,11 +15,13 @@ import {
   ShieldCheck,
   TrendingUp,
   Award,
-  FileText
+  FileText,
+  ExternalLink
 } from 'lucide-react-native';
 import Animated, { FadeInUp, FadeInRight } from 'react-native-reanimated';
 import { useAuth } from '@/context/AuthContext';
 import { getMentorDashboardData } from '@/api/mentor.services';
+import { API_DOMAIN } from '@/config/env';
 
 interface PayoutRecord {
   month: string;
@@ -27,11 +29,13 @@ interface PayoutRecord {
   gross_raw: number;
   gross: string;
   feePercent: string;
+  commission_rate?: string;
   feeAmount: string;
   net_raw: number;
   net: string;
   status: string;
   date: string;
+  payout_slip?: string | null;
 }
 
 interface ApiResponse {
@@ -112,24 +116,46 @@ export const MentorPayoutsScreen = () => {
   const { userName } = useAuth();
   const [data, setData] = useState<ApiResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const fetchDashboardData = useCallback(async (isRefresh = false) => {
+    if (!userName) {
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
+    if (!isRefresh) setLoading(true);
+    try {
+      const res = await getMentorDashboardData(userName);
+      setData(res);
+    } catch (error) {
+      console.error("Failed to fetch payout data:", error);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [userName]);
 
   useEffect(() => {
-    const fetchDashboardData = async () => {
-      if (!userName) {
-        setLoading(false);
-        return;
-      }
-      try {
-        const res = await getMentorDashboardData(userName);
-        setData(res);
-      } catch (error) {
-        console.error("Failed to fetch payout data:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
     fetchDashboardData();
-  }, [userName]);
+  }, [fetchDashboardData]);
+
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    fetchDashboardData(true);
+  }, [fetchDashboardData]);
+
+  const handleOpenSlip = (rawSlipUrl?: string | null) => {
+    if (!rawSlipUrl) return;
+    const trimmed = String(rawSlipUrl).trim();
+    const fullUrl = /^https?:\/\//i.test(trimmed)
+      ? trimmed
+      : `${API_DOMAIN}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
+    Linking.openURL(fullUrl).catch((err) => {
+      console.error("Failed to open payout slip:", err);
+      Alert.alert("Error", "Unable to open payout slip.");
+    });
+  };
 
   if (loading) {
     return (
@@ -144,7 +170,14 @@ export const MentorPayoutsScreen = () => {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['bottom']}>
-      <ScrollView style={styles.container} showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+      <ScrollView
+        style={styles.container}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={["#4c1d95"]} />
+        }
+      >
         
         {/* Header */}
         <Animated.View entering={FadeInUp.delay(50)} style={styles.header}>
@@ -267,7 +300,9 @@ export const MentorPayoutsScreen = () => {
                       <Text style={styles.payoutDetailValue}>{row.gross}</Text>
                     </View>
                     <View style={styles.payoutDetailItem}>
-                      <Text style={styles.payoutDetailLabel}>Fee</Text>
+                      <Text style={styles.payoutDetailLabel}>
+                        Fee {(row.feePercent || row.commission_rate) ? `(${row.feePercent || row.commission_rate})` : ""}
+                      </Text>
                       <Text style={[styles.payoutDetailValue, { color: '#EF4444' }]}>{row.feeAmount}</Text>
                     </View>
                     <View style={styles.payoutDetailItemNet}>
@@ -275,6 +310,20 @@ export const MentorPayoutsScreen = () => {
                       <Text style={styles.payoutNetValue}>{row.net}</Text>
                     </View>
                   </View>
+
+                  {row.payout_slip ? (
+                    <View style={styles.payoutSlipRow}>
+                      <TouchableOpacity
+                        style={styles.viewSlipBtn}
+                        onPress={() => handleOpenSlip(row.payout_slip)}
+                        activeOpacity={0.75}
+                      >
+                        <FileText size={14} color="#2563EB" />
+                        <Text style={styles.viewSlipText}>View Slip</Text>
+                        <ExternalLink size={12} color="#2563EB" />
+                      </TouchableOpacity>
+                    </View>
+                  ) : null}
                 </View>
               ))}
             </View>
@@ -418,6 +467,30 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '900',
     color: '#10B981',
+  },
+  payoutSlipRow: {
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    paddingTop: 4,
+    backgroundColor: '#FAFAFA',
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+  },
+  viewSlipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  viewSlipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#2563EB',
   },
 
   statusPill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },

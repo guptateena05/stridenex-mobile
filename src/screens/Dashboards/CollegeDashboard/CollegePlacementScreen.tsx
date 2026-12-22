@@ -470,6 +470,9 @@ export const CollegePlacementScreen = ({ route }: any) => {
       regDeadline: dbDrive.registeration_deadline ? dbDrive.registeration_deadline.split(" ")[0] : "",
       package: dbDrive.package_offered || "",
       type: dbDrive.job_type || "Full-Time",
+      branches: Array.isArray(branchesList) ? branchesList : [],
+      rawCriteria: dbDrive.criteria ?? "",
+      backlog: dbDrive.backlog,
       criteria: {
         minCgpa,
         backlogs: maxBacklogs,
@@ -878,9 +881,20 @@ export const CollegePlacementScreen = ({ route }: any) => {
 
     try {
       setDrivePlacementLoading(true);
-      const branchParam = drive.criteria?.branches ? drive.criteria.branches.join(",") : "";
-      const cgpaParam = drive.criteria?.minCgpa !== undefined ? drive.criteria.minCgpa : "";
-      const backlogParam = drive.criteria?.backlogs !== undefined ? drive.criteria.backlogs : "";
+      const branchParam = Array.isArray(drive?.branches)
+        ? drive.branches
+            .map((b: any) => b?.branch_name || b?.branch || b?.department || (typeof b === "string" ? b : ""))
+            .filter(Boolean)
+            .join(",")
+        : (drive.criteria?.branches ? drive.criteria.branches.join(",") : "");
+      const hasRawCriteria = drive?.rawCriteria !== undefined || typeof drive?.criteria === "string";
+      const cgpaParam = hasRawCriteria
+        ? String(drive?.rawCriteria ?? drive?.criteria ?? "").match(/[\d.]+/)?.[0] || ""
+        : (drive.criteria?.minCgpa !== undefined ? drive.criteria.minCgpa : "");
+      const hasRawBacklog = "backlog" in (drive || {});
+      const backlogParam = hasRawBacklog
+        ? (drive?.backlog ?? "")
+        : (drive.criteria?.backlogs !== undefined ? drive.criteria.backlogs : "");
 
       const [countsRes, listRes, eligibleRes] = await Promise.allSettled([
         getPlacementCounts(collegeName, drive.name),

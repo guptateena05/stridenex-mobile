@@ -7,6 +7,7 @@ import { typography } from '@/theme/typography';
 import { spacing } from '@/theme/spacing';
 import { useAuth } from '@/context/AuthContext';
 import { RoleBannerWidget } from '@/components/dashboard/RoleBannerWidget';
+import { ReferralCardWidget } from '@/components/dashboard/ReferralCardWidget';
 import { StatsCard } from '@/components/dashboard/StatsCard';
 import { HabitHeatmapWidget } from '@/components/dashboard/HabitHeatmapWidget';
 import { SuccessStoriesWidget } from '@/components/dashboard/SuccessStoriesWidget';
@@ -263,10 +264,15 @@ export const StudentDashboardScreen = () => {
         const dataContainer = (res?.data && typeof res.data === 'object' && !Array.isArray(res.data)) ? res : (res?.message && typeof res.message === 'object' ? res.message : res);
         const internshipData = dataContainer?.data?.internships || dataContainer?.internships || [];
         
-        // Match mapping function
-        const mapped = internshipData.slice(0, 3).map((item: any, index: number) => {
-          const matches = [91, 84, 76];
-          const match = matches[index % matches.length];
+        // Sort by match score descending and map real match score
+        const sortedInternships = [...internshipData].sort(
+          (a: any, b: any) =>
+            Number(b.match_score ?? b.match_percentage ?? 0) -
+            Number(a.match_score ?? a.match_percentage ?? 0)
+        );
+
+        const mapped = sortedInternships.slice(0, 3).map((item: any) => {
+          const match = Math.round(Number(item.match_score ?? item.match_percentage ?? 0));
           
           let ringColor = "border-emerald-500";
           let matchColor = "#10B981";
@@ -326,10 +332,10 @@ export const StudentDashboardScreen = () => {
   }, [userName, studentData]);
 
   const stats = useMemo(() => {
-    const score = statsData?.employability_score !== undefined ? `${statsData.employability_score}/100` : '73/100';
-    const completeness = statsData?.profile_completeness !== undefined ? `${statsData.profile_completeness}%` : '78%';
-    const skillsCount = statsData?.total_skills !== undefined ? String(statsData.total_skills) : '3';
-    const cgpaVal = statsData?.cgpa !== undefined ? String(statsData.cgpa) : '0';
+    const score = statsData?.employability_score !== undefined && statsData?.employability_score !== null ? `${statsData.employability_score}/100` : '0/100';
+    const completeness = statsData?.profile_completeness !== undefined && statsData?.profile_completeness !== null ? `${statsData.profile_completeness}%` : '0%';
+    const skillsCount = statsData?.total_skills !== undefined && statsData?.total_skills !== null ? String(statsData.total_skills) : '0';
+    const cgpaVal = statsData?.cgpa !== undefined && statsData?.cgpa !== null ? String(statsData.cgpa) : '0';
 
     return [
       { title: 'Score', value: score, icon: TrendingUp, color: colors.accent.DEFAULT },
@@ -340,11 +346,11 @@ export const StudentDashboardScreen = () => {
   }, [statsData]);
 
   const fallbackSummary = {
-    total_skills: 4,
-    ai_verified: 2,
-    mentor_endorsed: 1,
-    industry_endorsed: 1,
-    evidence_items: 6
+    total_skills: 0,
+    ai_verified: 0,
+    mentor_endorsed: 0,
+    industry_endorsed: 0,
+    evidence_items: 0
   };
   const summary = Object.keys(ledgerSummary).length > 0 ? ledgerSummary : fallbackSummary;
 
@@ -367,7 +373,7 @@ export const StudentDashboardScreen = () => {
     if (!studentData) return undefined;
     const score = studentData.employability_score !== undefined && studentData.employability_score !== null
       ? String(studentData.employability_score)
-      : '73';
+      : '0';
     return [
       { label: 'Employability', value: score, iconName: 'Target' as const },
       { label: 'Current CGPA', value: studentData.cgpa || '0', iconName: 'Award' as const },
@@ -407,7 +413,7 @@ export const StudentDashboardScreen = () => {
             date={new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}
             role={role || 'Student'}
             imageUrl={userImage}
-            progress={statsData?.profile_completeness !== undefined && statsData?.profile_completeness !== null ? Number(statsData.profile_completeness) : 78}
+            progress={statsData?.profile_completeness !== undefined && statsData?.profile_completeness !== null ? Number(statsData.profile_completeness) : 0}
             title={bannerTitle}
             subtitle={bannerSubtitle}
             metrics={bannerMetrics}
@@ -570,6 +576,16 @@ export const StudentDashboardScreen = () => {
         <Animated.View entering={FadeInUp.delay(900)}>
           <SuccessStoriesWidget />
         </Animated.View>
+
+        {(studentData?.referal_code || studentData?.referral_code || studentData?.user_details?.referal_code || studentData?.user_details?.referral_code) && (
+          <Animated.View entering={FadeInUp.delay(950)}>
+            <ReferralCardWidget
+              referalCode={studentData?.referal_code || studentData?.referral_code || studentData?.user_details?.referal_code || studentData?.user_details?.referral_code}
+              role="student"
+              showPerformance={true}
+            />
+          </Animated.View>
+        )}
         
         <View style={styles.footerSpacer} />
       </ScrollView>

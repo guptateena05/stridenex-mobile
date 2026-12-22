@@ -34,6 +34,7 @@ import { useAuth } from '@/context/AuthContext';
 import {
   getSessionHistory,
   updateMentorStats,
+  getMentorDashboardStats,
   getSessionNote,
   saveSessionNotes,
   emailSessionNoteToStudent
@@ -45,7 +46,7 @@ export const MentorSessionHistoryScreen = () => {
 
   // Screen states
   const [sessions, setSessions] = useState<any[]>([]);
-  const [stats, setStats] = useState({ total_sessions: 0, total_hours: 0, total_earnings: 0, avg_rating: 0 });
+  const [stats, setStats] = useState({ total_sessions: 0, total_hours: 0, total_earnings: 0, avg_rating: 0, notes_shared: 0 });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -67,25 +68,29 @@ export const MentorSessionHistoryScreen = () => {
     if (!userName) return;
     if (!isRefresh) setLoading(true);
     try {
-      const [res, statsRes] = await Promise.all([
+      const [res, statsRes, dashStatsRes] = await Promise.all([
         getSessionHistory(userName).catch(e => { console.error(e); return null; }),
-        updateMentorStats(userName).catch(e => { console.error(e); return null; })
+        updateMentorStats(userName).catch(e => { console.error(e); return null; }),
+        getMentorDashboardStats(userName).catch(() => null)
       ]);
 
-      if (res?.message && Array.isArray(res.message)) {
-        setSessions(res.message);
-      } else {
-        setSessions([]);
-      }
+      const sessionList = res?.message && Array.isArray(res.message) ? res.message : [];
+      setSessions(sessionList);
 
-      if (statsRes?.message) {
-        setStats({
-          total_sessions: statsRes.message.total_sessions || 0,
-          total_hours: statsRes.message.total_hours || 0,
-          total_earnings: statsRes.message.total_earnings || 0,
-          avg_rating: statsRes.message.avg_rating || 0
-        });
-      }
+      const derivedNotesShared = sessionList.filter((s: any) => Boolean(s.has_shared_note || s.shared_note)).length;
+      const notesShared =
+        dashStatsRes?.message?.notes_shared ??
+        dashStatsRes?.message?.this_month?.notes_shared ??
+        statsRes?.message?.notes_shared ??
+        derivedNotesShared;
+
+      setStats({
+        total_sessions: statsRes?.message?.total_sessions || 0,
+        total_hours: statsRes?.message?.total_hours || 0,
+        total_earnings: statsRes?.message?.total_earnings || 0,
+        avg_rating: statsRes?.message?.avg_rating || 0,
+        notes_shared: Number(notesShared) || 0
+      });
     } catch (err) {
       console.error("Failed to fetch session history or stats:", err);
     } finally {
@@ -123,12 +128,23 @@ export const MentorSessionHistoryScreen = () => {
     const colors = ["#EF4444", "#F59E0B", "#10B981", "#3B82F6", "#8B5CF6", "#EC4899"];
     return sessions.map((s, index) => {
       const studentName = s.student_full_name || s.student_name || s.student?.split('@')[0] || "Student";
-      const initials = getInitials(s.student);
+      const nameParts = studentName.trim().split(/\s+/).filter(Boolean);
+      const initials = nameParts.length >= 2
+        ? `${nameParts[0][0]}${nameParts[1][0]}`.toUpperCase()
+        : studentName.substring(0, 2).toUpperCase();
       const color = colors[index % colors.length];
 
       const dateObj = new Date(s.session_date);
       const dateStr = dateObj.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
       const timeStr = `${formatTime(s.from_time)} - ${formatTime(s.to_time)}`;
+
+      const rawAmount = s.amount_paid ?? s.price;
+      const priceLabel =
+        rawAmount === null || rawAmount === undefined || rawAmount === ""
+          ? "—"
+          : Number(rawAmount) > 0
+            ? `₹${Number(rawAmount).toLocaleString("en-IN")}`
+            : "Free";
 
       return {
         id: s.name || index.toString(),
@@ -139,7 +155,7 @@ export const MentorSessionHistoryScreen = () => {
         date: `${dateStr} • ${timeStr}`,
         duration: `${s.duration} min`,
         tag: s.status || "Completed",
-        price: s.price ? `₹${s.price}` : "₹1,200",
+        price: priceLabel,
         rating: s.rating || 5,
         color,
         sharedNote: s.shared_note || "",
@@ -279,8 +295,8 @@ export const MentorSessionHistoryScreen = () => {
   const summaryCards = [
     { label: "TOTAL SESSIONS", value: stats.total_sessions.toString(), icon: LayoutList, color: "#3B82F6" },
     { label: "TOTAL HOURS", value: `${stats.total_hours.toFixed(1)}h`, icon: Clock, color: "#10B981" },
-    { label: "NOTES SHARED", value: "—", icon: FileText, color: "#F59E0B" }
-    // { label: "LIFETIME RATING", value: stats.avg_rating > 0 ? stats.avg_rating.toFixed(1) : "—", icon: Star, color: "#8B5CF6" }
+    { label: "NOTES SHARED", value: stats.notes_shared.toString(), icon: FileText, color: "#F59E0B" },
+    { label: "LIFETIME RATING", value: stats.avg_rating > 0 ? stats.avg_rating.toFixed(1) : "—", icon: Star, color: "#8B5CF6" }
   ];
 
   if (loading && sessions.length === 0) {
