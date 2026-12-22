@@ -928,6 +928,7 @@ export const searchBlueWorkers = async (params?: {
   city?: string;
   availability?: "Available for Work" | "Busy / On Assignment";
   min_exp?: number;
+  max_exp?: number;
   max_pay?: number;
   lat?: number;
   lng?: number;
@@ -944,6 +945,7 @@ export const searchBlueWorkers = async (params?: {
   if (params?.city) queryParams.city = params.city;
   if (params?.availability) queryParams.availability = params.availability;
   if (params?.min_exp != null) queryParams.min_exp = params.min_exp;
+  if (params?.max_exp != null) queryParams.max_exp = params.max_exp;
   if (params?.max_pay != null) queryParams.max_pay = params.max_pay;
   if (params?.lat != null) queryParams.lat = params.lat;
   if (params?.lng != null) queryParams.lng = params.lng;

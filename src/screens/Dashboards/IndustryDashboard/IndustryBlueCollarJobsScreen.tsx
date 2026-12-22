@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -181,6 +181,8 @@ export const IndustryBlueCollarJobsScreen = () => {
 
   const [activeSection, setActiveSection] = useState<SectionTab>('jobs');
   const [jobs, setJobs] = useState<BlueCollarJob[]>([]);
+  const [jobsHasMore, setJobsHasMore] = useState(false);
+  const [jobsLoadingMore, setJobsLoadingMore] = useState(false);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All');
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -192,19 +194,39 @@ export const IndustryBlueCollarJobsScreen = () => {
   const [workers, setWorkers] = useState<BlueWorkerSearchItem[]>([]);
   const [workersTotal, setWorkersTotal] = useState(0);
   const [workersLoading, setWorkersLoading] = useState(false);
+  const [workersLoadingMore, setWorkersLoadingMore] = useState(false);
   const [workerSearch, setWorkerSearch] = useState('');
   const [workerTradeFilter, setWorkerTradeFilter] = useState('');
   const [workerCityFilter, setWorkerCityFilter] = useState('');
+  const [workerCityDropdownOpen, setWorkerCityDropdownOpen] = useState(false);
+  const [workerCityOptions, setWorkerCityOptions] = useState<
+    BlueCollarCityOption[]
+  >([]);
+  const [workerCitiesLoading, setWorkerCitiesLoading] = useState(false);
   const [workerAvailability, setWorkerAvailability] = useState<
     'All' | 'Available for Work' | 'Busy / On Assignment'
   >('All');
   const [workerMinExp, setWorkerMinExp] = useState('');
+  const [workerMaxExp, setWorkerMaxExp] = useState('');
   const [workerMaxPay, setWorkerMaxPay] = useState('');
+  const [debouncedWorkerFilters, setDebouncedWorkerFilters] = useState({
+    search: '',
+    city: '',
+    minExp: '',
+    maxExp: '',
+    maxPay: '',
+  });
+  const workersSeqRef = useRef(0);
+  const workersCountRef = useRef(0);
+  const jobsCountRef = useRef(0);
+  const sentReqCountRef = useRef(0);
   const [requestWorker, setRequestWorker] =
     useState<BlueWorkerSearchItem | null>(null);
 
   // Phase 3 - 5.3 Sent Direct Requests
   const [sentRequests, setSentRequests] = useState<BlueSentDirectRequest[]>([]);
+  const [sentReqHasMore, setSentReqHasMore] = useState(false);
+  const [sentReqLoadingMore, setSentReqLoadingMore] = useState(false);
   const [sentReqFilter, setSentReqFilter] =
     useState<'All' | BlueDirectRequestStatus>('All');
   const [sentReqLoading, setSentReqLoading] = useState(false);
@@ -250,87 +272,192 @@ export const IndustryBlueCollarJobsScreen = () => {
     }
   }, []);
 
-  const fetchJobs = useCallback(async () => {
-    try {
-      setLoading(true);
-      const list = await getIndustryBlueCollarJobs({
-        status: statusFilter === 'All' ? undefined : statusFilter,
-        limit: 50,
-        offset: 0,
-      });
-      setJobs(list);
-    } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to load blue-collar jobs');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [statusFilter]);
+  const JOBS_PAGE_SIZE = 50;
+  const WORKERS_PAGE_SIZE = 30;
+  const REQUESTS_PAGE_SIZE = 30;
 
-  const fetchWorkers = useCallback(async () => {
-    try {
-      setWorkersLoading(true);
-      const minExpNum = Number(workerMinExp);
-      const maxPayNum = Number(workerMaxPay);
-      const res = await searchBlueWorkers({
-        trade: workerTradeFilter || undefined,
-        city: workerCityFilter.trim() || undefined,
-        availability:
-          workerAvailability === 'All' ? undefined : workerAvailability,
-        min_exp:
-          workerMinExp.trim() && Number.isFinite(minExpNum)
-            ? minExpNum
-            : undefined,
-        max_pay:
-          workerMaxPay.trim() && Number.isFinite(maxPayNum)
-            ? maxPayNum
-            : undefined,
-        search: workerSearch.trim() || undefined,
-        limit: 30,
-        offset: 0,
+  useEffect(() => {
+    jobsCountRef.current = jobs.length;
+  }, [jobs.length]);
+
+  useEffect(() => {
+    workersCountRef.current = workers.length;
+  }, [workers.length]);
+
+  useEffect(() => {
+    sentReqCountRef.current = sentRequests.length;
+  }, [sentRequests.length]);
+
+  const fetchJobs = useCallback(
+    async (append = false) => {
+      const nextOffset = append ? jobsCountRef.current : 0;
+      try {
+        if (append) {
+          setJobsLoadingMore(true);
+        } else {
+          setLoading(true);
+        }
+        const list = await getIndustryBlueCollarJobs({
+          status: statusFilter === 'All' ? undefined : statusFilter,
+          limit: JOBS_PAGE_SIZE,
+          offset: nextOffset,
+        });
+        setJobsHasMore(list.length >= JOBS_PAGE_SIZE);
+        setJobs(prev => {
+          if (!append) return list;
+          const seen = new Set(prev.map(j => j.name));
+          return [...prev, ...list.filter(j => !seen.has(j.name))];
+        });
+      } catch (err: any) {
+        Alert.alert('Error', err?.message || 'Failed to load blue-collar jobs');
+      } finally {
+        setLoading(false);
+        setJobsLoadingMore(false);
+        setRefreshing(false);
+      }
+    },
+    [statusFilter],
+  );
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedWorkerFilters({
+        search: workerSearch,
+        city: workerCityFilter,
+        minExp: workerMinExp,
+        maxExp: workerMaxExp,
+        maxPay: workerMaxPay,
       });
-      setWorkers(res.items);
-      setWorkersTotal(res.total);
-    } catch (err: any) {
-      Alert.alert('Search Workers', err?.message || 'Could not search workers');
-    } finally {
-      setWorkersLoading(false);
-      setRefreshing(false);
-    }
+    }, 300);
+    return () => clearTimeout(timer);
   }, [
-    workerTradeFilter,
-    workerCityFilter,
-    workerAvailability,
-    workerMinExp,
-    workerMaxPay,
     workerSearch,
+    workerCityFilter,
+    workerMinExp,
+    workerMaxExp,
+    workerMaxPay,
   ]);
 
-  const fetchSentRequests = useCallback(async () => {
-    try {
-      setSentReqLoading(true);
-      const list = await getSentBlueDirectRequests({
-        status: sentReqFilter === 'All' ? undefined : sentReqFilter,
-        limit: 30,
-        offset: 0,
-      });
-      setSentRequests(list);
-    } catch (err: any) {
-      Alert.alert(
-        'Sent Requests',
-        err?.message || 'Could not load sent requests',
-      );
-    } finally {
-      setSentReqLoading(false);
-      setRefreshing(false);
-    }
-  }, [sentReqFilter]);
+  useEffect(() => {
+    if (activeSection !== 'workers' || !workerCityDropdownOpen) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      setWorkerCitiesLoading(true);
+      getBlueCollarCities(workerCityFilter, 20)
+        .then(list => {
+          if (active) setWorkerCityOptions(list);
+        })
+        .catch(() => {
+          if (active) setWorkerCityOptions([]);
+        })
+        .finally(() => {
+          if (active) setWorkerCitiesLoading(false);
+        });
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [activeSection, workerCityDropdownOpen, workerCityFilter]);
+
+  const fetchWorkers = useCallback(
+    async (append = false) => {
+      const seq = ++workersSeqRef.current;
+      const nextOffset = append ? workersCountRef.current : 0;
+      try {
+        if (append) {
+          setWorkersLoadingMore(true);
+        } else {
+          setWorkersLoading(true);
+        }
+        const minExpNum = Number(debouncedWorkerFilters.minExp);
+        const maxExpNum = Number(debouncedWorkerFilters.maxExp);
+        const maxPayNum = Number(debouncedWorkerFilters.maxPay);
+        const res = await searchBlueWorkers({
+          trade: workerTradeFilter || undefined,
+          city: debouncedWorkerFilters.city.trim() || undefined,
+          availability:
+            workerAvailability === 'All' ? undefined : workerAvailability,
+          min_exp:
+            debouncedWorkerFilters.minExp.trim() && Number.isFinite(minExpNum)
+              ? minExpNum
+              : undefined,
+          max_exp:
+            debouncedWorkerFilters.maxExp.trim() && Number.isFinite(maxExpNum)
+              ? maxExpNum
+              : undefined,
+          max_pay:
+            debouncedWorkerFilters.maxPay.trim() && Number.isFinite(maxPayNum)
+              ? maxPayNum
+              : undefined,
+          search: debouncedWorkerFilters.search.trim() || undefined,
+          limit: WORKERS_PAGE_SIZE,
+          offset: nextOffset,
+        });
+        if (workersSeqRef.current !== seq) return;
+        setWorkers(prev => {
+          if (!append) return res.items;
+          const seen = new Set(prev.map(w => w.name));
+          return [...prev, ...res.items.filter(w => !seen.has(w.name))];
+        });
+        setWorkersTotal(res.total);
+      } catch (err: any) {
+        if (workersSeqRef.current !== seq) return;
+        Alert.alert('Search Workers', err?.message || 'Could not search workers');
+      } finally {
+        if (workersSeqRef.current === seq) {
+          setWorkersLoading(false);
+          setWorkersLoadingMore(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [
+      workerTradeFilter,
+      workerAvailability,
+      debouncedWorkerFilters,
+    ],
+  );
+
+  const fetchSentRequests = useCallback(
+    async (append = false) => {
+      const nextOffset = append ? sentReqCountRef.current : 0;
+      try {
+        if (append) {
+          setSentReqLoadingMore(true);
+        } else {
+          setSentReqLoading(true);
+        }
+        const list = await getSentBlueDirectRequests({
+          status: sentReqFilter === 'All' ? undefined : sentReqFilter,
+          limit: REQUESTS_PAGE_SIZE,
+          offset: nextOffset,
+        });
+        setSentReqHasMore(list.length >= REQUESTS_PAGE_SIZE);
+        setSentRequests(prev => {
+          if (!append) return list;
+          const seen = new Set(prev.map(r => r.name));
+          return [...prev, ...list.filter(r => !seen.has(r.name))];
+        });
+      } catch (err: any) {
+        Alert.alert(
+          'Sent Requests',
+          err?.message || 'Could not load sent requests',
+        );
+      } finally {
+        setSentReqLoading(false);
+        setSentReqLoadingMore(false);
+        setRefreshing(false);
+      }
+    },
+    [sentReqFilter],
+  );
 
   useEffect(() => {
     if (activeSection === 'workers') {
-      fetchWorkers();
+      fetchWorkers(false);
     } else if (activeSection === 'requests') {
-      fetchSentRequests();
+      fetchSentRequests(false);
     }
   }, [activeSection, fetchWorkers, fetchSentRequests]);
 
@@ -743,18 +870,100 @@ export const IndustryBlueCollarJobsScreen = () => {
                 />
               </View>
 
+              <View style={styles.cityDropdownWrap}>
+                <View style={styles.cityInputRow}>
+                  <MapPin size={15} color="#64748B" />
+                  <TextInput
+                    value={workerCityFilter}
+                    onFocus={() => setWorkerCityDropdownOpen(true)}
+                    onChangeText={val => {
+                      setWorkerCityFilter(val);
+                      if (!workerCityDropdownOpen) {
+                        setWorkerCityDropdownOpen(true);
+                      }
+                    }}
+                    placeholder="City (type or pick, e.g. Ahilyanagar)"
+                    placeholderTextColor="#94A3B8"
+                    style={styles.searchInput}
+                  />
+                  {workerCityFilter ? (
+                    <TouchableOpacity
+                      onPress={() => {
+                        setWorkerCityFilter('');
+                        setWorkerCityDropdownOpen(false);
+                      }}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <X size={15} color="#64748B" />
+                    </TouchableOpacity>
+                  ) : null}
+                  <TouchableOpacity
+                    onPress={() => setWorkerCityDropdownOpen(v => !v)}
+                    style={styles.cityToggleBtn}
+                  >
+                    <Text style={styles.cityToggleText}>
+                      {workerCityDropdownOpen ? 'Hide' : 'Cities'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                {workerCityDropdownOpen ? (
+                  <View style={styles.cityDropdownMenu}>
+                    {workerCitiesLoading ? (
+                      <ActivityIndicator
+                        size="small"
+                        color="#1769E0"
+                        style={styles.inlineLoaderSm}
+                      />
+                    ) : workerCityOptions.length > 0 ? (
+                      <View style={styles.cityChipsList}>
+                        {workerCityOptions.map(c => {
+                          const active =
+                            workerCityFilter.trim().toLowerCase() ===
+                            c.name.trim().toLowerCase();
+                          return (
+                            <TouchableOpacity
+                              key={c.name}
+                              onPress={() => {
+                                setWorkerCityFilter(c.name);
+                                setWorkerCityDropdownOpen(false);
+                              }}
+                              style={[styles.chip, active && styles.chipActive]}
+                            >
+                              <Text
+                                style={[
+                                  styles.chipText,
+                                  active && styles.chipTextActive,
+                                ]}
+                              >
+                                {c.name}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    ) : (
+                      <Text style={styles.cityNoMatchText}>
+                        No city suggestions found — partial match will still apply
+                      </Text>
+                    )}
+                  </View>
+                ) : null}
+              </View>
+
               <View style={styles.row2}>
-                <TextInput
-                  value={workerCityFilter}
-                  onChangeText={setWorkerCityFilter}
-                  placeholder="City (e.g. Pune)"
-                  placeholderTextColor="#94A3B8"
-                  style={[styles.input, styles.col]}
-                />
                 <TextInput
                   value={workerMinExp}
                   onChangeText={setWorkerMinExp}
                   placeholder="Min Exp (yrs)"
+                  keyboardType="numeric"
+                  placeholderTextColor="#94A3B8"
+                  style={[styles.input, styles.col]}
+                />
+                <TextInput
+                  value={workerMaxExp}
+                  onChangeText={setWorkerMaxExp}
+                  placeholder="Max Exp (yrs)"
                   keyboardType="numeric"
                   placeholderTextColor="#94A3B8"
                   style={[styles.input, styles.col]}
@@ -856,73 +1065,90 @@ export const IndustryBlueCollarJobsScreen = () => {
               </Text>
             </View>
 
-            {workersLoading && !refreshing ? (
+            {workersLoading && !workersLoadingMore && !refreshing ? (
               <View style={styles.emptyContainer}>
                 <ActivityIndicator size="large" color="#1769E0" />
               </View>
             ) : workers.length > 0 ? (
-              workers.map(w => (
-                <View key={w.name} style={styles.card}>
-                  <View style={styles.cardHeader}>
-                    <View style={styles.titleArea}>
-                      <View style={styles.iconBox}>
-                        <Users size={18} color="#1769E0" />
+              <>
+                {workers.map(w => (
+                  <View key={w.name} style={styles.card}>
+                    <View style={styles.cardHeader}>
+                      <View style={styles.titleArea}>
+                        <View style={styles.iconBox}>
+                          <Users size={18} color="#1769E0" />
+                        </View>
+                        <View style={styles.titleInfo}>
+                          <Text style={styles.jobTitle}>{w.full_name}</Text>
+                          <Text style={styles.jobSub}>
+                            {w.primary_trade || 'Worker'} •{' '}
+                            {w.years_of_experience ?? 0} yrs exp
+                          </Text>
+                        </View>
                       </View>
-                      <View style={styles.titleInfo}>
-                        <Text style={styles.jobTitle}>{w.full_name}</Text>
-                        <Text style={styles.jobSub}>
-                          {w.primary_trade || 'Worker'} •{' '}
-                          {w.years_of_experience ?? 0} yrs exp
+                      <View style={styles.availBadge}>
+                        <Text style={styles.availBadgeText}>
+                          {w.availability_status || 'Available'}
                         </Text>
                       </View>
                     </View>
-                    <View style={styles.availBadge}>
-                      <Text style={styles.availBadgeText}>
-                        {w.availability_status || 'Available'}
-                      </Text>
-                    </View>
-                  </View>
 
-                  {w.headline ? (
-                    <Text style={styles.workerHeadline}>{w.headline}</Text>
-                  ) : null}
+                    {w.headline ? (
+                      <Text style={styles.workerHeadline}>{w.headline}</Text>
+                    ) : null}
 
-                  <View style={styles.infoGrid}>
-                    <View style={styles.infoItem}>
-                      <MapPin size={14} color="#1769E0" />
-                      <Text style={styles.infoText}>
-                        {[w.area_locality, w.city].filter(Boolean).join(', ') ||
-                          '—'}
-                      </Text>
-                    </View>
-                    {w.expected_pay_amount ? (
+                    <View style={styles.infoGrid}>
                       <View style={styles.infoItem}>
-                        <Banknote size={14} color="#16A34A" />
+                        <MapPin size={14} color="#1769E0" />
                         <Text style={styles.infoText}>
-                          ₹{Math.round(w.expected_pay_amount).toLocaleString('en-IN')}{' '}
-                          {w.expected_pay_unit || ''}
+                          {[w.area_locality, w.city].filter(Boolean).join(', ') ||
+                            '—'}
                         </Text>
                       </View>
-                    ) : null}
-                    {w.preferred_shift ? (
-                      <View style={styles.infoItem}>
-                        <Clock size={14} color="#475569" />
-                        <Text style={styles.infoText}>{w.preferred_shift}</Text>
-                      </View>
-                    ) : null}
-                  </View>
+                      {w.expected_pay_amount ? (
+                        <View style={styles.infoItem}>
+                          <Banknote size={14} color="#16A34A" />
+                          <Text style={styles.infoText}>
+                            ₹{Math.round(w.expected_pay_amount).toLocaleString('en-IN')}{' '}
+                            {w.expected_pay_unit || ''}
+                          </Text>
+                        </View>
+                      ) : null}
+                      {w.preferred_shift ? (
+                        <View style={styles.infoItem}>
+                          <Clock size={14} color="#475569" />
+                          <Text style={styles.infoText}>{w.preferred_shift}</Text>
+                        </View>
+                      ) : null}
+                    </View>
 
+                    <TouchableOpacity
+                      onPress={() => setRequestWorker(w)}
+                      style={styles.sendReqBtn}
+                    >
+                      <Send size={15} color="#FFFFFF" />
+                      <Text style={styles.sendReqBtnText}>
+                        Send Direct Request / Offer
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                ))}
+                {workers.length < workersTotal ? (
                   <TouchableOpacity
-                    onPress={() => setRequestWorker(w)}
-                    style={styles.sendReqBtn}
+                    onPress={() => fetchWorkers(true)}
+                    disabled={workersLoadingMore || workersLoading}
+                    style={styles.loadMoreBtn}
                   >
-                    <Send size={15} color="#FFFFFF" />
-                    <Text style={styles.sendReqBtnText}>
-                      Send Direct Request / Offer
-                    </Text>
+                    {workersLoadingMore ? (
+                      <ActivityIndicator size="small" color="#1769E0" />
+                    ) : (
+                      <Text style={styles.loadMoreBtnText}>
+                        Load More Workers ({workers.length}/{workersTotal})
+                      </Text>
+                    )}
                   </TouchableOpacity>
-                </View>
-              ))
+                ) : null}
+              </>
             ) : (
               <View style={styles.emptyContainer}>
                 <Users size={44} color="#CBD5E1" />
@@ -962,74 +1188,91 @@ export const IndustryBlueCollarJobsScreen = () => {
               })}
             </ScrollView>
 
-            {sentReqLoading && !refreshing ? (
+            {sentReqLoading && !sentReqLoadingMore && !refreshing ? (
               <View style={styles.emptyContainer}>
                 <ActivityIndicator size="large" color="#1769E0" />
               </View>
             ) : sentRequests.length > 0 ? (
-              sentRequests.map(req => (
-                <View key={req.name} style={styles.card}>
-                  <View style={styles.cardHeader}>
-                    <View style={styles.titleArea}>
-                      <View style={styles.iconBox}>
-                        <Sparkles size={18} color="#1769E0" />
+              <>
+                {sentRequests.map(req => (
+                  <View key={req.name} style={styles.card}>
+                    <View style={styles.cardHeader}>
+                      <View style={styles.titleArea}>
+                        <View style={styles.iconBox}>
+                          <Sparkles size={18} color="#1769E0" />
+                        </View>
+                        <View style={styles.titleInfo}>
+                          <Text style={styles.jobTitle}>{req.role_title}</Text>
+                          <Text style={styles.jobSub}>
+                            {req.worker_name || req.worker} •{' '}
+                            {req.primary_trade || 'Worker'}
+                          </Text>
+                        </View>
                       </View>
-                      <View style={styles.titleInfo}>
-                        <Text style={styles.jobTitle}>{req.role_title}</Text>
-                        <Text style={styles.jobSub}>
-                          {req.worker_name || req.worker} •{' '}
-                          {req.primary_trade || 'Worker'}
-                        </Text>
+                      <View style={styles.platformPill}>
+                        <Text style={styles.platformPillText}>{req.status}</Text>
                       </View>
                     </View>
-                    <View style={styles.platformPill}>
-                      <Text style={styles.platformPillText}>{req.status}</Text>
+
+                    <View style={styles.infoGrid}>
+                      {req.offered_pay_display ? (
+                        <View style={styles.infoItem}>
+                          <Banknote size={14} color="#16A34A" />
+                          <Text style={styles.infoText}>
+                            {req.offered_pay_display}
+                          </Text>
+                        </View>
+                      ) : null}
+                      {req.work_site || req.worker_city ? (
+                        <View style={styles.infoItem}>
+                          <MapPin size={14} color="#1769E0" />
+                          <Text style={styles.infoText}>
+                            {req.work_site || req.worker_city}
+                          </Text>
+                        </View>
+                      ) : null}
+                      {req.start_date ? (
+                        <View style={styles.infoItem}>
+                          <Calendar size={14} color="#F59E0B" />
+                          <Text style={styles.infoText}>
+                            Start: {req.start_date}
+                          </Text>
+                        </View>
+                      ) : null}
                     </View>
-                  </View>
 
-                  <View style={styles.infoGrid}>
-                    {req.offered_pay_display ? (
-                      <View style={styles.infoItem}>
-                        <Banknote size={14} color="#16A34A" />
-                        <Text style={styles.infoText}>
-                          {req.offered_pay_display}
-                        </Text>
-                      </View>
-                    ) : null}
-                    {req.work_site || req.worker_city ? (
-                      <View style={styles.infoItem}>
-                        <MapPin size={14} color="#1769E0" />
-                        <Text style={styles.infoText}>
-                          {req.work_site || req.worker_city}
-                        </Text>
-                      </View>
-                    ) : null}
-                    {req.start_date ? (
-                      <View style={styles.infoItem}>
-                        <Calendar size={14} color="#F59E0B" />
-                        <Text style={styles.infoText}>
-                          Start: {req.start_date}
-                        </Text>
-                      </View>
-                    ) : null}
+                    <TouchableOpacity
+                      onPress={() =>
+                        setChatState({
+                          doctype: 'Industry Direct Request',
+                          name: req.name,
+                          title: req.role_title,
+                          subtitle: `${req.worker_name || req.worker} • ${req.name}`,
+                        })
+                      }
+                      style={styles.msgWorkerBtn}
+                    >
+                      <MessageSquare size={15} color="#1769E0" />
+                      <Text style={styles.msgWorkerBtnText}>Message Worker</Text>
+                    </TouchableOpacity>
                   </View>
-
+                ))}
+                {sentReqHasMore ? (
                   <TouchableOpacity
-                    onPress={() =>
-                      setChatState({
-                        doctype: 'Industry Direct Request',
-                        name: req.name,
-                        title: req.role_title,
-                        subtitle: `${req.worker_name || req.worker} • ${req.name}`,
-                      })
-                    }
-                    style={styles.msgWorkerBtn}
+                    onPress={() => fetchSentRequests(true)}
+                    disabled={sentReqLoadingMore || sentReqLoading}
+                    style={styles.loadMoreBtn}
                   >
-                    <MessageSquare size={15} color="#1769E0" />
-                    <Text style={styles.msgWorkerBtnText}>Message Worker</Text>
+                    {sentReqLoadingMore ? (
+                      <ActivityIndicator size="small" color="#1769E0" />
+                    ) : (
+                      <Text style={styles.loadMoreBtnText}>
+                        Load More Requests
+                      </Text>
+                    )}
                   </TouchableOpacity>
-                </View>
-              ))
+                ) : null}
+              </>
             ) : (
               <View style={styles.emptyContainer}>
                 <Sparkles size={44} color="#CBD5E1" />
@@ -1215,6 +1458,19 @@ export const IndustryBlueCollarJobsScreen = () => {
                 </Animated.View>
               );
             })}
+            {jobsHasMore ? (
+              <TouchableOpacity
+                onPress={() => fetchJobs(true)}
+                disabled={jobsLoadingMore || loading}
+                style={styles.loadMoreBtn}
+              >
+                {jobsLoadingMore ? (
+                  <ActivityIndicator size="small" color="#1769E0" />
+                ) : (
+                  <Text style={styles.loadMoreBtnText}>Load More Jobs</Text>
+                )}
+              </TouchableOpacity>
+            ) : null}
           </View>
         ) : (
           <View style={styles.emptyContainer}>
@@ -2152,4 +2408,59 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   msgWorkerBtnText: { color: '#1769E0', fontSize: 12.5, fontWeight: '800' },
+  cityDropdownWrap: {
+    gap: 8,
+  },
+  cityInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1.2,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    gap: 8,
+  },
+  cityToggleBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: '#EFF6FF',
+  },
+  cityToggleText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#1769E0',
+  },
+  cityDropdownMenu: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    padding: 10,
+  },
+  cityChipsList: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  cityNoMatchText: {
+    fontSize: 11.5,
+    color: '#64748B',
+  },
+  loadMoreBtn: {
+    marginTop: 4,
+    alignSelf: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 11,
+    borderRadius: 12,
+    borderWidth: 1.2,
+    borderColor: '#1769E0',
+    backgroundColor: '#FFFFFF',
+  },
+  loadMoreBtnText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#1769E0',
+  },
 });
