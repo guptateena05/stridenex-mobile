@@ -63,7 +63,7 @@ import {
   OrgUserType,
 } from '@/api/industry.services';
 import { Alert } from '@/utils/alert';
-import { StorageQuotaWidget } from '@/components/shared/StorageQuotaWidget';
+import { StorageQuotaWidget } from '@/components/Shared/StorageQuotaWidget';
 
 interface MemberFormState {
   row_id: number | string | null;

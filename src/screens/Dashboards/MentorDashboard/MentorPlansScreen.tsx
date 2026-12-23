@@ -31,7 +31,7 @@ import {
 } from 'lucide-react-native';
 import Animated, { FadeInUp, FadeInRight } from 'react-native-reanimated';
 import { useAuth } from '@/context/AuthContext';
-import { StorageQuotaWidget } from '@/components/shared/StorageQuotaWidget';
+import { StorageQuotaWidget } from '@/components/Shared/StorageQuotaWidget';
 import { 
   getBillingPackagesByType, 
   getUserSubscriptionDashboard,

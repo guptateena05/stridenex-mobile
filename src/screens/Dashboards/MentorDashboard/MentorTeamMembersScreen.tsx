@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Users } from 'lucide-react-native';
 import { typography } from '@/theme/typography';
 import { IndustryMembersTab } from '@/screens/Dashboards/IndustryDashboard/IndustryMembersTab';
-import { StorageQuotaWidget } from '@/components/shared/StorageQuotaWidget';
+import { StorageQuotaWidget } from '@/components/Shared/StorageQuotaWidget';
 
 export const MentorTeamMembersScreen = () => {
   return (

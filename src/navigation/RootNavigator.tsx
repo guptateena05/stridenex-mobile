@@ -8,7 +8,7 @@ import { ActivityIndicator, View, Platform } from 'react-native';
 import { colors } from '@/theme/colors';
 import CertificateVerifyScreen from '@/screens/Public/CertificateVerifyScreen';
 import WebLmsScreen from '@/screens/WebLmsScreen';
-import { StorageUpgradeModal } from '@/components/shared/StorageUpgradeModal';
+import { StorageUpgradeModal } from '@/components/Shared/StorageUpgradeModal';
 import { API_DOMAIN, SITE_URL } from '@/config/env';
 import { RootStackParamList } from './types';
 

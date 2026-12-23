@@ -63,7 +63,7 @@ import {
   StorageQuotaStatus,
 } from '@/api/industry.services';
 import { Alert } from '@/utils/alert';
-import { StorageQuotaWidget } from '@/components/shared/StorageQuotaWidget';
+import { StorageQuotaWidget } from '@/components/Shared/StorageQuotaWidget';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 
 interface MemberFormState {
