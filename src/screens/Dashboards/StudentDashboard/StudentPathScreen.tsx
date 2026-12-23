@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { 
   View, 
   Text, 
@@ -9,6 +9,7 @@ import {
   Switch, 
   Alert,
   Modal,
+  RefreshControl,
   TextInput,
   Linking
 } from 'react-native';
@@ -50,6 +51,8 @@ import {
 } from 'lucide-react-native';
 import Animated, { FadeInUp, FadeInRight } from 'react-native-reanimated';
 import { useAuth } from '@/context/AuthContext';
+import { useToast } from '@/context/ToastContext';
+import { useSkillEnrollments } from '@/hooks/useSkillEnrollments';
 import { 
   getStudentCareerPath, 
   getRecommendedPaths, 
@@ -68,9 +71,14 @@ import {
   createStudentSkill,
   getStudentByEmail,
   getCertificate,
-  getCompletedPaths
+  getCompletedPaths,
+  SkillEnrollment,
+  SkillLevel
 } from '@/api/student.services';
 import SkillVerificationModal from '@/components/SkillVerificationModal';
+import { ActiveSkillsSection } from '@/components/dashboard/ActiveSkillsSection';
+import { IndustrySkillGapSection } from '@/components/dashboard/IndustrySkillGapSection';
+import { SkillLearningModal } from '@/components/dashboard/SkillLearningModal';
 
 // --- Helper UI Components for mobile ---
 
@@ -119,8 +127,17 @@ const DropdownSelect = ({ label, value, options, onSelect }: { label: string, va
 
 export const StudentPathScreen = () => {
   const { userName } = useAuth();
+  const { showToast } = useToast();
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [activePath, setActivePath] = useState<any>(null);
+
+  // Single-skill learning (matches Web PathTabContent)
+  const skillEnrollments = useSkillEnrollments(showToast);
+  const [openEnrollmentName, setOpenEnrollmentName] = useState<string | null>(null);
+  const [skillGapRefreshKey, setSkillGapRefreshKey] = useState(0);
+  const [unsavedPasses, setUnsavedPasses] = useState<Record<string, string>>({});
+  const testEnrollmentRef = useRef<SkillEnrollment | null>(null);
 
   // Completed Paths
   const [completedPaths, setCompletedPaths] = useState<any[]>([]);
@@ -211,9 +228,9 @@ export const StudentPathScreen = () => {
     return () => clearTimeout(timeoutId);
   }, [masterSearchQuery, showMasterSearch]);
   
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (silent = false) => {
     const studentEmail = userName || 'ac1@gmail.com';
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const [careerRes, studentDetailsRes, completedPathsRes] = await Promise.all([
         getStudentCareerPath(studentEmail).catch((err: any) => {
@@ -274,9 +291,9 @@ export const StudentPathScreen = () => {
       }
     } catch (error) {
       console.error("Error fetching active path data:", error);
-      setInWizardMode(true);
+      if (!silent) setInWizardMode(true);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [userName]);
 
@@ -498,7 +515,7 @@ export const StudentPathScreen = () => {
       } else if (res?.message?.success) {
         // Quietly succeed
       }
-      await fetchData();
+      await fetchData(true);
     } catch (err) {
       console.error("Failed to check off task", err);
       Alert.alert("Error", "Failed to update task status.");
@@ -514,9 +531,46 @@ export const StudentPathScreen = () => {
 
 
   const handleStartVerificationTest = async (milestone: any) => {
+    testEnrollmentRef.current = null;
     setActiveMilestoneForTest(milestone);
     setActiveTestSkill(milestone.skill || milestone.milestone_title || "Unknown");
     setActiveTestLevel(milestone.required_skill_level || "Beginner");
+    setIsTestModalOpen(true);
+  };
+
+  const verifySkillEnrollment = async (enrollment: SkillEnrollment, skillTestId: string) => {
+    const verified = await skillEnrollments.completeAssessment(enrollment.name, skillTestId);
+    if (!verified) {
+      setUnsavedPasses(prev => ({ ...prev, [enrollment.name]: skillTestId }));
+      return;
+    }
+    setUnsavedPasses(prev => {
+      const next = { ...prev };
+      delete next[enrollment.name];
+      return next;
+    });
+    showToast(`Passed! ${enrollment.skill} has been verified and added to your Skill Ledger.`, 'success');
+    setSkillGapRefreshKey(key => key + 1);
+    await Promise.all([skillEnrollments.refresh(), fetchData(true)]);
+  };
+
+  const handleActivateSkill = async (skill: string, level: SkillLevel) => {
+    const enrollment = await skillEnrollments.activate(skill, level, activeCareerPathName || undefined);
+    if (!enrollment) return;
+    showToast(`${enrollment.skill} added to your Active Skills.`, 'success', {
+      action: { label: 'Open', onPress: () => setOpenEnrollmentName(enrollment.name) },
+    });
+  };
+
+  const handleTakeSkillAssessment = (enrollment: SkillEnrollment) => {
+    if (enrollment.name in unsavedPasses) {
+      setOpenEnrollmentName(enrollment.name);
+      return;
+    }
+    testEnrollmentRef.current = enrollment;
+    setActiveMilestoneForTest(null);
+    setActiveTestSkill(enrollment.skill);
+    setActiveTestLevel(enrollment.target_level || 'Beginner');
     setIsTestModalOpen(true);
   };
 
@@ -539,6 +593,8 @@ export const StudentPathScreen = () => {
   // --- Data Mapping Logic ---
   const pathData = activePath?.data || activePath;
   const activePathTitle = pathData?.career_path || pathData?.career_path_name || pathData?.path_name || pathData?.title || "Career Path";
+  const activeCareerPathName: string = pathData?.career_path || pathData?.career_path_name || pathData?.path_name || pathData?.title || "";
+  const openEnrollment = skillEnrollments.enrollments.find((e) => e.name === openEnrollmentName) ?? null;
   const activePathProgress = pathData?.progress_percent !== undefined
     ? pathData.progress_percent
     : (pathData?.progress || Math.round(((pathData?.matched_count || 0) / (pathData?.total_skills || 1)) * 100) || 0);
@@ -1186,7 +1242,24 @@ export const StudentPathScreen = () => {
         </ScrollView>
       ) : (
         // ACTIVE PATH VIEW
-        <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+        <ScrollView
+          style={styles.container}
+          contentContainerStyle={styles.content}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={async () => {
+                setRefreshing(true);
+                setSkillGapRefreshKey(key => key + 1);
+                try {
+                  await Promise.all([skillEnrollments.refresh(), fetchData(true)]);
+                } finally {
+                  setRefreshing(false);
+                }
+              }}
+            />
+          }
+        >
           {guideBannerComponent}
 
           <Animated.View entering={FadeInUp.delay(100)} style={styles.header}>
@@ -1301,6 +1374,24 @@ export const StudentPathScreen = () => {
                     </Text>
                  </TouchableOpacity>
               </View>
+
+              {/* Single-Skill Enrollments (Active Skills & Industry Skill Demand) */}
+              <ActiveSkillsSection
+                enrollments={skillEnrollments.enrollments}
+                loading={skillEnrollments.status === 'loading'}
+                onOpen={(enrollment) => setOpenEnrollmentName(enrollment.name)}
+                onTakeAssessment={handleTakeSkillAssessment}
+                onChangeStatus={skillEnrollments.changeStatus}
+              />
+
+              <IndustrySkillGapSection
+                careerPath={activeCareerPathName}
+                refreshKey={skillGapRefreshKey}
+                enrollmentsReady={skillEnrollments.status !== 'loading'}
+                findEnrollment={skillEnrollments.findBySkill}
+                onActivate={handleActivateSkill}
+                onOpen={(enrollment) => setOpenEnrollmentName(enrollment.name)}
+              />
 
               {/* Skills Analysis */}
               {pathData && (
@@ -1593,17 +1684,44 @@ export const StudentPathScreen = () => {
         </View>
       </Modal>
 
+      <SkillLearningModal
+        enrollment={openEnrollment}
+        visible={Boolean(openEnrollment) && !isTestModalOpen}
+        onClose={() => setOpenEnrollmentName(null)}
+        pendingPoints={skillEnrollments.pendingPoints}
+        startingAssessment={false}
+        needsVerificationRetry={!!openEnrollment && openEnrollment.name in unsavedPasses}
+        loadDetail={skillEnrollments.loadDetail}
+        onTogglePoint={skillEnrollments.togglePoint}
+        onTakeAssessment={handleTakeSkillAssessment}
+        onRetryVerification={(enrollment) => verifySkillEnrollment(enrollment, unsavedPasses[enrollment.name])}
+        onResume={(enrollment) => skillEnrollments.changeStatus(enrollment, 'active')}
+      />
+
       <SkillVerificationModal
         visible={isTestModalOpen}
         userName={userName || ''}
         skillName={activeTestSkill}
         skillLevel={activeTestLevel}
-        onClose={() => setIsTestModalOpen(false)}
-        onSuccess={(result) => {
-          // If passed, auto-complete milestone
-          if (activeMilestoneForTest) {
-             fetchData();
+        onClose={() => {
+          setIsTestModalOpen(false);
+          testEnrollmentRef.current = null;
+        }}
+        onSuccess={async (result) => {
+          const enrollment = testEnrollmentRef.current;
+          testEnrollmentRef.current = null;
+          if (enrollment) {
+            const skillTestId = result?.skill_test || result?.name;
+            if (skillTestId) {
+              await verifySkillEnrollment(enrollment, skillTestId);
+            } else {
+              await Promise.all([skillEnrollments.refresh(), fetchData(true)]);
+            }
+            return;
           }
+          // A milestone test also completes a matching skill enrollment on the backend.
+          setSkillGapRefreshKey(key => key + 1);
+          await Promise.all([skillEnrollments.refresh(), fetchData(true)]);
         }}
       />
 

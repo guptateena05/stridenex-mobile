@@ -31,6 +31,7 @@ import {
 } from 'lucide-react-native';
 import Animated, { FadeInUp, FadeInRight } from 'react-native-reanimated';
 import { useAuth } from '@/context/AuthContext';
+import { StorageQuotaWidget } from '@/components/Shared/StorageQuotaWidget';
 import { 
   getBillingPackagesByType, 
   getUserSubscriptionDashboard,
@@ -477,6 +478,8 @@ export const CollegePlansScreen = () => {
           <Text style={styles.title}>Plans & Billing</Text>
           <Text style={styles.subtitle}>Manage your institution's subscription</Text>
         </Animated.View>
+
+        <StorageQuotaWidget hideUpgradeButton style={{ marginBottom: 16 }} />
 
         {/* 1. Active / Expired Plan Banner */}
         {displayPlan && (

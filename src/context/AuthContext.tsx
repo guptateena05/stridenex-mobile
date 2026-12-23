@@ -1,16 +1,35 @@
 import React, { createContext, useState, useEffect, useContext } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api, BASE_URL, getProfilePicture } from '@/api/api.services';
+import { clearStorageQuotaCache } from '@/services/storageQuota.services';
 import { handlePostLoginFcmToken, handleLogoutPushCleanup } from '@/services/pushNotification.service';
 
-type Role = 'Student' | 'Mentor' | 'College' | 'Industry' | 'Partner' | 'Entrepreneur' | null;
+export type Role =
+  | 'Student'
+  | 'Mentor'
+  | 'College'
+  | 'Industry'
+  | 'Partner'
+  | 'Entrepreneur'
+  | 'Instructor'
+  | 'Learner'
+  | null;
+
+interface AuthUserDetails {
+  full_name?: string;
+  username?: string;
+  user_image?: string;
+  operational_profile?: Record<string, any> | null;
+  roles?: string[];
+  lmsDefaultRedirect?: string | null;
+}
 
 interface AuthContextType {
   role: Role;
   userFullName: string | null;
   userName: string | null;
   isAuthenticated: boolean;
-  login: (role: Role, token: string, userDetails?: { full_name?: string; username?: string; user_image?: string }) => Promise<void>;
+  login: (role: Role, token: string, userDetails?: AuthUserDetails) => Promise<void>;
   logout: () => Promise<void>;
   loading: boolean;
   userImage: string | null;
@@ -71,12 +90,27 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     checkAuth();
   }, []);
 
-  const login = async (newRole: Role, token: string, userDetails?: { full_name?: string; username?: string; user_image?: string }) => {
+  const login = async (newRole: Role, token: string, userDetails?: AuthUserDetails) => {
     try {
       await AsyncStorage.removeItem('has_active_student_plan');
       await AsyncStorage.setItem('token', token);
       if (newRole) {
         await AsyncStorage.setItem('role', newRole);
+      }
+      if (userDetails?.operational_profile) {
+        await AsyncStorage.setItem('operational_profile', JSON.stringify(userDetails.operational_profile));
+      } else {
+        await AsyncStorage.removeItem('operational_profile');
+      }
+      if (Array.isArray(userDetails?.roles)) {
+        await AsyncStorage.setItem('userRoles', JSON.stringify(userDetails.roles));
+      } else {
+        await AsyncStorage.removeItem('userRoles');
+      }
+      if (userDetails?.lmsDefaultRedirect) {
+        await AsyncStorage.setItem('lmsDefaultRedirect', userDetails.lmsDefaultRedirect);
+      } else {
+        await AsyncStorage.removeItem('lmsDefaultRedirect');
       }
       if (userDetails?.full_name) {
         let nameToStore = userDetails.full_name;
@@ -169,6 +203,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       await AsyncStorage.removeItem('userEmail');
       await AsyncStorage.removeItem('currentUser');
       await AsyncStorage.removeItem('has_active_student_plan');
+      await AsyncStorage.removeItem('operational_profile');
+      await AsyncStorage.removeItem('userRoles');
+      await AsyncStorage.removeItem('lmsDefaultRedirect');
+      clearStorageQuotaCache();
       setRole(null);
       setUserFullName(null);
       setUserName(null);

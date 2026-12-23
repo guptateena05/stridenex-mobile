@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -239,6 +239,11 @@ export const BlueJobApplicantsModal: React.FC<Props> = ({
     useState<'All' | BlueAllApplicantStatus>('All');
   const [applicants, setApplicants] = useState<BlueJobApplicant[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const applicantsCountRef = useRef(0);
+  const loadSeqRef = useRef(0);
+  const APPLICANTS_PAGE_SIZE = 50;
 
   const [editingApplicant, setEditingApplicant] =
     useState<BlueJobApplicant | null>(null);
@@ -276,32 +281,57 @@ export const BlueJobApplicantsModal: React.FC<Props> = ({
   const [previewLoading, setPreviewLoading] = useState(false);
   const [downloadingDoc, setDownloadingDoc] = useState(false);
 
-  const loadApplicants = useCallback(async () => {
-    if (!job?.name) return;
-    setLoading(true);
-    try {
-      const list = await getBlueJobApplicants({
-        job_profile: job.name,
-        status: statusFilter === 'All' ? undefined : statusFilter,
-        limit: 50,
-        offset: 0,
-      });
-      setApplicants(list);
-    } catch (err) {
-      Alert.alert(
-        'Applicants',
-        err instanceof Error ? err.message : 'Could not fetch applicants',
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [job?.name, statusFilter]);
+  useEffect(() => {
+    applicantsCountRef.current = applicants.length;
+  }, [applicants.length]);
+
+  const loadApplicants = useCallback(
+    async (append = false) => {
+      if (!job?.name) return;
+      const seq = ++loadSeqRef.current;
+      const nextOffset = append ? applicantsCountRef.current : 0;
+      if (append) {
+        setLoadingMore(true);
+      } else {
+        setLoading(true);
+      }
+      try {
+        const list = await getBlueJobApplicants({
+          job_profile: job.name,
+          status: statusFilter === 'All' ? undefined : statusFilter,
+          limit: APPLICANTS_PAGE_SIZE,
+          offset: nextOffset,
+        });
+        if (loadSeqRef.current !== seq) return;
+        setHasMore(list.length >= APPLICANTS_PAGE_SIZE);
+        setApplicants(prev => {
+          if (!append) return list;
+          const seen = new Set(prev.map(a => a.name));
+          return [...prev, ...list.filter(a => !seen.has(a.name))];
+        });
+      } catch (err) {
+        if (loadSeqRef.current !== seq) return;
+        Alert.alert(
+          'Applicants',
+          err instanceof Error ? err.message : 'Could not fetch applicants',
+        );
+      } finally {
+        if (loadSeqRef.current === seq) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
+      }
+    },
+    [job?.name, statusFilter],
+  );
 
   useEffect(() => {
     if (job?.name) {
-      loadApplicants().catch(() => {});
+      loadApplicants(false).catch(() => {});
     } else {
+      loadSeqRef.current += 1;
       setApplicants([]);
+      setHasMore(false);
       setEditingApplicant(null);
       setVerifyingDoc(null);
       setPreviewDoc(null);
@@ -628,8 +658,8 @@ export const BlueJobApplicantsModal: React.FC<Props> = ({
             contentContainerStyle={styles.listContent}
             refreshControl={
               <RefreshControl
-                refreshing={loading}
-                onRefresh={() => loadApplicants()}
+                refreshing={loading && !loadingMore}
+                onRefresh={() => loadApplicants(false)}
                 colors={['#1769E0']}
               />
             }
@@ -867,6 +897,19 @@ export const BlueJobApplicantsModal: React.FC<Props> = ({
                 );
               })
             )}
+            {hasMore ? (
+              <TouchableOpacity
+                onPress={() => loadApplicants(true)}
+                disabled={loadingMore || loading}
+                style={styles.loadMoreBtn}
+              >
+                {loadingMore ? (
+                  <ActivityIndicator size="small" color="#1769E0" />
+                ) : (
+                  <Text style={styles.loadMoreBtnText}>Load More Applicants</Text>
+                )}
+              </TouchableOpacity>
+            ) : null}
           </ScrollView>
 
           {/* Inline Overlay: Update Application Status (4.2) */}
@@ -1384,4 +1427,20 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   btnDisabled: { opacity: 0.5 },
+  loadMoreBtn: {
+    marginTop: 8,
+    marginBottom: 12,
+    alignSelf: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1.2,
+    borderColor: '#1769E0',
+    backgroundColor: '#FFFFFF',
+  },
+  loadMoreBtnText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#1769E0',
+  },
 });

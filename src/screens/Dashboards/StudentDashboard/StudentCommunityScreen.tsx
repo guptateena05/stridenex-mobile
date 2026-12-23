@@ -391,7 +391,7 @@ export const StudentCommunityScreen = ({ navigation }: any) => {
 
   useEffect(() => {
     if (selectedCategory) {
-      loadPosts(selectedCategory.category_name || selectedCategory.name);
+      loadPosts(selectedCategory.name || selectedCategory.category_name);
     }
   }, [selectedCategory]);
 
@@ -429,7 +429,7 @@ export const StudentCommunityScreen = ({ navigation }: any) => {
       const detailRes = await getPostDetail({ post: selectedPost.name });
       setPostDetails(extractPostDetailsPayload(detailRes));
       if (selectedCategory) {
-        loadPosts(selectedCategory.category_name || selectedCategory.name);
+        loadPosts(selectedCategory.name || selectedCategory.category_name);
       }
     } catch (err: any) {
       Alert.alert("Error", extractCommunityErrorMessage(err, "Failed to post comment"));
@@ -453,19 +453,23 @@ export const StudentCommunityScreen = ({ navigation }: any) => {
   const handleCreateTopic = async () => {
     if (!newTopicContent.trim()) return;
     try {
-      await createPost({
+      const categoryId = selectedCategory?.name || selectedCategory?.category_name;
+      const res = await createPost({
         community: selectedChannel?.id,
         user: studentEmail,
         content: newTopicContent,
         post_type: "Text",
-        category: selectedCategory?.category_name || selectedCategory?.name || "General"
+        category: categoryId || "General"
       });
-      setNewTopicContent("");
-      if (selectedCategory) {
-        loadPosts(selectedCategory.category_name || selectedCategory.name);
+      if (res?.message?.success === false || res?.success === false) {
+        throw new Error(res?.message?.message || res?.message || "Failed to create post");
       }
-    } catch (err) {
-      Alert.alert("Error", "Failed to create post");
+      setNewTopicContent("");
+      if (selectedCategory && categoryId) {
+        loadPosts(categoryId);
+      }
+    } catch (err: any) {
+      Alert.alert("Error", extractCommunityErrorMessage(err, "Failed to create post"));
     }
   };
 

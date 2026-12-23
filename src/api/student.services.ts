@@ -1843,3 +1843,151 @@ export const reportQuestion = async (payload: {
     throw error;
   }
 };
+
+// ---------------------------------------------------------------------------
+// Student Skill Enrollments & Industry Demand Recommendations (matches Web)
+// ---------------------------------------------------------------------------
+
+export interface IndustryGapSkill {
+  skill: string;
+  required_count: number;
+  company_count: number;
+  demand_percentage: number;
+  job_titles: string[];
+}
+
+export interface IndustrySkillGapResult {
+  status: string;
+  career_path: string;
+  profile?: string;
+  total_matching_jobs: number;
+  total_gap_skills: number;
+  recommended_skills: IndustryGapSkill[];
+}
+
+/**
+ * Skills that open industry jobs for this career path ask for, minus what the
+ * path and the logged-in student already cover.
+ */
+export const getRelatedSkillRecommendations = async (
+  careerPath: string,
+  limit = 6,
+  signal?: AbortSignal
+): Promise<IndustrySkillGapResult | null> => {
+  const response = await api.post(
+    `method/stridenex_app.stridenex_app.doctype.industry_job_profile.industry_job_profile.get_related_skill_recommendations`,
+    { career_path: careerPath, limit },
+    { signal }
+  );
+  const msg = response.data?.message;
+  if (!msg || typeof msg !== "object") return null;
+  return {
+    ...msg,
+    total_matching_jobs: Number(msg.total_matching_jobs) || 0,
+    total_gap_skills: Number(msg.total_gap_skills) || 0,
+    recommended_skills: Array.isArray(msg.recommended_skills)
+      ? msg.recommended_skills.filter((s: any) => s && typeof s.skill === "string" && s.skill.trim())
+      : [],
+  };
+};
+
+export type SkillLevel = "Beginner" | "Intermediate" | "Advanced";
+export type SkillEnrollmentStatus = "Active" | "Paused" | "Completed" | "Abandoned";
+
+export interface SkillLearningPoint {
+  name: string;
+  idx: number;
+  point_title: string;
+  status: string;
+}
+
+export interface SkillEnrollment {
+  name: string;
+  skill: string;
+  target_level: string;
+  source_career_path?: string | null;
+  status: SkillEnrollmentStatus;
+  completion_percent: number;
+  total_points: number;
+  completed_points: number;
+  assessment_unlocked: number;
+  assessment_passed: number;
+  skill_test?: string | null;
+  /** Only present on detail responses. */
+  learning_points?: SkillLearningPoint[];
+}
+
+const callSkillEnrollment = async (method: string, payload: Record<string, unknown>) => {
+  const response = await api.post(
+    `method/nexedu.path_finder.doctype.student_skill_enrollment.student_skill_enrollment.${method}`,
+    payload
+  );
+  const msg = response.data?.message;
+  if (!msg || typeof msg !== "object") throw new Error("Unexpected response from the server.");
+  if (msg.status === "error" || msg.status === "failed") throw new Error(msg.message || "Something went wrong.");
+  return msg;
+};
+
+const toSkillEnrollment = (msg: any): SkillEnrollment | null => {
+  const data = msg?.data ?? msg;
+  return data && typeof data === "object" && data.name && data.skill ? data : null;
+};
+
+const requireSkillEnrollment = (msg: any): SkillEnrollment => {
+  const enrollment = toSkillEnrollment(msg);
+  if (!enrollment) throw new Error("Unexpected response from the server.");
+  return enrollment;
+};
+
+export const activateSkillEnrollment = async (
+  skill: string,
+  targetLevel: SkillLevel,
+  sourceCareerPath?: string
+) => {
+  const msg = await callSkillEnrollment("activate_skill_enrollment", {
+    skill,
+    target_level: targetLevel,
+    ...(sourceCareerPath ? { source_career_path: sourceCareerPath } : {}),
+  });
+  return { enrollment: requireSkillEnrollment(msg), alreadyActive: Boolean(msg.already_active) };
+};
+
+export const getStudentSkillEnrollments = async (
+  status?: SkillEnrollmentStatus
+): Promise<SkillEnrollment[]> => {
+  const msg = await callSkillEnrollment(
+    "get_student_skill_enrollments",
+    status ? { status } : {}
+  );
+  return Array.isArray(msg.data) ? msg.data.filter((e: any) => e?.name && e?.skill) : [];
+};
+
+export const getSkillEnrollment = async (name: string) =>
+  requireSkillEnrollment(await callSkillEnrollment("get_skill_enrollment", { name }));
+
+export const toggleSkillPoint = async (
+  enrollmentName: string,
+  pointName: string,
+  completed: boolean
+) =>
+  requireSkillEnrollment(
+    await callSkillEnrollment("toggle_skill_point", {
+      enrollment_name: enrollmentName,
+      point_name: pointName,
+      completed: completed ? 1 : 0,
+    })
+  );
+
+export const updateSkillEnrollmentStatus = async (
+  name: string,
+  status: "active" | "paused" | "abandoned"
+) =>
+  toSkillEnrollment(await callSkillEnrollment("update_skill_enrollment_status", { name, status }));
+
+export const completeSkillAssessment = async (enrollmentName: string, skillTestName: string) =>
+  toSkillEnrollment(
+    await callSkillEnrollment("complete_skill_assessment", {
+      enrollment_name: enrollmentName,
+      skill_test_name: skillTestName,
+    })
+  );

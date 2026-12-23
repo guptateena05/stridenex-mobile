@@ -227,11 +227,52 @@ export const LoginScreen = () => {
       const data = response.data;
 
       if (data.message === "Logged In") {
+        const op = data.operational_profile;
+        const userRolesList: string[] = Array.isArray(data.roles) ? data.roles : [];
+        const hasInstructorRole = userRolesList.some((r: string) =>
+          ['Instructor', 'Course Creator'].includes(r)
+        );
+
+        if (op && (op.has_lms_access === false || op.default_redirect === '/lms/no-access')) {
+          setError(
+            op.plan_message ||
+              "Your organization's administrator does not have an active LMS subscription. Please ask your administrator to upgrade the plan to gain LMS access."
+          );
+          return;
+        }
+
         const { api_key, api_secret } = data.key_details || {};
         const token = api_key && api_secret ? `${api_key}:${api_secret}` : 'dummy-token';
 
+        const isInstructorMember = Boolean(
+          op &&
+            (op.tier === 'instructor_member' ||
+              op.member_type === 'Instructor' ||
+              (op.can_access_stridenex === false && hasInstructorRole))
+        );
+        const isLearnerMember = Boolean(
+          op &&
+            !isInstructorMember &&
+            (op.tier === 'learner_member' ||
+              (op.can_access_stridenex === false &&
+                (op.member_type === 'Member' || Boolean(op.default_redirect?.startsWith('/lms')))))
+        );
+
         let userRole = 'Student';
-        if (data.roles && Array.isArray(data.roles)) {
+        let lmsDefaultRedirect: string | null = null;
+
+        if (isInstructorMember) {
+          userRole = 'Instructor';
+          lmsDefaultRedirect = '/lms/dashboard?view=instructor';
+        } else if (isLearnerMember || op?.default_redirect?.startsWith('/lms')) {
+          userRole = hasInstructorRole ? 'Instructor' : 'Learner';
+          lmsDefaultRedirect =
+            userRole === 'Instructor'
+              ? '/lms/dashboard?view=instructor'
+              : op.default_redirect?.startsWith('/lms')
+                ? op.default_redirect
+                : `/lms${op.default_redirect || '/courses'}`;
+        } else if (data.roles && Array.isArray(data.roles)) {
           const lowerRoles = data.roles.map((r: string) => r.toLowerCase());
           if (lowerRoles.some((r: string) => r.includes('entrepreneur') || r.includes('venturelab'))) userRole = 'Entrepreneur';
           else if (lowerRoles.some((r: string) => r.includes('partner'))) userRole = 'Partner';
@@ -284,10 +325,15 @@ export const LoginScreen = () => {
 
         const userDetails = {
           full_name: effectiveFullName,
-          username: username
+          username: username,
+          operational_profile: op || null,
+          roles: userRolesList,
+          lmsDefaultRedirect,
         };
 
-        if (userRole === 'Industry') {
+        const isLmsSubMemberRole = userRole === 'Instructor' || userRole === 'Learner';
+
+        if (!isLmsSubMemberRole && userRole === 'Industry') {
           const isOnboardedVal = parseInt(data.is_onboarded ?? '0', 10);
           if (isOnboardedVal < 3) {
             const userEmail = data.user || username;

@@ -47,76 +47,78 @@ const DynamicForm: React.FC<DynamicFormProps> = ({
 }) => {
   const [formData, setFormData] = useState<Record<string, any>>(initialValues || {});
   const [localErrors, setLocalErrors] = useState<Record<string, string>>({});
+  const formDataRef = React.useRef<Record<string, any>>(initialValues || {});
   const prevInitialValuesStr = React.useRef(JSON.stringify(initialValues));
 
   useEffect(() => {
     const currentStr = JSON.stringify(initialValues);
     if (currentStr !== prevInitialValuesStr.current) {
-      setFormData(initialValues || {});
+      const next = initialValues || {};
+      formDataRef.current = next;
+      setFormData(next);
       setLocalErrors({});
       prevInitialValuesStr.current = currentStr;
     }
   }, [initialValues]);
 
   const handleChange = (name: string, value: any) => {
-    setFormData((prev) => {
-      let newData = { ...prev, [name]: value };
+    let newData = { ...formDataRef.current, [name]: value };
 
-      if (onValuesChange) {
-        const sideEffects = onValuesChange(newData, name);
-        if (sideEffects) {
-          newData = { ...newData, ...sideEffects };
-        }
+    if (onValuesChange) {
+      const sideEffects = onValuesChange(newData, name);
+      if (sideEffects) {
+        newData = { ...newData, ...sideEffects };
       }
+    }
 
-      // Automatically adjust end_date/to_date if start_date/from_date becomes later
-      if (name === 'start_date' && newData.end_date) {
-        if (new Date(newData.end_date) < new Date(value)) {
-          newData.end_date = value;
-        }
+    // Automatically adjust end_date/to_date if start_date/from_date becomes later
+    if (name === 'start_date' && newData.end_date) {
+      if (new Date(newData.end_date) < new Date(value)) {
+        newData.end_date = value;
       }
-      if (name === 'from_date' && newData.to_date) {
-        if (new Date(newData.to_date) < new Date(value)) {
-          newData.to_date = value;
-        }
+    }
+    if (name === 'from_date' && newData.to_date) {
+      if (new Date(newData.to_date) < new Date(value)) {
+        newData.to_date = value;
       }
-      
-      // Automatically adjust registeration_deadline if drive_date becomes earlier than registeration_deadline + 1 day
-      if (name === 'drive_date' && newData.registeration_deadline && value) {
-        const drive = new Date(value);
-        const reg = new Date(newData.registeration_deadline);
-        if (!isNaN(drive.getTime()) && !isNaN(reg.getTime())) {
-          drive.setDate(drive.getDate() - 1);
-          if (reg > drive) {
-            newData.registeration_deadline = drive.toISOString().split('T')[0];
-          }
-        }
-      }
-      if (name === 'registeration_deadline' && newData.drive_date && value) {
-        const drive = new Date(newData.drive_date);
-        const reg = new Date(value);
-        if (!isNaN(drive.getTime()) && !isNaN(reg.getTime())) {
-          drive.setDate(drive.getDate() - 1);
-          if (reg > drive) {
-            newData.registeration_deadline = drive.toISOString().split('T')[0];
-          }
-        }
-      }
-      
-      // Clear error for this field
-      if (localErrors[name]) {
-        setLocalErrors(errs => {
-          const newErrs = { ...errs };
-          delete newErrs[name];
-          return newErrs;
-        });
-      }
+    }
 
-      if (onChange) {
-        setTimeout(() => onChange(newData), 0);
+    // Automatically adjust registeration_deadline if drive_date becomes earlier than registeration_deadline + 1 day
+    if (name === 'drive_date' && newData.registeration_deadline && value) {
+      const drive = new Date(value);
+      const reg = new Date(newData.registeration_deadline);
+      if (!isNaN(drive.getTime()) && !isNaN(reg.getTime())) {
+        drive.setDate(drive.getDate() - 1);
+        if (reg > drive) {
+          newData.registeration_deadline = drive.toISOString().split('T')[0];
+        }
       }
-      return newData;
-    });
+    }
+    if (name === 'registeration_deadline' && newData.drive_date && value) {
+      const drive = new Date(newData.drive_date);
+      const reg = new Date(value);
+      if (!isNaN(drive.getTime()) && !isNaN(reg.getTime())) {
+        drive.setDate(drive.getDate() - 1);
+        if (reg > drive) {
+          newData.registeration_deadline = drive.toISOString().split('T')[0];
+        }
+      }
+    }
+
+    // Clear error for this field
+    if (localErrors[name]) {
+      setLocalErrors(errs => {
+        const newErrs = { ...errs };
+        delete newErrs[name];
+        return newErrs;
+      });
+    }
+
+    formDataRef.current = newData;
+    setFormData(newData);
+    if (onChange) {
+      onChange(newData);
+    }
   };
 
   const handleSubmit = () => {

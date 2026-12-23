@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   View,
   StyleSheet,
   StatusBar,
@@ -60,45 +61,69 @@ const isStrideNexReturnUrl = (rawUrl?: string): boolean => {
 const WebLmsScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const route = useRoute<RouteProp<RootStackParamList, 'WebLms'>>();
-  const { userName, userFullName, userImage, role } = useAuth();
+  const { userName, userFullName, userImage, role, logout } = useAuth();
 
-  const targetUrl = route.params?.url || DEFAULT_LMS_URL;
-
+  const [targetUrl, setTargetUrl] = useState(route?.params?.url || DEFAULT_LMS_URL);
   const [injectedScript, setInjectedScript] = useState('');
   const [isReady, setIsReady] = useState(false);
 
   const webViewRef = useRef<WebView>(null);
   const canGoBackRef = useRef(false);
   const hasReturnedRef = useRef(false);
+  const isLoggingOutRef = useRef(false);
+  const isRootLmsRole = role === 'Instructor' || role === 'Learner';
+
+  const handleRootLmsLogout = useCallback(async () => {
+    if (isLoggingOutRef.current) return;
+    isLoggingOutRef.current = true;
+    try {
+      await logout();
+    } catch (err) {
+      console.error('[WebLms] Error during logout:', err);
+      isLoggingOutRef.current = false;
+    }
+  }, [logout]);
 
   const handleBackToStrideNex = useCallback(() => {
+    if (isRootLmsRole) {
+      void handleRootLmsLogout();
+      return;
+    }
     if (hasReturnedRef.current) return;
     hasReturnedRef.current = true;
     navigation.goBack();
-  }, [navigation]);
+  }, [isRootLmsRole, handleRootLmsLogout, navigation]);
 
   useEffect(() => {
     const prepareScript = async () => {
       try {
         const [
           storedToken,
+          storedUserEmail,
           storedUserName,
           storedFullName,
           storedFirst,
           storedLast,
           storedImage,
           storedRole,
+          storedOpRaw,
+          storedRolesRaw,
+          storedDefaultRedirect,
         ] = await Promise.all([
           AsyncStorage.getItem('token'),
+          AsyncStorage.getItem('userEmail'),
           AsyncStorage.getItem('userName'),
           AsyncStorage.getItem('userFullName'),
           AsyncStorage.getItem('userFirstName'),
           AsyncStorage.getItem('userLastName'),
           AsyncStorage.getItem('userImage'),
           AsyncStorage.getItem('role'),
+          AsyncStorage.getItem('operational_profile'),
+          AsyncStorage.getItem('userRoles'),
+          AsyncStorage.getItem('lmsDefaultRedirect'),
         ]);
 
-        const effectiveEmail = userName || storedUserName || '';
+        const effectiveEmail = storedUserEmail || userName || storedUserName || '';
         const effectiveFullName =
           userFullName ||
           storedFullName ||
@@ -106,7 +131,34 @@ const WebLmsScreen: React.FC = () => {
         const effectiveImage = userImage || storedImage || '';
         const effectiveRole = role || storedRole || 'Student';
         const lowerRole = effectiveRole.toLowerCase();
-        const isStudentRole = lowerRole === 'student';
+        const isStudentRole = lowerRole === 'student' || lowerRole === 'learner';
+        const isInstructorSubMember = lowerRole === 'instructor';
+        const isSubMemberSession = isInstructorSubMember || lowerRole === 'learner';
+
+        let opObj: Record<string, any> | null = null;
+        if (storedOpRaw) {
+          try {
+            opObj = JSON.parse(storedOpRaw);
+          } catch {}
+        }
+
+        let rolesArr: string[] = [effectiveRole];
+        if (storedRolesRaw) {
+          try {
+            const parsedRoles = JSON.parse(storedRolesRaw);
+            if (Array.isArray(parsedRoles) && parsedRoles.length > 0) {
+              rolesArr = parsedRoles;
+            }
+          } catch {}
+        }
+
+        if (!route?.params?.url && storedDefaultRedirect) {
+          const cleanPath = storedDefaultRedirect.startsWith('/lms')
+            ? storedDefaultRedirect
+            : `/lms${storedDefaultRedirect.startsWith('/') ? '' : '/'}${storedDefaultRedirect}`;
+          const separator = cleanPath.includes('?') ? '&' : '?';
+          setTargetUrl(`${SITE_URL}${cleanPath}${separator}source=mobile`);
+        }
 
         let apiKey = '';
         let apiSecret = '';
@@ -115,6 +167,16 @@ const WebLmsScreen: React.FC = () => {
           apiKey = storedToken.slice(0, idx);
           apiSecret = storedToken.slice(idx + 1);
         }
+
+        const effectiveTier =
+          opObj?.tier ||
+          (isInstructorSubMember ? 'instructor_member' : lowerRole === 'learner' ? 'learner_member' : isStudentRole ? 'student' : '');
+        const effectiveMemberType =
+          opObj?.member_type ||
+          (isInstructorSubMember ? 'Instructor' : lowerRole === 'learner' ? 'Member' : '');
+        const effectiveCanAccessStrideNex = isSubMemberSession
+          ? Boolean(opObj?.can_access_stridenex ?? false)
+          : true;
 
         let script = `
           (function() {
@@ -134,30 +196,52 @@ const WebLmsScreen: React.FC = () => {
                 localStorage.setItem("user_image", ${JSON.stringify(effectiveImage)});
                 localStorage.setItem("userImage", ${JSON.stringify(effectiveImage)});
               ` : ''}
-              localStorage.setItem("role", ${JSON.stringify(lowerRole)});
-              localStorage.setItem("roles", ${JSON.stringify(JSON.stringify([effectiveRole]))});
+              localStorage.setItem("role", ${JSON.stringify(isInstructorSubMember ? 'instructor' : isStudentRole ? 'student' : lowerRole)});
+              localStorage.setItem("roles", ${JSON.stringify(JSON.stringify(rolesArr))});
               localStorage.setItem("isOnboarded", "1");
               localStorage.setItem("has_lms_access", "true");
-              ${isStudentRole ? `
+              localStorage.setItem("can_access_stridenex", ${JSON.stringify(String(effectiveCanAccessStrideNex))});
+              document.cookie = "can_access_stridenex=" + ${JSON.stringify(String(effectiveCanAccessStrideNex))} + "; path=/; max-age=86400";
+              ${isSubMemberSession && opObj ? `
+                localStorage.setItem("operational_profile", ${JSON.stringify(JSON.stringify(opObj))});
+                document.cookie = "operational_profile=" + encodeURIComponent(${JSON.stringify(JSON.stringify(opObj))}) + "; path=/; max-age=86400";
+              ` : ''}
+              ${isInstructorSubMember ? `
+                localStorage.setItem("isInstructor", "true");
+                localStorage.setItem("can_switch_view", "true");
+                localStorage.setItem("lms_active_view_mode", "instructor");
+                localStorage.setItem("tier", ${JSON.stringify(String(effectiveTier || 'instructor_member'))});
+                localStorage.setItem("member_type", ${JSON.stringify(String(effectiveMemberType || 'Instructor'))});
+                localStorage.setItem("lms_saved_instructor_roles", ${JSON.stringify(JSON.stringify(rolesArr))});
+                document.cookie = "isInstructor=true; path=/; max-age=86400";
+                document.cookie = "can_switch_view=true; path=/; max-age=86400";
+                document.cookie = "lms_active_view_mode=instructor; path=/; max-age=86400";
+                document.cookie = "tier=" + ${JSON.stringify(String(effectiveTier || 'instructor_member'))} + "; path=/; max-age=86400";
+                document.cookie = "member_type=" + ${JSON.stringify(String(effectiveMemberType || 'Instructor'))} + "; path=/; max-age=86400";
+                document.cookie = "user_role=instructor; path=/; max-age=86400";
+              ` : isStudentRole ? `
                 localStorage.setItem("isInstructor", "false");
                 localStorage.setItem("can_switch_view", "false");
                 localStorage.setItem("lms_active_view_mode", "learner");
-                localStorage.setItem("tier", "student");
-                localStorage.removeItem("member_type");
-                localStorage.removeItem("is_org_owner");
-                localStorage.removeItem("operational_profile");
-                localStorage.removeItem("lms_saved_instructor_roles");
-                document.cookie = "tier=student; path=/; max-age=86400";
+                localStorage.setItem("tier", ${JSON.stringify(String(effectiveTier || 'student'))});
+                ${effectiveMemberType ? `localStorage.setItem("member_type", ${JSON.stringify(String(effectiveMemberType))});` : `localStorage.removeItem("member_type");`}
+                ${lowerRole === 'student' ? `
+                  localStorage.removeItem("is_org_owner");
+                  localStorage.removeItem("operational_profile");
+                  localStorage.removeItem("lms_saved_instructor_roles");
+                ` : ''}
+                document.cookie = "tier=" + ${JSON.stringify(String(effectiveTier || 'student'))} + "; path=/; max-age=86400";
                 document.cookie = "can_switch_view=false; path=/; max-age=86400";
                 document.cookie = "lms_active_view_mode=learner; path=/; max-age=86400";
                 document.cookie = "isInstructor=false; path=/; max-age=86400";
+                document.cookie = "user_role=student; path=/; max-age=86400";
               ` : `
                 localStorage.setItem("isInstructor", "true");
                 if (localStorage.getItem("tier") === "student") {
                   localStorage.removeItem("tier");
                 }
+                document.cookie = "user_role=" + encodeURIComponent(${JSON.stringify(lowerRole)}) + "; path=/";
               `}
-              document.cookie = "user_role=" + encodeURIComponent(${JSON.stringify(lowerRole)}) + "; path=/";
               document.cookie = "has_lms_access=true; path=/";
             } catch (e) {}
 
@@ -183,7 +267,7 @@ const WebLmsScreen: React.FC = () => {
     };
 
     prepareScript();
-  }, [userName, userFullName, userImage, role]);
+  }, [userName, userFullName, userImage, role, route?.params?.url]);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -191,14 +275,41 @@ const WebLmsScreen: React.FC = () => {
         webViewRef.current.goBack();
         return true;
       }
+      if (isRootLmsRole) {
+        Alert.alert(
+          'Logout',
+          'Do you want to log out and return to the login screen?',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Logout',
+              style: 'destructive',
+              onPress: () => {
+                void handleRootLmsLogout();
+              },
+            },
+          ]
+        );
+        return true;
+      }
       handleBackToStrideNex();
       return true;
     });
     return () => subscription.remove();
-  }, [handleBackToStrideNex]);
+  }, [handleBackToStrideNex, handleRootLmsLogout, isRootLmsRole]);
 
   const handleShouldStartLoad = (request: { url: string }) => {
-    if (isStrideNexReturnUrl(request.url)) {
+    const lower = (request.url || '').toLowerCase();
+    if (
+      isRootLmsRole &&
+      (lower.includes('/login') ||
+        lower.includes('lms_login.logout') ||
+        lower.includes('app.logout'))
+    ) {
+      void handleRootLmsLogout();
+      return false;
+    }
+    if (!isRootLmsRole && isStrideNexReturnUrl(request.url)) {
       handleBackToStrideNex();
       return false;
     }
@@ -207,7 +318,17 @@ const WebLmsScreen: React.FC = () => {
 
   const handleNavigationStateChange = (navState: WebViewNavigation) => {
     canGoBackRef.current = navState.canGoBack;
-    if (isStrideNexReturnUrl(navState.url)) {
+    const lower = (navState.url || '').toLowerCase();
+    if (
+      isRootLmsRole &&
+      (lower.includes('/login') ||
+        lower.includes('lms_login.logout') ||
+        lower.includes('app.logout'))
+    ) {
+      void handleRootLmsLogout();
+      return;
+    }
+    if (!isRootLmsRole && isStrideNexReturnUrl(navState.url)) {
       handleBackToStrideNex();
     }
   };
@@ -215,10 +336,18 @@ const WebLmsScreen: React.FC = () => {
   const handleMessage = (event: WebViewMessageEvent) => {
     try {
       const payload = JSON.parse(event.nativeEvent.data);
+      if (payload?.type === 'LOGOUT_BACK_TO_MOBILE' || payload?.type === 'BACK_TO_MOBILE_LOGIN') {
+        void handleRootLmsLogout();
+        return;
+      }
       if (payload?.type === 'BACK_TO_STRIDENEX') {
         handleBackToStrideNex();
       }
     } catch {
+      if (event.nativeEvent.data === 'LOGOUT_BACK_TO_MOBILE' || event.nativeEvent.data === 'BACK_TO_MOBILE_LOGIN') {
+        void handleRootLmsLogout();
+        return;
+      }
       if (event.nativeEvent.data === 'BACK_TO_STRIDENEX') {
         handleBackToStrideNex();
       }

@@ -63,6 +63,7 @@ import {
   OrgUserType,
 } from '@/api/industry.services';
 import { Alert } from '@/utils/alert';
+import { StorageQuotaWidget } from '@/components/Shared/StorageQuotaWidget';
 
 interface MemberFormState {
   row_id: number | string | null;
@@ -154,7 +155,13 @@ const parseMembersPayload = (res: any) => {
   };
 };
 
-export const IndustryMembersTab = ({ userType = 'Industry' }: { userType?: OrgUserType } = {}) => {
+export const IndustryMembersTab = ({
+  userType = 'Industry',
+  hideStorageBanner = false,
+}: {
+  userType?: OrgUserType;
+  hideStorageBanner?: boolean;
+} = {}) => {
   const { userName } = useAuth();
   const industryCtx = useOptionalIndustry();
   const industryData = userType === 'Industry' ? industryCtx?.industryData : null;
@@ -163,7 +170,6 @@ export const IndustryMembersTab = ({ userType = 'Industry' }: { userType?: OrgUs
   const [orgIdentifier, setOrgIdentifier] = useState<string>('');
   const [members, setMembers] = useState<IndustryMember[]>([]);
   const [quota, setQuota] = useState<MemberQuotaInfo | null>(null);
-  const [storageQuota, setStorageQuota] = useState<StorageQuotaStatus | null>(null);
   const [loggedInMemberType, setLoggedInMemberType] = useState<string>(userType === 'Mentor' ? 'Owner' : 'Member');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -211,11 +217,8 @@ export const IndustryMembersTab = ({ userType = 'Industry' }: { userType?: OrgUs
         getStorageQuotaStatus(),
       ]);
 
-      if (storageRes) {
-        setStorageQuota(storageRes);
-        if (!primaryOrg && storageRes.org_name) {
-          setOrgIdentifier(storageRes.org_name);
-        }
+      if (storageRes && !primaryOrg && storageRes.org_name) {
+        setOrgIdentifier(storageRes.org_name);
       }
 
       let parsed = parseMembersPayload(membersRes);
@@ -564,76 +567,13 @@ export const IndustryMembersTab = ({ userType = 'Industry' }: { userType?: OrgUs
     }
   };
 
-  const renderStorageQuotaBanner = () => {
-    if (!storageQuota?.is_restricted) return null;
-    const quotaGb = storageQuota.quota_gb ?? 0;
-    const percent = Math.max(0, Math.min(100, Number(storageQuota.percent_used) || 0));
-    const isLocked = !storageQuota.can_upload || quotaGb <= 0 || percent >= 100;
-    const isWarning = !isLocked && percent >= 80;
-
-    const boxStyle = isLocked
-      ? styles.storageBannerLocked
-      : isWarning
-        ? styles.storageBannerWarning
-        : styles.storageBannerOk;
-    const titleColor = isLocked ? '#991B1B' : isWarning ? '#92400E' : '#0F172A';
-    const bannerTitle =
-      quotaGb <= 0
-        ? '0 GB Storage Quota — File uploads are locked'
-        : isLocked
-          ? 'Storage Quota Full'
-          : isWarning
-            ? 'Storage Almost Full'
-            : 'File Storage Usage';
-    const bannerSub =
-      quotaGb <= 0
-        ? 'Your current plan does not include file storage.'
-        : `${formatStorageMb(storageQuota.used_mb)} of ${quotaGb} GB used${
-            storageQuota.remaining_mb !== null
-              ? ` · ${formatStorageMb(storageQuota.remaining_mb)} remaining`
-              : ''
-          }`;
-
-    return (
-      <View style={[styles.storageBanner, boxStyle]}>
-        <View style={styles.storageTopRow}>
-          <View style={styles.storageIconWrap}>
-            {isLocked ? (
-              <Lock size={16} color="#DC2626" />
-            ) : isWarning ? (
-              <AlertTriangle size={16} color="#D97706" />
-            ) : (
-              <HardDrive size={16} color="#475569" />
-            )}
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.storageTitle, { color: titleColor }]}>{bannerTitle}</Text>
-            <Text style={styles.storageSub}>
-              {bannerSub}
-              {storageQuota.org_name ? ` · ${storageQuota.org_name}` : ''}
-            </Text>
-          </View>
-        </View>
-        {(isLocked || isWarning) && (
-          <TouchableOpacity
-            style={[styles.storageUpgradeBtn, isWarning && { backgroundColor: '#D97706' }]}
-            onPress={() => navigation.navigate('Plans')}
-          >
-            <Text style={styles.upgradeBtnText}>Upgrade Plan</Text>
-            <ArrowRight size={13} color="#FFF" />
-          </TouchableOpacity>
-        )}
-      </View>
-    );
-  };
-
   const roleFilterList = ['All', 'Admin', 'Instructor', 'Member', ...(counts.owners > 0 ? ['Owner'] : [])];
   const memberQuotaMax = Number(quota?.max_users) || 0;
   const quotaBlocked = isQuotaBlocked(quota);
 
   return (
     <Animated.View entering={FadeInUp.duration(300)}>
-      {renderStorageQuotaBanner()}
+      {!hideStorageBanner && <StorageQuotaWidget />}
 
       {/* Workspace & Team Members Header */}
       <View style={styles.sectionHeaderBlock}>
