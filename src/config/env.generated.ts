@@ -13,5 +13,5 @@ export const GENERATED_ENV = {
     "CONTACT_API_BASE_URL": "https://internal.stridenex.ai/api/",
     "BILLING_URL": "https://internal.stridenex.ai"
   },
-  "forcedMode": "development"
+  "forcedMode": null
 } as const;
