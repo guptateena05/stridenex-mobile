@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, Modal, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, Alert, SafeAreaView, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, Check, Award, AlertCircle, Zap, Shield, CheckCircle, Lightbulb, Flag } from 'lucide-react-native';
-import { getSkillTestQuestions, submitSkillTest } from '../api/student.services';
+import { getSkillTestQuestions, getSkillTestResult, submitSkillTest } from '../api/student.services';
 import ConfettiCannon from 'react-native-confetti-cannon';
 import { ReportQuestionModal } from './ReportQuestionModal';
 
@@ -33,10 +33,38 @@ const SkillVerificationModal: React.FC<SkillVerificationModalProps> = ({
   const [reportedQuestions, setReportedQuestions] = useState<Set<string>>(new Set());
   const [reportModalVisible, setReportModalVisible] = useState(false);
   const [questionToReport, setQuestionToReport] = useState<string | null>(null);
+  const hasCalledSuccessRef = useRef(false);
+  const pollTimerRef = useRef<any>(null);
+
+  const isResultPassed = (res: any) =>
+    Boolean(
+      res &&
+        (res.status === 'Pass' ||
+          res.status === 'Passed' ||
+          res.passed === true ||
+          res.verification_status === 'Pass')
+    );
+
+  const notifyPassedOnce = (res: any) => {
+    if (!hasCalledSuccessRef.current && isResultPassed(res)) {
+      hasCalledSuccessRef.current = true;
+      onSuccess(res);
+    }
+  };
+
+  const handleCloseModal = () => {
+    if (pollTimerRef.current) {
+      clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+    notifyPassedOnce(testResult);
+    onClose();
+  };
 
   // Reset state when modal opens for a new skill
   useEffect(() => {
     if (visible) {
+      hasCalledSuccessRef.current = false;
       setTestMode('intro');
       setTestQuestions([]);
       setCurrentQuestionIndex(0);
@@ -46,7 +74,16 @@ const SkillVerificationModal: React.FC<SkillVerificationModalProps> = ({
       setReportedQuestions(new Set());
       setReportModalVisible(false);
       setQuestionToReport(null);
+    } else if (pollTimerRef.current) {
+      clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
     }
+    return () => {
+      if (pollTimerRef.current) {
+        clearInterval(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+    };
   }, [visible, skillName, skillLevel]);
 
   const handleBeginTest = async (isRetest = false) => {
@@ -92,9 +129,49 @@ const SkillVerificationModal: React.FC<SkillVerificationModalProps> = ({
       });
       
       if (result && result.message) {
-        setTestResult(result.message);
-        setTestMode('result');
-        setTestLoading(false);
+        const initialData = result.message;
+        if (
+          initialData.feedback_status &&
+          initialData.feedback_status !== 'ready' &&
+          initialData.skill_test
+        ) {
+          let attempts = 0;
+          const maxAttempts = 30;
+          if (pollTimerRef.current) clearInterval(pollTimerRef.current);
+          pollTimerRef.current = setInterval(async () => {
+            attempts++;
+            try {
+              const pollRes = await getSkillTestResult(userName, initialData.skill_test);
+              const pollData = pollRes?.message || pollRes?.data || pollRes;
+              if (pollData && pollData.feedback_status === 'ready') {
+                clearInterval(pollTimerRef.current);
+                pollTimerRef.current = null;
+                const finalResult = {
+                  ...pollData,
+                  skill_test: pollData.skill_test || initialData.skill_test,
+                };
+                setTestResult(finalResult);
+                setTestMode('result');
+                setTestLoading(false);
+                notifyPassedOnce(finalResult);
+              } else if (attempts >= maxAttempts) {
+                clearInterval(pollTimerRef.current);
+                pollTimerRef.current = null;
+                setTestResult(initialData);
+                setTestMode('result');
+                setTestLoading(false);
+                notifyPassedOnce(initialData);
+              }
+            } catch {
+              // continue polling until ready or timeout
+            }
+          }, 2000);
+        } else {
+          setTestResult(initialData);
+          setTestMode('result');
+          setTestLoading(false);
+          notifyPassedOnce(initialData);
+        }
       } else {
         throw new Error("Invalid response");
       }
@@ -106,7 +183,7 @@ const SkillVerificationModal: React.FC<SkillVerificationModalProps> = ({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleCloseModal}>
       <SafeAreaView style={{ flex: 1, backgroundColor: '#F8FAFC' }}>
         
         {/* Header */}
@@ -120,13 +197,13 @@ const SkillVerificationModal: React.FC<SkillVerificationModalProps> = ({
               <Text style={{ fontSize: 12, color: '#64748B', fontWeight: '600' }} numberOfLines={1} ellipsizeMode="tail">{skillName} • {skillLevel}</Text>
             </View>
           </View>
-          <TouchableOpacity onPress={onClose} style={{ padding: 8, backgroundColor: '#F1F5F9', borderRadius: 20, flexShrink: 0 }} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <TouchableOpacity onPress={handleCloseModal} style={{ padding: 8, backgroundColor: '#F1F5F9', borderRadius: 20, flexShrink: 0 }} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <X size={20} color="#64748B" />
           </TouchableOpacity>
         </View>
 
         {testMode === 'intro' && (
-          <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
+          <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: Math.max(40, insets.bottom + 28) }}>
             <View style={{ backgroundColor: '#FFF7ED', borderRadius: 24, padding: 24, marginBottom: 20, borderWidth: 1, borderColor: '#FFEDD5' }}>
               <View style={{ width: 48, height: 48, borderRadius: 16, backgroundColor: '#F97316', alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
                  <Zap size={24} color="white" fill="white" />
@@ -264,7 +341,7 @@ const SkillVerificationModal: React.FC<SkillVerificationModalProps> = ({
                 </View>
               </ScrollView>
 
-              <View style={{ flexDirection: 'row', padding: 20, backgroundColor: '#FFFFFF', borderTopWidth: 1.5, borderTopColor: '#F1F5F9', gap: 16 }}>
+              <View style={{ flexDirection: 'row', padding: 20, paddingBottom: Math.max(20, insets.bottom + 12), backgroundColor: '#FFFFFF', borderTopWidth: 1.5, borderTopColor: '#F1F5F9', gap: 16 }}>
                 <TouchableOpacity onPress={() => { if (currentQuestionIndex > 0) setCurrentQuestionIndex(prev => prev - 1); else onClose(); }} style={{ flex: 1, height: 50, borderRadius: 16, borderWidth: 1.5, borderColor: '#E2E8F0', alignItems: 'center', justifyContent: 'center' }}>
                   <Text style={{ fontSize: 14, fontWeight: '700', color: '#64748B' }}>{currentQuestionIndex > 0 ? 'Back' : 'Cancel'}</Text>
                 </TouchableOpacity>
@@ -336,12 +413,12 @@ const SkillVerificationModal: React.FC<SkillVerificationModalProps> = ({
                  <Text style={{ fontSize: 20, fontWeight: '900', color: '#1E293B', marginBottom: 2 }}>Verification Result</Text>
                  <Text style={{ fontSize: 12, color: '#64748B', fontWeight: '600' }}>{skillName} • Level: {skillLevel}</Text>
                </View>
-               <TouchableOpacity onPress={() => { onClose(); if (testResult?.status === 'Pass' || testResult?.status === 'Passed' || testResult?.passed === true || testResult?.verification_status === 'Pass') onSuccess(testResult); }} style={{ width: 36, height: 36, backgroundColor: '#F8FAFC', borderRadius: 18, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#F1F5F9' }}>
+               <TouchableOpacity onPress={handleCloseModal} style={{ width: 36, height: 36, backgroundColor: '#F8FAFC', borderRadius: 18, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#F1F5F9' }}>
                  <X size={18} color="#64748B" />
                </TouchableOpacity>
              </View>
              
-             <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
+             <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: Math.max(40, insets.bottom + 28) }} showsVerticalScrollIndicator={false}>
                 
                 {/* Score Section */}
                 <View style={{ alignItems: 'center', backgroundColor: '#F8FAFC', borderRadius: 20, padding: 30, marginBottom: 24, borderWidth: 1, borderColor: '#F1F5F9' }}>
@@ -460,7 +537,7 @@ const SkillVerificationModal: React.FC<SkillVerificationModalProps> = ({
                      </TouchableOpacity>
                    )}
                    <TouchableOpacity 
-                     onPress={() => { onClose(); if (testResult?.status === 'Pass' || testResult?.status === 'Passed' || testResult?.passed === true || testResult?.verification_status === 'Pass') onSuccess(testResult); }} 
+                     onPress={handleCloseModal} 
                      style={{ backgroundColor: '#F8FAFC', paddingHorizontal: 24, paddingVertical: 14, borderRadius: 12, borderWidth: 1, borderColor: '#E2E8F0' }}
                    >
                      <Text style={{ color: '#1E293B', fontWeight: '800', fontSize: 14 }}>Close Result</Text>
