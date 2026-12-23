@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
   Dimensions, ActivityIndicator, Modal, Alert, RefreshControl, TextInput, LayoutAnimation, Platform, UIManager
@@ -59,12 +59,22 @@ import { GOOGLE_MAPS_API_KEY } from '../../../config/maps';
 const { width } = Dimensions.get('window');
 
 export const IndustryCompanyProfileScreen = () => {
-  const { userImage, userFullName } = useAuth();
+  const { userImage, userFullName, userName } = useAuth();
   const { industryData, loading, error, refreshIndustryData } = useIndustry();
   const [isEditModalVisible, setIsEditModalVisible] = useState(false);
   const [isMapModalVisible, setIsMapModalVisible] = useState(false);
   const [updateLoading, setUpdateLoading] = useState(false);
-  const [profileFormValues, setProfileFormValues] = useState<any>({});
+  const [editInitialValues, setEditInitialValues] = useState<any>({});
+  const [profileFormValues, setProfileFormValuesState] = useState<any>({});
+  const profileFormRef = useRef<any>({});
+
+  const setProfileFormValues = useCallback((updater: any) => {
+    setProfileFormValuesState((prev: any) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      profileFormRef.current = next;
+      return next;
+    });
+  }, []);
 
   // Enable LayoutAnimation for Android
   if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -369,8 +379,13 @@ export const IndustryCompanyProfileScreen = () => {
   };
 
   const handleUpdateProfile = async () => {
-    const email = industryData?.name;
-    const companyName = industryData?.company_name;
+    const currentForm = profileFormRef.current || profileFormValues;
+    const email =
+      userName ||
+      (industryData as any)?.email ||
+      (industryData as any)?.user_details?.email ||
+      industryData?.name;
+    const companyName = industryData?.company_name || currentForm?.company_name;
     if (!email || !companyName) return;
 
     setUpdateLoading(true);
@@ -378,7 +393,7 @@ export const IndustryCompanyProfileScreen = () => {
       const {
         address_line_1, address_line_2, pincode, map_link,
         specializations, operating_hours, location, ...rest
-      } = profileFormValues;
+      } = currentForm;
 
       const resolvedCity = location?.city ?? rest.city ?? '';
       const resolvedState = location?.state ?? rest.state ?? '';
@@ -413,13 +428,17 @@ export const IndustryCompanyProfileScreen = () => {
         specializations: (specializations || []).map((s: string | any) => ({ specialization: s.specialization || s })),
         location: {
           ...(location || {}),
+          address_line_1: location?.address_line_1 ?? address_line_1 ?? '',
+          address_line_2: location?.address_line_2 ?? address_line_2 ?? '',
+          pincode: location?.pincode ?? pincode ?? '',
+          map_link: location?.map_link ?? map_link ?? '',
           city: resolvedCity,
           state: resolvedState,
           district: resolvedDistrict,
           tahsil: resolvedTahsil,
           country: resolvedCountry,
         },
-        operating_hours: profileFormValues.operating_hours || []
+        operating_hours: operating_hours || []
       };
 
       await updateIndustry(email, companyName, payload);
@@ -670,6 +689,7 @@ export const IndustryCompanyProfileScreen = () => {
             <TouchableOpacity
               style={styles.editBtn}
               onPress={() => {
+                setEditInitialValues(initialFormValues);
                 setProfileFormValues(initialFormValues);
                 setIsEditModalVisible(true);
               }}
@@ -906,7 +926,7 @@ export const IndustryCompanyProfileScreen = () => {
 
               <DynamicForm
                 fields={editFields}
-                initialValues={profileFormValues}
+                initialValues={editInitialValues}
                 onChange={(data) => setProfileFormValues((prev: any) => ({ ...prev, ...data }))}
                 onSubmit={() => { }}
                 onCreateCustomValue={handleCreateCustomValue}
