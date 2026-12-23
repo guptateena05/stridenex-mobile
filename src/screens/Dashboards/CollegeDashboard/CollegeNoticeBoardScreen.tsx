@@ -248,6 +248,13 @@ export const CollegeNoticeBoardScreen = () => {
       placeholder: "e.g. Startup Pitch Battle"
     },
     {
+      fieldname: "description",
+      label: "About the Event / Description",
+      fieldtype: "Long Text",
+      required: false,
+      placeholder: "Add detailed event information..."
+    },
+    {
       fieldname: "event_type",
       label: "Event Type",
       fieldtype: "Select",
@@ -339,6 +346,7 @@ export const CollegeNoticeBoardScreen = () => {
       setEditingEvent(eventObj);
       setEventFormValues({
         event: eventObj.event,
+        description: eventObj.description || "",
         event_type: eventObj.event_type,
         participation_scope: eventObj.participation_scope,
         start_date: eventObj.start_date,
@@ -349,6 +357,7 @@ export const CollegeNoticeBoardScreen = () => {
     } else {
       setEditingEvent(null);
       setEventFormValues({
+        description: "",
         start_date: new Date().toISOString().split('T')[0],
         end_date: new Date().toISOString().split('T')[0]
       });
@@ -387,6 +396,7 @@ export const CollegeNoticeBoardScreen = () => {
     try {
       const payload = {
         event: formData.event,
+        description: formData.description || "",
         college: collegeId,
         start_date: formData.start_date,
         end_date: formData.end_date,

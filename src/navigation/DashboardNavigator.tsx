@@ -37,6 +37,11 @@ export const DashboardNavigator = ({ role = 'Student' }: { role?: string }) => {
     return <PartnerWebScreen />;
   }
 
+  if (role === 'Instructor' || role === 'Learner') {
+    const WebLmsScreen = require('@/screens/WebLmsScreen').default;
+    return <WebLmsScreen />;
+  }
+
   if (role === 'Entrepreneur') {
     const { EntrepreneurDrawerNavigator } = require('./EntrepreneurDrawerNavigator');
     return <EntrepreneurDrawerNavigator />;

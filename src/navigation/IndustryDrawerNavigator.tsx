@@ -79,6 +79,7 @@ export const IndustryDrawerNavigator = () => {
         name="Blue-Collar Jobs"
         component={IndustryBlueCollarJobsScreen}
         options={{
+          drawerItemStyle: { display: 'none' },
           drawerIcon: ({ color, size }) => <HardHat color={color} size={size} />
         }}
       />

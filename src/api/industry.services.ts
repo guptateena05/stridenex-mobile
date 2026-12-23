@@ -1150,51 +1150,15 @@ export const getIndustryMembers = async (
   }
 };
 
-export interface StorageQuotaStatus {
-  is_restricted: boolean;
-  org_type: string | null;
-  org_name: string | null;
-  admin_email: string | null;
-  quota_gb: number | null;
-  quota_mb: number | null;
-  used_bytes: number;
-  used_mb: number;
-  remaining_mb: number | null;
-  percent_used: number;
-  can_upload: boolean;
-  can_create_course: boolean;
-}
+import {
+  loadStorageQuota,
+  type StorageQuotaStatus,
+} from "@/services/storageQuota.services";
+
+export type { StorageQuotaStatus };
 
 export const getStorageQuotaStatus = async (): Promise<StorageQuotaStatus | null> => {
-  try {
-    const response = await baseApi.get(
-      "method/stridenex_app.storage_quota.get_storage_quota_status"
-    );
-    const raw = response.data?.message ?? response.data?.data ?? response.data ?? {};
-    if (!raw || typeof raw !== "object") return null;
-    const toNum = (v: any): number | null => {
-      if (v === null || v === undefined || v === "") return null;
-      const n = Number(v);
-      return Number.isFinite(n) ? n : null;
-    };
-    return {
-      is_restricted: Boolean(raw.is_restricted),
-      org_type: raw.org_type ?? null,
-      org_name: raw.org_name ?? null,
-      admin_email: raw.admin_email ?? null,
-      quota_gb: toNum(raw.quota_gb),
-      quota_mb: toNum(raw.quota_mb),
-      used_bytes: toNum(raw.used_bytes) ?? 0,
-      used_mb: toNum(raw.used_mb) ?? 0,
-      remaining_mb: toNum(raw.remaining_mb),
-      percent_used: toNum(raw.percent_used) ?? 0,
-      can_upload: Boolean(raw.can_upload),
-      can_create_course: Boolean(raw.can_create_course),
-    };
-  } catch (err) {
-    console.warn("Unable to load storage quota status:", err);
-    return null;
-  }
+  return loadStorageQuota(true);
 };
 
 export const addIndustryMember = async (payload: {

@@ -328,7 +328,11 @@ export const StudentEventsScreen = () => {
             {/* Description */}
             <View style={styles.aboutContainer}>
               <Text style={styles.aboutTitle}>About the Event</Text>
-              <Text style={styles.aboutText}>{selectedEvent.description.replace(/<[^>]*>/g, '')}</Text>
+              <Text style={styles.aboutText}>
+                {selectedEvent.description
+                  ? String(selectedEvent.description).replace(/<[^>]*>/g, '')
+                  : 'Detailed information about this event will be updated soon.'}
+              </Text>
             </View>
           </ScrollView>
 

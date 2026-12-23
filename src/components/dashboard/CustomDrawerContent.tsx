@@ -413,7 +413,7 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
               { kind: 'tab', name: 'Projects', icon: FolderGit2 },
               { kind: 'tab', name: 'Internships', icon: UserCheck },
               { kind: 'tab', name: 'Job Profiles', icon: Briefcase },
-              { kind: 'route', name: 'Blue-Collar Jobs' },
+              // { kind: 'route', name: 'Blue-Collar Jobs' },
               { kind: 'route', name: 'Community' },
               { kind: 'lmsStudio', name: 'LMS Studio', icon: BookOpen },
               { kind: 'route', name: 'Settings' },
