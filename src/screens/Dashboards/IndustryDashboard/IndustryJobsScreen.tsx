@@ -14,8 +14,8 @@ import {
   Trophy,
   X,
   Target,
-  HardHat,
-  ChevronRight
+  // HardHat,
+  // ChevronRight
 } from 'lucide-react-native';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import { SkeletonLoader } from '@/components/Shared/SkeletonLoader';
@@ -396,6 +396,7 @@ export const IndustryJobsScreen = () => {
             <Plus size={16} color="#FFF" />
             <Text style={styles.postBtnText}>Post Job Profile</Text>
           </TouchableOpacity>
+          {/* Hidden for now from Job Profiles section
           <TouchableOpacity
             style={styles.blueCollarBtn}
             onPress={() => navigation.navigate('Blue-Collar Jobs')}
@@ -406,6 +407,7 @@ export const IndustryJobsScreen = () => {
             </View>
             <ChevronRight size={16} color="#1769E0" />
           </TouchableOpacity>
+          */}
         </Animated.View>
 
         {loading && !refreshing ? (

@@ -233,7 +233,11 @@ export const LoginScreen = () => {
           ['Instructor', 'Course Creator'].includes(r)
         );
 
-        if (op && (op.has_lms_access === false || op.default_redirect === '/lms/no-access')) {
+        if (
+          op &&
+          (op.default_redirect === '/lms/no-access' ||
+            (op.can_access_stridenex === false && op.has_lms_access === false))
+        ) {
           setError(
             op.plan_message ||
               "Your organization's administrator does not have an active LMS subscription. Please ask your administrator to upgrade the plan to gain LMS access."
