@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, RefreshControl, Modal, BackHandler, Alert, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Users, MessageSquare, Heart, Search, ArrowLeft, Folder, Tag, Plus, Send, X, ChevronRight, Check, Clock, Trash2, ShieldCheck, AlertCircle } from 'lucide-react-native';
@@ -43,6 +43,12 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
   const requestIdRef = useRef<number>(0);
   const PAGE_SIZE = 20;
   const [selectedChannel, setSelectedChannel] = useState<any | null>(null);
+  const [channelSearch, setChannelSearch] = useState<string>('');
+  const [debouncedChannelSearch, setDebouncedChannelSearch] = useState<string>('');
+  const [categoryPostSearch, setCategoryPostSearch] = useState<string>('');
+  const [channelPostsCache, setChannelPostsCache] = useState<any[]>([]);
+  const [searchingChannelPosts, setSearchingChannelPosts] = useState<boolean>(false);
+  const loadedChannelPostsKeyRef = useRef<string>('');
 
   // Tabs
   const [activeSubTab, setActiveSubTab] = useState<"categories" | "members">("categories");
@@ -204,7 +210,74 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
 
   useEffect(() => {
     const handleBackPress = () => {
-      if (selectedPost) {
+      useEffect(() => {
+    const t = setTimeout(() => setDebouncedChannelSearch(channelSearch.trim()), 250);
+    return () => clearTimeout(t);
+  }, [channelSearch]);
+
+  useEffect(() => {
+    loadedChannelPostsKeyRef.current = '';
+    setChannelPostsCache([]);
+    setChannelSearch('');
+    setDebouncedChannelSearch('');
+  }, [selectedChannel?.id, selectedChannel?.name]);
+
+  useEffect(() => {
+    setCategoryPostSearch('');
+  }, [selectedCategory]);
+
+  useEffect(() => {
+    const q = debouncedChannelSearch.trim();
+    const cats = selectedChannel?.categories || [];
+    const commId = selectedChannel?.id || selectedChannel?.name;
+    const cacheKey = `${commId || ''}::${cats.length}`;
+    if (q.length < 2 || !commId || cats.length === 0) return;
+    if (loadedChannelPostsKeyRef.current === cacheKey) return;
+
+    let cancelled = false;
+    const loadAllPosts = async () => {
+      setSearchingChannelPosts(true);
+      try {
+        const results = await Promise.allSettled(
+          cats.map(async (cat: any) => {
+            const catId = cat.name || cat.category_name;
+            const res = await getPosts({ community: commId, category: catId });
+            const items = res?.message?.data || res?.data || [];
+            return Array.isArray(items)
+              ? items.map((p: any) => ({
+                  ...p,
+                  _categoryObj: cat,
+                  _categoryLabel: cat.category_name || cat.name || cat.title || catId,
+                }))
+              : [];
+          })
+        );
+        if (cancelled) return;
+        const flattened = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+        setChannelPostsCache(flattened);
+        loadedChannelPostsKeyRef.current = cacheKey;
+      } finally {
+        if (!cancelled) setSearchingChannelPosts(false);
+      }
+    };
+
+    loadAllPosts();
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedChannelSearch, selectedChannel]);
+
+  const filteredCategoryPosts = useMemo(() => {
+    const q = categoryPostSearch.trim().toLowerCase();
+    if (!q) return posts;
+    return posts.filter((post: any) => {
+      const content = String(post.content || '').toLowerCase();
+      const author = String(post.author || post.user || '').toLowerCase();
+      return content.includes(q) || author.includes(q);
+    });
+  }, [posts, categoryPostSearch]);
+
+  if (selectedPost) {
         setSelectedPost(null);
         return true;
       }
@@ -543,6 +616,7 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
         throw new Error(res?.message?.message || res?.message || "Failed to create post");
       }
       setNewTopicContent("");
+      loadedChannelPostsKeyRef.current = '';
       if (selectedCategory && categoryId) {
         loadPosts(categoryId);
       }
@@ -554,7 +628,74 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
   const handleToggleCommentLike = async (commentId: string) => {
     try {
       await toggleCommentLike({ comment: commentId });
-      if (selectedPost) {
+      useEffect(() => {
+    const t = setTimeout(() => setDebouncedChannelSearch(channelSearch.trim()), 250);
+    return () => clearTimeout(t);
+  }, [channelSearch]);
+
+  useEffect(() => {
+    loadedChannelPostsKeyRef.current = '';
+    setChannelPostsCache([]);
+    setChannelSearch('');
+    setDebouncedChannelSearch('');
+  }, [selectedChannel?.id, selectedChannel?.name]);
+
+  useEffect(() => {
+    setCategoryPostSearch('');
+  }, [selectedCategory]);
+
+  useEffect(() => {
+    const q = debouncedChannelSearch.trim();
+    const cats = selectedChannel?.categories || [];
+    const commId = selectedChannel?.id || selectedChannel?.name;
+    const cacheKey = `${commId || ''}::${cats.length}`;
+    if (q.length < 2 || !commId || cats.length === 0) return;
+    if (loadedChannelPostsKeyRef.current === cacheKey) return;
+
+    let cancelled = false;
+    const loadAllPosts = async () => {
+      setSearchingChannelPosts(true);
+      try {
+        const results = await Promise.allSettled(
+          cats.map(async (cat: any) => {
+            const catId = cat.name || cat.category_name;
+            const res = await getPosts({ community: commId, category: catId });
+            const items = res?.message?.data || res?.data || [];
+            return Array.isArray(items)
+              ? items.map((p: any) => ({
+                  ...p,
+                  _categoryObj: cat,
+                  _categoryLabel: cat.category_name || cat.name || cat.title || catId,
+                }))
+              : [];
+          })
+        );
+        if (cancelled) return;
+        const flattened = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+        setChannelPostsCache(flattened);
+        loadedChannelPostsKeyRef.current = cacheKey;
+      } finally {
+        if (!cancelled) setSearchingChannelPosts(false);
+      }
+    };
+
+    loadAllPosts();
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedChannelSearch, selectedChannel]);
+
+  const filteredCategoryPosts = useMemo(() => {
+    const q = categoryPostSearch.trim().toLowerCase();
+    if (!q) return posts;
+    return posts.filter((post: any) => {
+      const content = String(post.content || '').toLowerCase();
+      const author = String(post.author || post.user || '').toLowerCase();
+      return content.includes(q) || author.includes(q);
+    });
+  }, [posts, categoryPostSearch]);
+
+  if (selectedPost) {
         const res = await getPostDetail({ post: selectedPost.name });
         setPostDetails(extractPostDetailsPayload(res));
       }
@@ -721,6 +862,73 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
   // VIEWS
   // ============================================
 
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedChannelSearch(channelSearch.trim()), 250);
+    return () => clearTimeout(t);
+  }, [channelSearch]);
+
+  useEffect(() => {
+    loadedChannelPostsKeyRef.current = '';
+    setChannelPostsCache([]);
+    setChannelSearch('');
+    setDebouncedChannelSearch('');
+  }, [selectedChannel?.id, selectedChannel?.name]);
+
+  useEffect(() => {
+    setCategoryPostSearch('');
+  }, [selectedCategory]);
+
+  useEffect(() => {
+    const q = debouncedChannelSearch.trim();
+    const cats = selectedChannel?.categories || [];
+    const commId = selectedChannel?.id || selectedChannel?.name;
+    const cacheKey = `${commId || ''}::${cats.length}`;
+    if (q.length < 2 || !commId || cats.length === 0) return;
+    if (loadedChannelPostsKeyRef.current === cacheKey) return;
+
+    let cancelled = false;
+    const loadAllPosts = async () => {
+      setSearchingChannelPosts(true);
+      try {
+        const results = await Promise.allSettled(
+          cats.map(async (cat: any) => {
+            const catId = cat.name || cat.category_name;
+            const res = await getPosts({ community: commId, category: catId });
+            const items = res?.message?.data || res?.data || [];
+            return Array.isArray(items)
+              ? items.map((p: any) => ({
+                  ...p,
+                  _categoryObj: cat,
+                  _categoryLabel: cat.category_name || cat.name || cat.title || catId,
+                }))
+              : [];
+          })
+        );
+        if (cancelled) return;
+        const flattened = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+        setChannelPostsCache(flattened);
+        loadedChannelPostsKeyRef.current = cacheKey;
+      } finally {
+        if (!cancelled) setSearchingChannelPosts(false);
+      }
+    };
+
+    loadAllPosts();
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedChannelSearch, selectedChannel]);
+
+  const filteredCategoryPosts = useMemo(() => {
+    const q = categoryPostSearch.trim().toLowerCase();
+    if (!q) return posts;
+    return posts.filter((post: any) => {
+      const content = String(post.content || '').toLowerCase();
+      const author = String(post.author || post.user || '').toLowerCase();
+      return content.includes(q) || author.includes(q);
+    });
+  }, [posts, categoryPostSearch]);
+
   if (selectedPost) {
     const commentsList = Array.isArray(postDetails?.comments) ? postDetails.comments : [];
     return (
@@ -869,9 +1077,31 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
           </TouchableOpacity>
           <Text style={styles.headerTitle} numberOfLines={1}>{selectedCategory.category_name || selectedCategory.name}</Text>
         </View>
-        <ScrollView style={styles.body} keyboardShouldPersistTaps="handled">
+        <View style={styles.innerSearchWrap}>
+          <View style={styles.innerSearchBox}>
+            <Search size={16} color="#94A3B8" />
+            <TextInput
+              style={styles.innerSearchInput}
+              placeholder="Search posts..."
+              placeholderTextColor="#94A3B8"
+              value={categoryPostSearch}
+              onChangeText={setCategoryPostSearch}
+            />
+            {categoryPostSearch ? (
+              <TouchableOpacity onPress={() => setCategoryPostSearch('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <X size={16} color="#94A3B8" />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        </View>
+        <ScrollView
+          style={styles.body}
+          contentContainerStyle={{ paddingBottom: Math.max(insets.bottom + 24, 32) }}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={true}
+        >
           {postsLoading ? <ActivityIndicator size="small" color="#FF6B00" style={{ marginTop: 20 }} /> : (
-            posts.length > 0 ? posts.map((post, idx) => (
+            filteredCategoryPosts.length > 0 ? filteredCategoryPosts.map((post, idx) => (
               <TouchableOpacity key={idx} style={styles.postCard} onPress={() => handlePostClick(post)}>
                 <View style={styles.postCardInner}>
                   <View style={styles.postHeaderRow}>
@@ -918,6 +1148,32 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
   if (selectedChannel) {
     const categories = selectedChannel.categories || [];
     const tags = selectedChannel.tags || [];
+    const normalizedChannelQuery = channelSearch.trim().toLowerCase();
+    const filteredChannelCategories = normalizedChannelQuery
+      ? categories.filter((cat: any) => {
+          const catName = String(cat.category_name || cat.name || cat.title || '').toLowerCase();
+          const catDesc = String(cat.description || '').toLowerCase();
+          return catName.includes(normalizedChannelQuery) || catDesc.includes(normalizedChannelQuery);
+        })
+      : categories;
+    const rawMembers = selectedChannel?.members || [];
+    const filteredChannelMembers = normalizedChannelQuery
+      ? rawMembers.filter((m: any) => {
+          const memberLabel = String(m.member || m.name || m.id || '').toLowerCase();
+          const memberRole = String(m.role || '').toLowerCase();
+          return memberLabel.includes(normalizedChannelQuery) || memberRole.includes(normalizedChannelQuery);
+        })
+      : rawMembers;
+    const debouncedQueryLower = debouncedChannelSearch.trim().toLowerCase();
+    const matchingChannelPosts =
+      debouncedQueryLower.length >= 2
+        ? channelPostsCache.filter((p: any) => {
+            const content = String(p.content || '').toLowerCase();
+            const author = String(p.author || p.user || '').toLowerCase();
+            const catLabel = String(p._categoryLabel || '').toLowerCase();
+            return content.includes(debouncedQueryLower) || author.includes(debouncedQueryLower) || catLabel.includes(debouncedQueryLower);
+          })
+        : [];
 
     return (
       <View style={[styles.container]}>
@@ -950,11 +1206,67 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
           </TouchableOpacity>
         </View>
 
-        <ScrollView style={styles.body}>
+        <View style={styles.innerSearchWrap}>
+          <View style={styles.innerSearchBox}>
+            <Search size={16} color="#94A3B8" />
+            <TextInput
+              style={styles.innerSearchInput}
+              placeholder="Search discussions..."
+              placeholderTextColor="#94A3B8"
+              value={channelSearch}
+              onChangeText={setChannelSearch}
+            />
+            {channelSearch ? (
+              <TouchableOpacity onPress={() => setChannelSearch('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <X size={16} color="#94A3B8" />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        </View>
+
+        <ScrollView
+          style={styles.body}
+          contentContainerStyle={{ paddingBottom: Math.max(insets.bottom + 28, 36) }}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={true}
+        >
           {activeSubTab === 'categories' && (
             <View>
+              {debouncedChannelSearch.trim().length >= 2 && (
+                <View style={styles.matchingPostsCard}>
+                  <View style={styles.matchingPostsHeader}>
+                    <Text style={styles.matchingPostsTitle}>
+                      Matching Discussions ({matchingChannelPosts.length})
+                    </Text>
+                    {searchingChannelPosts && <ActivityIndicator size="small" color="#FF6B00" />}
+                  </View>
+                  {matchingChannelPosts.length > 0 ? (
+                    matchingChannelPosts.map((post: any, pIdx: number) => (
+                      <TouchableOpacity
+                        key={post.name || pIdx}
+                        style={styles.matchingPostRow}
+                        onPress={() => {
+                          if (post._categoryObj) {
+                            setSelectedCategory(post._categoryObj);
+                          }
+                          handlePostClick(post);
+                        }}
+                      >
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                          <Text style={styles.matchingPostAuthor} numberOfLines={1}>{post.author || post.user || 'User'}</Text>
+                          <Text style={styles.matchingPostCat} numberOfLines={1}>{post._categoryLabel}</Text>
+                        </View>
+                        <Text style={styles.matchingPostSnippet} numberOfLines={2}>{post.content}</Text>
+                      </TouchableOpacity>
+                    ))
+                  ) : !searchingChannelPosts ? (
+                    <Text style={styles.matchingPostsEmpty}>No discussion posts match &ldquo;{debouncedChannelSearch}&rdquo;.</Text>
+                  ) : null}
+                </View>
+              )}
+
               <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>Categories</Text>
+                <Text style={styles.sectionTitle}>Categories ({filteredChannelCategories.length})</Text>
                 {isOwner && (
                   <TouchableOpacity 
                     style={styles.addBtn} 
@@ -969,8 +1281,8 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
               </View>
               {channelDetailsLoading ? (
                 <ActivityIndicator size="small" color="#FF6B00" style={{ marginVertical: 20 }} />
-              ) : categories.length > 0 ? (
-                categories.map((cat: any, idx: number) => (
+              ) : filteredChannelCategories.length > 0 ? (
+                filteredChannelCategories.map((cat: any, idx: number) => (
                   <TouchableOpacity key={cat.name || idx} style={styles.categoryCard} onPress={() => setSelectedCategory(cat)}>
                     <Folder size={20} color="#FF6B00" />
                     <View style={{ flex: 1, marginLeft: 12 }}>
@@ -983,9 +1295,15 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
               ) : (
                 <View style={styles.emptyCategoryBox}>
                   <Folder size={24} color="#CBD5E1" />
-                  <Text style={styles.emptyCategoryTitle}>No categories yet</Text>
+                  <Text style={styles.emptyCategoryTitle}>
+                    {normalizedChannelQuery ? "No matching categories" : "No categories yet"}
+                  </Text>
                   <Text style={styles.emptyCategorySub}>
-                    {isOwner ? "Tap Add above to create a discussion category." : "No discussion categories have been added yet."}
+                    {normalizedChannelQuery
+                      ? `No categories match "${channelSearch.trim()}".`
+                      : isOwner
+                        ? "Tap Add above to create a discussion category."
+                        : "No discussion categories have been added yet."}
                   </Text>
                 </View>
               )}
@@ -1012,9 +1330,9 @@ export const SharedCommunityScreen = ({ userType }: SharedCommunityScreenProps) 
           {activeSubTab === 'members' && (
             <View>
               <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>Members ({selectedChannel?.members?.length || 0})</Text>
+                <Text style={styles.sectionTitle}>Members ({filteredChannelMembers.length})</Text>
               </View>
-              {selectedChannel?.members?.map((member: any, idx: number) => {
+              {filteredChannelMembers.map((member: any, idx: number) => {
                 const memberId = member.name || member.id;
                 return (
                   <View key={idx} style={[styles.memberCard, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
@@ -1521,6 +1839,17 @@ const styles = StyleSheet.create({
   createCommBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#FF6B00', alignItems: 'center', justifyContent: 'center', shadowColor: '#FF6B00', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 },
   searchBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#E2E8F0', height: 48, shadowColor: '#94A3B8', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 2 },
   searchInput: { flex: 1, paddingHorizontal: 12, fontSize: 15, color: '#0F172A' },
+  innerSearchWrap: { backgroundColor: '#FFFFFF', paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
+  innerSearchBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F8FAFC', borderRadius: 12, borderWidth: 1, borderColor: '#E2E8F0', paddingHorizontal: 12, height: 42, gap: 8 },
+  innerSearchInput: { flex: 1, fontSize: 14, color: '#0F172A', paddingVertical: 0 },
+  matchingPostsCard: { backgroundColor: '#FFFFFF', borderRadius: 14, padding: 14, borderWidth: 1, borderColor: '#E2E8F0', marginBottom: 4, gap: 8 },
+  matchingPostsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  matchingPostsTitle: { fontSize: 12, fontWeight: '800', color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5 },
+  matchingPostRow: { backgroundColor: '#F8FAFC', borderRadius: 10, padding: 10, borderWidth: 1, borderColor: '#E2E8F0' },
+  matchingPostAuthor: { fontSize: 12.5, fontWeight: '700', color: '#0F172A', flex: 1, marginRight: 8 },
+  matchingPostCat: { fontSize: 11, fontWeight: '700', color: '#2563EB', backgroundColor: '#EFF6FF', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 },
+  matchingPostSnippet: { fontSize: 12.5, color: '#475569', lineHeight: 18 },
+  matchingPostsEmpty: { fontSize: 12.5, color: '#64748B' },
   communityCard: { flexDirection: 'row', backgroundColor: '#FFFFFF', borderRadius: 16, padding: 20, marginBottom: 16, shadowColor: '#94A3B8', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.08, shadowRadius: 16, elevation: 3, alignItems: 'center', borderLeftWidth: 4, borderLeftColor: '#FF6B00' },
   communityIconWrapper: { width: 56, height: 56, borderRadius: 28, backgroundColor: '#F0F9FF', alignItems: 'center', justifyContent: 'center', marginRight: 16 },
   communityIconTxt: { fontSize: 26 },

@@ -3,6 +3,7 @@ export type RootStackParamList = {
   Dashboard: undefined;
   WebLms: { url?: string };
   CertificateVerify: { id: string };
+  DeleteAccount: undefined;
 };
 
 export type AuthStackParamList = {

@@ -7,6 +7,7 @@ import { useAuth } from '@/context/AuthContext';
 import { ActivityIndicator, View, Platform } from 'react-native';
 import { colors } from '@/theme/colors';
 import CertificateVerifyScreen from '@/screens/Public/CertificateVerifyScreen';
+import DeleteAccountScreen from '@/screens/Shared/DeleteAccountScreen';
 import WebLmsScreen from '@/screens/WebLmsScreen';
 import { StorageUpgradeModal } from '@/components/Shared/StorageUpgradeModal';
 import { API_DOMAIN, SITE_URL } from '@/config/env';
@@ -58,6 +59,7 @@ const RootNavigator = () => {
                 {() => <DashboardNavigator role={role || undefined} />}
               </Stack.Screen>
               <Stack.Screen name="WebLms" component={WebLmsScreen} />
+              <Stack.Screen name="DeleteAccount" component={DeleteAccountScreen} />
             </>
           ) : (
             <Stack.Screen name="Auth" component={AuthNavigator} />
