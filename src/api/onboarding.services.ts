@@ -194,3 +194,125 @@ export const createStudent = async (payload: any) => {
     throw error;
   }
 };
+
+export interface AccountDeletionUser {
+  email?: string;
+  full_name?: string;
+  user_types?: string[];
+}
+
+export interface AccountDeletionPreview {
+  user?: AccountDeletionUser;
+  can_delete: boolean;
+  blockers?: any[];
+  warnings?: any[];
+  will_be_deleted?: any;
+  will_be_retained?: any;
+}
+
+export interface RequestWebDeletionOtpResponse {
+  success?: boolean;
+  status?: number;
+  message?: string;
+  email?: string;
+  expires_in_minutes?: number;
+  expires_in_seconds?: number;
+}
+
+export interface VerifyWebDeletionOtpResponse {
+  success: boolean;
+  status?: number;
+  deletion_token: string;
+  expires_in_seconds?: number;
+  expires_in_minutes?: number;
+  preview: AccountDeletionPreview;
+  message?: string;
+}
+
+export interface ConfirmAccountDeletionPayload {
+  confirm_text: string;
+  reason?: string;
+  email?: string;
+  deletion_token?: string;
+}
+
+export interface ConfirmAccountDeletionResponse {
+  success?: boolean;
+  status?: number;
+  message?: string;
+  receipt?: any;
+  deleted_at?: string;
+  [key: string]: any;
+}
+
+const unwrapAccountDeletionPayload = (res: any) => {
+  const level1 =
+    res &&
+    typeof res === "object" &&
+    res.message &&
+    typeof res.message === "object" &&
+    !Array.isArray(res.message)
+      ? res.message
+      : res;
+
+  if (
+    level1 &&
+    typeof level1 === "object" &&
+    level1.data &&
+    typeof level1.data === "object" &&
+    !Array.isArray(level1.data)
+  ) {
+    return {
+      ...level1.data,
+      status: level1.status,
+      message:
+        typeof level1.message === "string"
+          ? level1.message
+          : level1.data.message,
+    };
+  }
+  return level1;
+};
+
+/** In-App Preview (Authenticated) */
+export const getAccountDeletionPreview = async (): Promise<AccountDeletionPreview> => {
+  const response = await api.post(
+    "method/stridenex_app.api_stridenex_app.account_deletion.get_account_deletion_preview",
+    {}
+  );
+  return unwrapAccountDeletionPayload(response.data);
+};
+
+/** Web Link — Step 1: Request 6-digit OTP (Guest) */
+export const requestWebDeletionOtp = async (
+  email: string
+): Promise<RequestWebDeletionOtpResponse> => {
+  const response = await api.post(
+    "method/stridenex_app.api_stridenex_app.account_deletion.request_web_deletion_otp",
+    { email }
+  );
+  return unwrapAccountDeletionPayload(response.data);
+};
+
+/** Web Link — Step 2: Verify OTP & Get Preview (Guest) */
+export const verifyWebDeletionOtp = async (
+  email: string,
+  otp: string
+): Promise<VerifyWebDeletionOtpResponse> => {
+  const response = await api.post(
+    "method/stridenex_app.api_stridenex_app.account_deletion.verify_web_deletion_otp",
+    { email, otp }
+  );
+  return unwrapAccountDeletionPayload(response.data);
+};
+
+/** Confirm Account Deletion (Both In-App & Web) */
+export const confirmAccountDeletion = async (
+  payload: ConfirmAccountDeletionPayload
+): Promise<ConfirmAccountDeletionResponse> => {
+  const response = await api.post(
+    "method/stridenex_app.api_stridenex_app.account_deletion.confirm_account_deletion",
+    payload
+  );
+  return unwrapAccountDeletionPayload(response.data);
+};

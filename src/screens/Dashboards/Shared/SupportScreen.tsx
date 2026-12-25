@@ -16,7 +16,7 @@ import {
   Modal,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { colors } from '@/theme/colors';
 import { API_DOMAIN as BASE_DOMAIN } from '@/config/env';
 import { spacing } from '@/theme/spacing';
@@ -66,6 +66,8 @@ interface FaqItem {
   answer: string;
   category: 'General' | 'Account & Security' | 'Platform & Features' | 'Billing & Plans';
   roles?: string[];
+  actionLabel?: string;
+  actionRoute?: string;
 }
 
 const FAQS_DATA: FaqItem[] = [
@@ -129,6 +131,15 @@ const FAQS_DATA: FaqItem[] = [
       'Mentors can configure recurring available booking slots, review incoming student inquiries, accept session requests, and log post-session notes and feedback.',
     category: 'Platform & Features',
     roles: ['Mentor', 'mentor'],
+  },
+  {
+    id: 'acc-del-1',
+    question: 'How do I permanently delete my StrideNex account?',
+    answer:
+      'If you wish to permanently close your account and erase your associated profile and activity data, you can complete email OTP verification on the account deletion page after reviewing the terms of deletion.',
+    category: 'Account & Security',
+    actionLabel: 'Request Account Deletion',
+    actionRoute: 'DeleteAccount',
   },
 ];
 
@@ -483,7 +494,11 @@ const MobileAttachmentList: React.FC<{
 export const SupportScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
+  const route = useRoute<any>();
   const { role } = useAuth();
+  const isVentureLab =
+    Boolean(route?.params?.isVentureLab) ||
+    Boolean(navigation?.getState?.()?.routeNames?.includes('My Ventures'));
 
   // Active top-level subtab: "faqs" | "raise-ticket" | "my-tickets"
   const [activeTab, setActiveTab] = useState<'faqs' | 'raise-ticket' | 'my-tickets'>('faqs');
@@ -773,6 +788,9 @@ export const SupportScreen: React.FC = () => {
   // Filtered FAQs
   const filteredFaqs = useMemo(() => {
     return FAQS_DATA.filter((faq) => {
+      if (isVentureLab && faq.id === 'acc-del-1') {
+        return false;
+      }
       if (faq.roles && !faq.roles.map((r) => r.toLowerCase()).includes(normalizedRole)) {
         return false;
       }
@@ -788,7 +806,7 @@ export const SupportScreen: React.FC = () => {
       }
       return true;
     });
-  }, [normalizedRole, activeCategory, searchQuery]);
+  }, [isVentureLab, normalizedRole, activeCategory, searchQuery]);
 
   const toggleFaq = (id: string) => {
     setExpandedFaqId((prev) => (prev === id ? null : id));
@@ -1230,6 +1248,24 @@ export const SupportScreen: React.FC = () => {
                         {isExpanded && (
                           <View style={styles.faqAnswerContainer}>
                             <Text style={styles.faqAnswer}>{faq.answer}</Text>
+                            {faq.actionRoute ? (
+                              <TouchableOpacity
+                                onPress={() => navigation.navigate(faq.actionRoute)}
+                                activeOpacity={0.75}
+                                style={{ marginTop: 10, alignSelf: 'flex-start' }}
+                              >
+                                <Text
+                                  style={{
+                                    fontSize: 13,
+                                    fontWeight: '700',
+                                    color: '#64748B',
+                                    textDecorationLine: 'underline',
+                                  }}
+                                >
+                                  {faq.actionLabel || 'Open Page'}
+                                </Text>
+                              </TouchableOpacity>
+                            ) : null}
                           </View>
                         )}
                       </View>

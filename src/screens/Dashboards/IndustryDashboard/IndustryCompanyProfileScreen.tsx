@@ -4,6 +4,7 @@ import {
   Dimensions, ActivityIndicator, Modal, Alert, RefreshControl, TextInput, LayoutAnimation, Platform, UIManager
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { colors } from '@/theme/colors';
 import { typography } from '@/theme/typography';
 import { spacing } from '@/theme/spacing';
@@ -380,13 +381,22 @@ export const IndustryCompanyProfileScreen = () => {
 
   const handleUpdateProfile = async () => {
     const currentForm = profileFormRef.current || profileFormValues;
+    const storedEmail = await AsyncStorage.getItem('userEmail');
     const email =
-      userName ||
       (industryData as any)?.email ||
+      (industryData as any)?.email_id ||
       (industryData as any)?.user_details?.email ||
-      industryData?.name;
-    const companyName = industryData?.company_name || currentForm?.company_name;
-    if (!email || !companyName) return;
+      (currentForm?.email && String(currentForm.email).includes('@') ? currentForm.email : undefined) ||
+      (userName && userName.includes('@') ? userName : undefined) ||
+      (storedEmail && storedEmail.includes('@') ? storedEmail : undefined);
+    const companyName =
+      industryData?.name ||
+      industryData?.company_name ||
+      currentForm?.company_name;
+    if (!email || !companyName) {
+      Alert.alert('Error', 'Unable to determine company email or document identifier.');
+      return;
+    }
 
     setUpdateLoading(true);
     try {
