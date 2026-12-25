@@ -139,7 +139,7 @@ const WebLmsScreen: React.FC = () => {
         if (storedOpRaw) {
           try {
             opObj = JSON.parse(storedOpRaw);
-          } catch {}
+          } catch { }
         }
 
         let rolesArr: string[] = [effectiveRole];
@@ -149,7 +149,7 @@ const WebLmsScreen: React.FC = () => {
             if (Array.isArray(parsedRoles) && parsedRoles.length > 0) {
               rolesArr = parsedRoles;
             }
-          } catch {}
+          } catch { }
         }
 
         if (!route?.params?.url && storedDefaultRedirect) {
@@ -342,11 +342,6 @@ const WebLmsScreen: React.FC = () => {
       }
       if (payload?.type === 'BACK_TO_STRIDENEX') {
         handleBackToStrideNex();
-        return;
-      }
-      if (payload?.type === 'OPEN_DELETE_ACCOUNT') {
-        navigation.navigate('DeleteAccount');
-        return;
       }
     } catch {
       if (event.nativeEvent.data === 'LOGOUT_BACK_TO_MOBILE' || event.nativeEvent.data === 'BACK_TO_MOBILE_LOGIN') {
@@ -377,23 +372,6 @@ const WebLmsScreen: React.FC = () => {
         style.type = 'text/css';
         style.innerHTML = 'input, select, textarea { font-size: 16px !important; }';
         document.head.appendChild(style);
-      }
-
-      if (${isRootLmsRole ? 'true' : 'false'} && document.body && !document.getElementById('sn-mobile-account-footer')) {
-        var accFooter = document.createElement('div');
-        accFooter.id = 'sn-mobile-account-footer';
-        accFooter.style.cssText = 'padding: 18px 16px 28px; text-align: center; font-size: 12px; color: #94a3b8;';
-        var accLink = document.createElement('button');
-        accLink.type = 'button';
-        accLink.textContent = 'Account & Privacy · Request Account Deletion';
-        accLink.style.cssText = 'background: transparent; border: none; color: #94a3b8; font-size: 12px; text-decoration: underline; cursor: pointer; padding: 4px 8px;';
-        accLink.onclick = function() {
-          if (window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === 'function') {
-            window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'OPEN_DELETE_ACCOUNT' }));
-          }
-        };
-        accFooter.appendChild(accLink);
-        document.body.appendChild(accFooter);
       }
     })();
     true;
