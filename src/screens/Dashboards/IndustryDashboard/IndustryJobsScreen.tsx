@@ -14,8 +14,8 @@ import {
   Trophy,
   X,
   Target,
-  // HardHat,
-  // ChevronRight
+  HardHat,
+  ChevronRight
 } from 'lucide-react-native';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import { SkeletonLoader } from '@/components/Shared/SkeletonLoader';
@@ -382,21 +382,20 @@ export const IndustryJobsScreen = () => {
       >
         <Animated.View entering={FadeInUp.delay(50)} style={styles.header}>
           <View style={styles.headerRow}>
-            <Text style={styles.title}>Job Profiles</Text>
+            <Text style={styles.title}>White-Collar Jobs</Text>
             <View style={styles.headerBadge}>
               <Briefcase size={10} color={colors.purple[600]} />
               <Text style={styles.headerBadgeText}>OPPORTUNITIES</Text>
             </View>
           </View>
-          <Text style={styles.subtitle}>Manage active and draft job postings</Text>
+          <Text style={styles.subtitle}>Manage active and draft white-collar job postings</Text>
         </Animated.View>
 
         <Animated.View entering={FadeInUp.delay(150)} style={{ marginBottom: 24, gap: 10 }}>
           <TouchableOpacity style={styles.postBtn} onPress={handlePostNew}>
             <Plus size={16} color="#FFF" />
-            <Text style={styles.postBtnText}>Post Job Profile</Text>
+            <Text style={styles.postBtnText}>Post White-Collar Job</Text>
           </TouchableOpacity>
-          {/* Hidden for now from Job Profiles section
           <TouchableOpacity
             style={styles.blueCollarBtn}
             onPress={() => navigation.navigate('Blue-Collar Jobs')}
@@ -407,7 +406,6 @@ export const IndustryJobsScreen = () => {
             </View>
             <ChevronRight size={16} color="#1769E0" />
           </TouchableOpacity>
-          */}
         </Animated.View>
 
         {loading && !refreshing ? (
@@ -503,6 +501,15 @@ export const IndustryJobsScreen = () => {
 
         <View style={styles.footerSpacer} />
       </ScrollView>
+
+      <TouchableOpacity
+        style={styles.floatingPostBtn}
+        onPress={handlePostNew}
+        activeOpacity={0.9}
+      >
+        <Plus size={14} color="#FFF" />
+        <Text style={styles.floatingPostBtnText}>Post Job</Text>
+      </TouchableOpacity>
 
       <Modal
         visible={isModalVisible}
@@ -696,5 +703,27 @@ const styles = StyleSheet.create({
     padding: 24,
     paddingTop: 16
   },
-  footerSpacer: { height: 40 }
+  footerSpacer: { height: 40 },
+  floatingPostBtn: {
+    position: 'absolute',
+    right: 16,
+    bottom: 92,
+    backgroundColor: colors.purple[600],
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 999,
+    shadowColor: colors.purple[600],
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  floatingPostBtnText: {
+    color: '#FFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
 });
