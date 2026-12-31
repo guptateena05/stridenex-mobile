@@ -121,6 +121,8 @@ export const EntrepreneurDrawerNavigator = () => {
         component={SupportScreen}
         initialParams={{ isVentureLab: true }}
         options={{
+          title: 'Support & Suggestions',
+          drawerLabel: 'Support & Suggestions',
           drawerIcon: ({ color, size }) => <HelpCircle color={color} size={size} />,
         }}
       />

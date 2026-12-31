@@ -658,7 +658,7 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
                       : colors.accent.DEFAULT
             }
           />
-          <Text style={styles.supportText}>Support</Text>
+          <Text style={styles.supportText}>Support & Suggestions</Text>
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
