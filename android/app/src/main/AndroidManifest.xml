@@ -77,10 +77,10 @@
 
         </activity>
 
-        <!-- FileProvider for file sharing -->
+        <!-- FileProvider for file sharing (distinct authority from RNCWebViewFileProvider) -->
         <provider
             android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
+            android:authorities="${applicationId}.sharing.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true">
 
