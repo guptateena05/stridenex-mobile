@@ -97,6 +97,29 @@ android {
     }
 }
 
+// Keep Debug APKs lightweight (~62 MB instead of ~143 MB) for emulator/device installs
+// while keeping Release APKs & Play Store AABs multi-ABI.
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        if (!gradle.startParameter.projectProperties.containsKey("reactNativeArchitectures")) {
+            def hostArch = (System.getProperty("os.arch") ?: "").toLowerCase()
+            if (hostArch.contains("aarch64") || hostArch.contains("arm64")) {
+                variant.packaging.jniLibs.excludes.addAll([
+                    "**/armeabi-v7a/*.so", "**/armeabi-v7a/**",
+                    "**/x86/*.so", "**/x86/**",
+                    "**/x86_64/*.so", "**/x86_64/**"
+                ])
+            } else {
+                variant.packaging.jniLibs.excludes.addAll([
+                    "**/armeabi-v7a/*.so", "**/armeabi-v7a/**",
+                    "**/arm64-v8a/*.so", "**/arm64-v8a/**",
+                    "**/x86/*.so", "**/x86/**"
+                ])
+            }
+        }
+    }
+}
+
 dependencies {
     // React Native
     implementation("com.facebook.react:react-android")
