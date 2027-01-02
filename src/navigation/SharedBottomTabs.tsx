@@ -8,6 +8,7 @@ const Tab = createBottomTabNavigator();
 
 export type TabConfig = {
   name: string;
+  label?: string;
   component: React.ComponentType<any>;
   icon: React.ElementType;
   hide?: boolean;
@@ -102,6 +103,7 @@ export const SharedBottomTabs = ({
               }
             })}
             options={{
+              tabBarLabel: tab.label ?? tab.name,
               tabBarIcon: ({ color, focused }) => {
                 const IconComponent = tab.icon;
                 return (

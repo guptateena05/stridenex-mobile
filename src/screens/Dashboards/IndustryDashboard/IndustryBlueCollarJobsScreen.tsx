@@ -1487,6 +1487,17 @@ export const IndustryBlueCollarJobsScreen = () => {
         <View style={styles.bottomSpacer} />
       </ScrollView>
 
+      {activeSection === 'jobs' ? (
+        <TouchableOpacity
+          style={styles.floatingPostBtn}
+          onPress={openPostModal}
+          activeOpacity={0.9}
+        >
+          <Plus size={14} color="#FFFFFF" />
+          <Text style={styles.floatingPostBtnText}>Post Job</Text>
+        </TouchableOpacity>
+      ) : null}
+
       {/* Post / Update Blue-Collar Job Modal */}
       <Modal
         visible={isModalVisible}
@@ -2462,5 +2473,27 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '800',
     color: '#1769E0',
+  },
+  floatingPostBtn: {
+    position: 'absolute',
+    right: 16,
+    bottom: 18,
+    backgroundColor: '#1769E0',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 999,
+    shadowColor: '#1769E0',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  floatingPostBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
   },
 });

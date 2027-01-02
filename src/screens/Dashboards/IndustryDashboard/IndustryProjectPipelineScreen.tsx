@@ -32,23 +32,22 @@ import {
   ChevronDown,
   Briefcase,
   ChevronRight,
-  FileText,
-  Trophy
+  FileText
 } from 'lucide-react-native';
 import Animated, { FadeInUp, FadeInRight } from 'react-native-reanimated';
 import { useIndustry } from '@/context/IndustryContext';
-import { getProjectApplicationList, getStudentByEmail, updateProjectApplicationStatus, getApplications } from '@/api/industry.services';
+import { getStudentByEmail, updateApplicationStatus, getApplications } from '@/api/industry.services';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 const pipelineColumns = [
   { id: "Applied", title: "Applied", color: '#1E293B', icon: FileText },
   { id: "Shortlisted", title: "Shortlisted", color: '#3B82F6', icon: UserCheck },
-  { id: "Interview Scheduled", title: "Interview Scheduled", color: '#F97316', icon: PhoneCall },
+  { id: "Tech Interview", title: "Tech Interview", color: '#F97316', icon: PhoneCall },
+  { id: "HR", title: "HR", color: '#8B5CF6', icon: PhoneCall },
   { id: "Rejected", title: "Rejected", color: '#EF4444', icon: XCircle },
   { id: "Selected", title: "Selected", color: '#10B981', icon: CheckCircle2 },
-  { id: "Accepted", title: "Accepted", color: '#0D9488', icon: CheckCircle2 },
-  { id: "Awarded", title: "Awarded", color: '#8B5CF6', icon: Trophy }
+  { id: "Accepted", title: "Accepted", color: '#0D9488', icon: CheckCircle2 }
 ];
 
 interface ProjectCandidate {
@@ -71,11 +70,11 @@ export const IndustryProjectPipelineScreen = ({ route, navigation }: any) => {
   const [candidates, setCandidates] = useState<Record<string, ProjectCandidate[]>>({
     "Applied": [],
     "Shortlisted": [],
-    "Interview Scheduled": [],
+    "Tech Interview": [],
+    "HR": [],
     "Rejected": [],
     "Selected": [],
-    "Accepted": [],
-    "Awarded": []
+    "Accepted": []
   });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -96,62 +95,76 @@ export const IndustryProjectPipelineScreen = ({ route, navigation }: any) => {
 
   const fetchApplications = useCallback(async (name: string, projName?: string) => {
     try {
-      let response = await getProjectApplicationList(name, projName).catch(() => null);
-      let apiData = response?.message?.data || response?.data || [];
+      const appsRes = await getApplications({
+        opportunity_type: "Project",
+        industry: name,
+        ...(projName ? { project: projName } : {}),
+      }).catch(() => null);
+      let rawApps =
+        appsRes?.data?.data ||
+        appsRes?.message?.data ||
+        (Array.isArray(appsRes?.data) ? appsRes.data : []) ||
+        (Array.isArray(appsRes?.message) ? appsRes.message : []) ||
+        (Array.isArray(appsRes) ? appsRes : []);
 
-      // Fallback: Query Student Applications for Project
-      if (!Array.isArray(apiData) || apiData.length === 0) {
-        try {
-          const appsRes = await getApplications({ opportunity_type: "Project", industry: name, project: projName }).catch(() => null);
-          const rawApps = appsRes?.data?.data || appsRes?.message?.data || (Array.isArray(appsRes?.data) ? appsRes.data : []) || (Array.isArray(appsRes?.message) ? appsRes.message : []) || (Array.isArray(appsRes) ? appsRes : []);
-          if (Array.isArray(rawApps) && rawApps.length > 0) {
-            apiData = projName 
-              ? rawApps.filter((a: any) => a.project === projName || a.project?.includes(projName) || projName.includes(a.project))
-              : rawApps;
-          }
-        } catch (e) {
-          // ignore
+      // Fallback: if filtered project query returned empty, fetch all company project applications and match client-side
+      if (projName && (!Array.isArray(rawApps) || rawApps.length === 0)) {
+        const allRes = await getApplications({
+          opportunity_type: "Project",
+          industry: name,
+        }).catch(() => null);
+        const allApps =
+          allRes?.data?.data ||
+          allRes?.message?.data ||
+          (Array.isArray(allRes?.data) ? allRes.data : []) ||
+          (Array.isArray(allRes?.message) ? allRes.message : []) ||
+          (Array.isArray(allRes) ? allRes : []);
+        if (Array.isArray(allApps)) {
+          const target = projName.toLowerCase();
+          rawApps = allApps.filter((a: any) => {
+            const p = (a.project || "").toLowerCase();
+            return p === target || p.includes(target) || target.includes(p);
+          });
         }
       }
 
-      if (Array.isArray(apiData)) {
-        const newCandidates: Record<string, ProjectCandidate[]> = {
-          "Applied": [],
-          "Shortlisted": [],
-          "Interview Scheduled": [],
-          "Rejected": [],
-          "Selected": [],
-          "Accepted": [],
-          "Awarded": []
+      const apiData = Array.isArray(rawApps) ? rawApps : [];
+      const newCandidates: Record<string, ProjectCandidate[]> = {
+        "Applied": [],
+        "Shortlisted": [],
+        "Tech Interview": [],
+        "HR": [],
+        "Rejected": [],
+        "Selected": [],
+        "Accepted": []
+      };
+
+      apiData.forEach((app: any) => {
+        const email = app.student || app.email_id || "Student";
+        const initials = email.charAt(0).toUpperCase();
+        const bgColors = ['#EF4444', '#3B82F6', '#10B981', '#6366F1', '#F59E0B', '#8B5CF6'];
+        const randomColor = bgColors[Math.floor(Math.random() * bgColors.length)];
+
+        const candidate: ProjectCandidate = {
+          id: app.name || Math.random().toString(),
+          name: app.student_name || email.split('@')[0],
+          student: email,
+          project: app.project || "Unknown",
+          status: app.status || "Applied",
+          applied_on: app.applied_on ? new Date(app.applied_on).toLocaleDateString() : "N/A",
+          resume: app.resume || "",
+          initials,
+          bgColor: randomColor
         };
 
-        apiData.forEach((app: any) => {
-          const email = app.student || "Student";
-          const initials = email.charAt(0).toUpperCase();
-          const bgColors = ['#EF4444', '#3B82F6', '#10B981', '#6366F1', '#F59E0B', '#8B5CF6'];
-          const randomColor = bgColors[Math.floor(Math.random() * bgColors.length)];
+        if (newCandidates[candidate.status]) {
+          newCandidates[candidate.status].push(candidate);
+        } else {
+          newCandidates["Applied"].push(candidate);
+        }
+      });
 
-          const candidate: ProjectCandidate = {
-            id: app.name || Math.random().toString(),
-            name: app.student_name || email.split('@')[0],
-            student: app.student,
-            project: app.project || "Unknown",
-            status: app.status || "Applied",
-            applied_on: app.applied_on ? new Date(app.applied_on).toLocaleDateString() : "N/A",
-            resume: app.resume || "",
-            initials: initials,
-            bgColor: randomColor
-          };
-
-          if (newCandidates[candidate.status]) {
-            newCandidates[candidate.status].push(candidate);
-          } else {
-            newCandidates["Applied"].push(candidate);
-          }
-        });
-
-        setCandidates(newCandidates);
-      }
+      setCandidates(newCandidates);
     } catch (err: any) {
       console.error("Error fetching project applications:", err);
       // Handle 404 No Data Found gracefully
@@ -159,11 +172,11 @@ export const IndustryProjectPipelineScreen = ({ route, navigation }: any) => {
         setCandidates({
           "Applied": [],
           "Shortlisted": [],
-          "Interview Scheduled": [],
+          "Tech Interview": [],
+          "HR": [],
           "Rejected": [],
           "Selected": [],
-          "Accepted": [],
-          "Awarded": []
+          "Accepted": []
         });
       } else {
         Alert.alert("Error", "Failed to fetch project applications");
@@ -175,7 +188,7 @@ export const IndustryProjectPipelineScreen = ({ route, navigation }: any) => {
   }, [refreshing]);
 
   useEffect(() => {
-    if (companyName && projectFilter) {
+    if (companyName) {
       fetchApplications(companyName, projectFilter);
     }
   }, [companyName, projectFilter, fetchApplications]);
@@ -208,11 +221,7 @@ export const IndustryProjectPipelineScreen = ({ route, navigation }: any) => {
     if (!selectedCandidate) return;
     try {
       setUpdateStatusLoading(true);
-      await updateProjectApplicationStatus({
-        name: selectedCandidate.id,
-        industry: companyName,
-        status: selectedStatus
-      });
+      await updateApplicationStatus(selectedCandidate.id, selectedStatus);
       await fetchApplications(companyName, projectFilter);
       setSelectedCandidate(prev => prev ? { ...prev, status: selectedStatus } : null);
       Alert.alert("Success", `Status updated to ${selectedStatus}`);

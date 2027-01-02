@@ -357,8 +357,8 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
                   : 'rgba(255, 107, 0, 0.1)';
 
           type SidebarSpec =
-            | { kind: 'tab'; name: string; icon: any }
-            | { kind: 'route'; name: string }
+            | { kind: 'tab'; name: string; label?: string; icon: any }
+            | { kind: 'route'; name: string; label?: string }
             | { kind: 'courses'; name: string; icon: any }
             | { kind: 'lmsStudio'; name: string; icon: any }
             | { kind: 'campusAccordion'; name: string; icon: any };
@@ -412,8 +412,8 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
               { kind: 'tab', name: 'Pipeline', icon: Mail },
               { kind: 'tab', name: 'Projects', icon: FolderGit2 },
               { kind: 'tab', name: 'Internships', icon: UserCheck },
-              { kind: 'tab', name: 'Job Profiles', icon: Briefcase },
-              // { kind: 'route', name: 'Blue-Collar Jobs' },
+              { kind: 'tab', name: 'Job Profiles', label: 'White-Collar Jobs', icon: Briefcase },
+              { kind: 'route', name: 'Blue-Collar Jobs' },
               { kind: 'route', name: 'Community' },
               { kind: 'lmsStudio', name: 'LMS Studio', icon: BookOpen },
               { kind: 'route', name: 'Settings' },
@@ -543,7 +543,7 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
                     label={({ color }) => (
                       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flex: 1, paddingRight: 4 }}>
                         <Text style={{ color, fontSize: 14, fontWeight: '600', marginLeft: 8 }}>
-                          {spec.name}
+                          {spec.kind === 'tab' && spec.label ? spec.label : spec.name}
                         </Text>
                         {isLocked && <Lock size={14} color="#D97706" />}
                       </View>
@@ -602,7 +602,7 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
                   label={({ color }) => (
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flex: 1, paddingRight: 4 }}>
                       <Text style={[drawerLabelStyle, { color, fontSize: 14, fontWeight: '600', marginLeft: 8 }]}>
-                        {title !== undefined ? title : route.name}
+                        {spec.label || (title !== undefined ? title : route.name)}
                       </Text>
                       {isRouteLocked && <Lock size={14} color="#D97706" />}
                     </View>
@@ -658,7 +658,7 @@ export const CustomDrawerContent = (props: DrawerContentComponentProps & { isInc
                       : colors.accent.DEFAULT
             }
           />
-          <Text style={styles.supportText}>Support</Text>
+          <Text style={styles.supportText}>Support & Suggestions</Text>
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>

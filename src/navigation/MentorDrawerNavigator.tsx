@@ -105,6 +105,8 @@ export const MentorDrawerNavigator = () => {
         name="Support"
         component={SupportScreen}
         options={{
+          title: 'Support & Suggestions',
+          drawerLabel: 'Support & Suggestions',
           drawerIcon: ({ color, size }) => <HelpCircle color={color} size={size} />,
           drawerItemStyle: { display: 'none' }
         }}

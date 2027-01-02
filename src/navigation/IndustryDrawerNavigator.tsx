@@ -44,7 +44,7 @@ const IndustryTabs = () => {
     { name: "Pipeline", component: IndustryPipelineScreen, icon: Mail },
     { name: "Projects", component: IndustryProjectsScreen, icon: FolderGit2 },
     { name: "Internships", component: IndustryInternshipsScreen, icon: UserCheck },
-    { name: "Job Profiles", component: IndustryJobsScreen, icon: Briefcase }
+    { name: "Job Profiles", label: "White-Collar Jobs", component: IndustryJobsScreen, icon: Briefcase }
   ];
   return <SharedBottomTabs tabs={tabs} activeTintColor={colors.purple[600]} />;
 };
@@ -79,7 +79,6 @@ export const IndustryDrawerNavigator = () => {
         name="Blue-Collar Jobs"
         component={IndustryBlueCollarJobsScreen}
         options={{
-          drawerItemStyle: { display: 'none' },
           drawerIcon: ({ color, size }) => <HardHat color={color} size={size} />
         }}
       />
@@ -131,6 +130,8 @@ export const IndustryDrawerNavigator = () => {
         name="Support"
         component={SupportScreen}
         options={{
+          title: 'Support & Suggestions',
+          drawerLabel: 'Support & Suggestions',
           drawerIcon: ({ color, size }) => <HelpCircle color={color} size={size} />,
           drawerItemStyle: { display: 'none' }
         }}

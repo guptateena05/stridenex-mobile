@@ -83,8 +83,8 @@ export const MOBILE_INDUSTRY_TABS: MobileTabTourStep[] = [
   },
   {
     id: 'jobs',
-    name: 'Job Profiles',
-    title: 'Full-Time Job Roles',
+    name: 'White-Collar Jobs',
+    title: 'White-Collar Job Roles',
     badge: 'Full-Time',
     icon: Briefcase,
     description: 'Post full-time graduate opportunities and manage campus recruitment partnerships with verified colleges.',
